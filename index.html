@@ -942,31 +942,44 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return j;
   }
 
-  /** kind: 'material' | 'oil'; opts.all = every tab; returns summary */
+  /** kind: 'material' | 'oil'; opts.all = every tab; returns summary.
+      Source 1: Apps Script web-app URL (no API key needed). Source 2: Sheets API + API key. */
   async function run(kind, opts = {}) {
-    const K = KIND[kind]; const key = S('gs_api_key'); const id = sheetId(S(K.url));
-    if (!id) throw new Error(`${kind} Google Sheet link set nahi hai (Masters → Settings)`);
-    if (!key) throw new Error('Google API key set nahi hai (Masters → Settings → Google Sheet live link)');
-    const meta = await gfetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title,sheets.properties(title,hidden)&key=${encodeURIComponent(key)}`);
-    let tabs = meta.sheets.map((s) => s.properties).filter((p) => !p.hidden).map((p) => ({ name: p.title, date: E.parseDate(p.title) }));
-    const dated = tabs.filter((t) => t.date).sort((a, b) => (a.date < b.date ? 1 : -1));
-    const pick = opts.all ? tabs : dated.slice(0, Number(S(K.tabs)) || 6);
-    const out = { kind, title: meta.properties.title, tabs: [], rows: 0, skipped: [], unknown: new Set() };
-    for (let i = 0; i < pick.length; i += 20) {
-      const part = pick.slice(i, i + 20);
-      const q = part.map((t) => 'ranges=' + encodeURIComponent(`'${t.name.replace(/'/g, "''")}'!${K.range}`)).join('&');
-      const res = await gfetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values:batchGet?${q}&valueRenderOption=UNFORMATTED_VALUE&key=${encodeURIComponent(key)}`);
-      for (let j = 0; j < part.length; j++) {
-        const t = part[j]; const aoa = (res.valueRanges[j] && res.valueRanges[j].values) || [];
-        const ws = XLSX.utils.aoa_to_sheet(aoa.map((r) => r.map((v) => (v === '' ? null : v))));
-        const p = kind === 'material' ? E.parseWeeklySheet(XLSX, ws, t.name, A.M.materials, A.M.divIds) : E.parseOilSheet(XLSX, ws, t.name, A.M.workshops);
-        p.unknown.forEach((u) => out.unknown.add(u));
-        if (!p.date || !p.rows.length) { out.skipped.push(t.name.trim()); continue; }
-        await DB.upsert(K.table, p.rows, K.conflict);
-        out.tabs.push({ name: t.name.trim(), date: p.date, rows: p.rows.length, units: new Set(p.rows.map((r) => r.division_id || r.workshop_id)).size });
-        out.rows += p.rows.length;
+    const K = KIND[kind]; const key = S('gs_api_key'); const id = sheetId(S(K.url)); const script = S(`gs_${kind}_script`);
+    const out = { kind, title: '', tabs: [], rows: 0, skipped: [], unknown: new Set() };
+    const take = async (name, aoa) => {
+      const ws = XLSX.utils.aoa_to_sheet((aoa || []).map((r) => r.map((v) => (v === '' ? null : v))));
+      const p = kind === 'material' ? E.parseWeeklySheet(XLSX, ws, name, A.M.materials, A.M.divIds) : E.parseOilSheet(XLSX, ws, name, A.M.workshops);
+      p.unknown.forEach((u) => out.unknown.add(u));
+      if (!p.date || !p.rows.length) { out.skipped.push(String(name).trim()); return; }
+      await DB.upsert(K.table, p.rows, K.conflict);
+      out.tabs.push({ name: String(name).trim(), date: p.date, rows: p.rows.length, units: new Set(p.rows.map((r) => r.division_id || r.workshop_id)).size });
+      out.rows += p.rows.length;
+    };
+    const [rows, cols] = kind === 'material' ? [140, 52] : [60, 26];
+    if (script) {
+      const u = `${script}${script.includes('?') ? '&' : '?'}n=${encodeURIComponent(S(K.tabs) || 6)}&all=${opts.all ? 1 : 0}&r=${rows}&c=${cols}`;
+      let j;
+      try { const r = await fetch(u); j = await r.json(); } catch (e) { throw new Error('Apps Script link nahi khula — Deploy mein "Who has access: Anyone" check karo'); }
+      if (j.error) throw new Error('Apps Script: ' + j.error);
+      out.title = j.title || '';
+      for (const t of j.tabs || []) await take(t.name, t.values);
+    } else {
+      if (!id) throw new Error(`${kind} Google Sheet link set nahi hai (Masters → Google Sheet live link)`);
+      if (!key) throw new Error('Apps Script link ya Google API key — dono mein se ek daalo (Masters → Google Sheet live link)');
+      const meta = await gfetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title,sheets.properties(title,hidden)&key=${encodeURIComponent(key)}`);
+      out.title = meta.properties.title;
+      const tabs = meta.sheets.map((x) => x.properties).filter((p) => !p.hidden).map((p) => ({ name: p.title, date: E.parseDate(p.title) }));
+      const dated = tabs.filter((t) => t.date).sort((a, b) => (a.date < b.date ? 1 : -1));
+      const pick = opts.all ? tabs : dated.slice(0, Number(S(K.tabs)) || 6);
+      for (let i = 0; i < pick.length; i += 20) {
+        const part = pick.slice(i, i + 20);
+        const q = part.map((t) => 'ranges=' + encodeURIComponent(`'${t.name.replace(/'/g, "''")}'!${K.range}`)).join('&');
+        const res = await gfetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values:batchGet?${q}&valueRenderOption=UNFORMATTED_VALUE&key=${encodeURIComponent(key)}`);
+        for (let j = 0; j < part.length; j++) await take(part[j].name, (res.valueRanges[j] && res.valueRanges[j].values) || []);
       }
     }
+    out.tabs.sort((a, b) => (a.date < b.date ? 1 : -1));
     out.unknown = [...out.unknown];
     const stamp = new Date().toISOString();
     await DB.upsert('settings', [{ key: `gs_${kind}_last`, value: stamp }], 'key');
@@ -986,7 +999,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   // background auto-sync when admin opens the app (at most every 15 minutes)
   async function auto() {
-    if (!A.isAdmin() || S('gs_auto') !== '1' || !S('gs_api_key')) return;
+    if (!A.isAdmin() || S('gs_auto') !== '1' || !(S('gs_api_key') || S('gs_material_script') || S('gs_oil_script'))) return;
     const last = A.M.set.gs_material_last ? new Date(A.M.set.gs_material_last).getTime() : 0;
     if (Date.now() - last < 15 * 60 * 1000) return;
     try { const m = await both({ quiet: true }); A.toast('Google Sheet synced — ' + m); return true; } catch (e) { return false; }
@@ -1004,6 +1017,25 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
+  const APPS_SCRIPT = `// PuVVNL Distributor — sheet ke latest tabs JSON mein deta hai (read-only)
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  var n = Number(p.n || 6), all = p.all == '1', R = Number(p.r || 140), C = Number(p.c || 52);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  function key(name) {
+    var m = String(name).match(/(\\d{1,2})\\.(\\d{1,2})\\.(\\d{2,4})/);
+    if (!m) return 0; var y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (+m[2]) * 100 + (+m[1]);
+  }
+  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })
+    .map(function (s) { return { s: s, k: key(s.getName()) }; });
+  if (!all) list = list.filter(function (x) { return x.k; }).sort(function (a, b) { return b.k - a.k; }).slice(0, n);
+  var tabs = list.map(function (x) {
+    var r = Math.min(x.s.getMaxRows(), R), c = Math.min(x.s.getMaxColumns(), C);
+    return { name: x.s.getName(), values: x.s.getRange(1, 1, r, c).getValues() };
+  });
+  return ContentService.createTextOutput(JSON.stringify({ title: ss.getName(), tabs: tabs }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
   const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
   const kpi = (k, v, n, cls = '') => `<div class="kpi ${cls}"><div class="k">${k}</div><span class="v">${v}</span>${n ? `<div class="n">${n}</div>` : ''}</div>`;
   const tools = (html) => { $('#ptools').innerHTML = html; };
@@ -1814,13 +1846,28 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <div class="row" style="margin-top:10px">
             <label class="f" style="flex:1 1 520px">Daily oil availability — Google Sheet link<input class="inp" id="go" value="${esc(G('gs_oil_url'))}"></label>
             <label class="f">Latest tabs to read<input class="inp" id="got" value="${esc(G('gs_oil_tabs'))}" style="width:90px"></label></div>
+          <div class="note w" style="margin-top:12px"><b>Tarika 1 (aasaan, API key nahi chahiye):</b> dono sheets mein Apps Script lagao aur uska <b>Web app URL</b> yahan daalo. Code aur steps neeche "Apps Script code" mein. URL bhara ho to app isi se padhega.</div>
+          <div class="row" style="margin-top:10px">
+            <label class="f" style="flex:1 1 520px">Material sheet — Apps Script Web app URL<input class="inp" id="gms" value="${esc(G('gs_material_script'))}" placeholder="https://script.google.com/macros/s/…/exec"></label></div>
+          <div class="row" style="margin-top:10px">
+            <label class="f" style="flex:1 1 520px">Oil sheet — Apps Script Web app URL<input class="inp" id="gos" value="${esc(G('gs_oil_script'))}" placeholder="https://script.google.com/macros/s/…/exec"></label></div>
+          <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:900;color:#9a3412">Apps Script code (copy karo)</summary>
+            <ol style="font-weight:700;font-size:13px;line-height:1.6;color:#3d2c1e">
+              <li>Google Sheet kholo → <b>Extensions → Apps Script</b>.</li>
+              <li>Jo code pehle se ho use hata kar neeche wala code paste karo → 💾 Save.</li>
+              <li><b>Deploy → New deployment</b> → ⚙️ type <b>Web app</b> → Execute as: <b>Me</b> → Who has access: <b>Anyone</b> → <b>Deploy</b>.</li>
+              <li>Authorize access → apna Gmail → <i>Advanced → Go to … (unsafe)</i> → Allow (yeh aapki apni script hai).</li>
+              <li><b>Web app URL</b> copy karke upar box mein paste karo. Dono sheets (Material, Oil) mein yahi karna hai.</li></ol>
+            <textarea class="inp" readonly style="width:100%;min-height:220px;font-family:monospace;font-size:12px" id="gscode">${esc(APPS_SCRIPT)}</textarea>
+            <button class="btn sm" id="gscopy" style="margin-top:6px">Copy code</button></details>
+          <div class="note i" style="margin-top:14px"><b>Tarika 2:</b> Google Sheets API key (agar Tarika 1 na karna ho).</div>
           <div class="row" style="margin-top:10px">
             <label class="f" style="flex:1 1 420px">Google API key (Sheets API)<input class="inp" id="gk" value="${esc(G('gs_api_key'))}" placeholder="AIza…"></label>
             <label class="f" style="flex-direction:row;align-items:center;gap:8px;text-transform:none"><input type="checkbox" id="ga" ${G('gs_auto') === '1' ? 'checked' : ''}> Auto sync when admin opens app</label></div>
           <div class="row" style="margin-top:14px;justify-content:space-between"><div style="font-weight:800;color:#7a6552">Last sync — Material: ${last('gs_material_last')} · Oil: ${last('gs_oil_last')}</div>
             <div class="row"><button class="btn pri" id="sv">Save</button><button class="btn navy" id="sn">Save &amp; sync now</button><button class="btn" id="sall">Full sync (all tabs)</button></div></div>
           <div id="sres" style="margin-top:12px"></div>`;
-        const saveG = async () => DB.upsert('settings', [{ key: 'gs_material_url', value: $('#gm').value.trim() }, { key: 'gs_oil_url', value: $('#go').value.trim() }, { key: 'gs_material_tabs', value: $('#gmt').value.trim() || '6' }, { key: 'gs_oil_tabs', value: $('#got').value.trim() || '10' }, { key: 'gs_api_key', value: $('#gk').value.trim() }, { key: 'gs_auto', value: $('#ga').checked ? '1' : '0' }], 'key').then(A.loadMasters);
+        const saveG = async () => DB.upsert('settings', [{ key: 'gs_material_url', value: $('#gm').value.trim() }, { key: 'gs_oil_url', value: $('#go').value.trim() }, { key: 'gs_material_tabs', value: $('#gmt').value.trim() || '6' }, { key: 'gs_oil_tabs', value: $('#got').value.trim() || '10' }, { key: 'gs_api_key', value: $('#gk').value.trim() }, { key: 'gs_material_script', value: $('#gms').value.trim() }, { key: 'gs_oil_script', value: $('#gos').value.trim() }, { key: 'gs_auto', value: $('#ga').checked ? '1' : '0' }], 'key').then(A.loadMasters);
         const show = async (all) => {
           const out = [];
           for (const k of ['material', 'oil']) {
@@ -1828,6 +1875,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           }
           $('#sres').innerHTML = out.join('<div style="height:8px"></div>');
         };
+        $('#gscopy').onclick = async () => { try { await navigator.clipboard.writeText(APPS_SCRIPT); A.toast('Code copied'); } catch (e) { $('#gscode').select(); document.execCommand('copy'); A.toast('Code copied'); } };
         $('#sv').onclick = (e) => A.busy(e.target, async () => { await saveG(); A.toast('Saved'); });
         $('#sn').onclick = (e) => A.busy(e.target, async () => { await saveG(); await show(false); });
         $('#sall').onclick = (e) => A.busy(e.target, async () => { if (!confirm('Saare tabs padhenge — 1-3 minute lag sakte hain. Chalayein?')) return; await saveG(); await show(true); });
