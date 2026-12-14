@@ -169,9 +169,9 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 <script>
 /* ===== config.js ===== */
 /* ======================================================================
-   config.js — sirf yahi file badalni hai.
-   Supabase → Project Settings → API se dono values copy karke yahan paste karo.
-   Dono khaali rahenge to app DEMO MODE mein chalega (data sirf is browser mein).
+   config.js — connection settings.
+   Supabase project URL and publishable/anon key.
+   If both are empty the app runs in DEMO MODE (data kept in this browser only).
    ====================================================================== */
 window.APP_CONFIG = {
   SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',
@@ -849,7 +849,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     $('#coll').onclick = () => $('#side').classList.toggle('collapsed');
     $('#mob').onclick = () => $('#side').classList.toggle('open');
     $('#logout').onclick = async () => {
-      if (DB.mode === 'demo') { if (confirm('Demo data reset karein?')) DB.resetDemo(); return; }
+      if (DB.mode === 'demo') { if (confirm('Reset all demo data?')) DB.resetDemo(); return; }
       await DB.signOut(); location.reload();
     };
   }
@@ -870,8 +870,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   function loginView() {
     $('#root').innerHTML = `<div class="login">
       <div class="lg-art">
-        <h2>Inspection Report bhejo —<br><span>material &amp; oil apne aap baant do.</span></h2>
-        <p>${esc(CFG.ORG_TITLE || '')} · 6 divisions · transformer damage ke hisaab se</p>
+        <h2>Send the Inspection Report —<br><span>material &amp; oil get distributed automatically.</span></h2>
+        <p>${esc(CFG.ORG_TITLE || '')} · 6 divisions · based on transformer damage</p>
         <svg viewBox="0 0 560 460" role="img" aria-label="Animation: material and oil flowing from the SE Workshop to six workshop divisions"><path id="lp0" d="M280 230 L280 48" stroke="#e7d3bd" stroke-width="3" stroke-dasharray="6 7" fill="none"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.2s" repeatCount="indefinite"/></path><path id="lp1" d="M280 230 L448 138" stroke="#e7d3bd" stroke-width="3" stroke-dasharray="6 7" fill="none"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.2s" repeatCount="indefinite"/></path><path id="lp2" d="M280 230 L448 322" stroke="#e7d3bd" stroke-width="3" stroke-dasharray="6 7" fill="none"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.2s" repeatCount="indefinite"/></path><path id="lp3" d="M280 230 L280 412" stroke="#e7d3bd" stroke-width="3" stroke-dasharray="6 7" fill="none"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.2s" repeatCount="indefinite"/></path><path id="lp4" d="M280 230 L112 322" stroke="#e7d3bd" stroke-width="3" stroke-dasharray="6 7" fill="none"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.2s" repeatCount="indefinite"/></path><path id="lp5" d="M280 230 L112 138" stroke="#e7d3bd" stroke-width="3" stroke-dasharray="6 7" fill="none"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.2s" repeatCount="indefinite"/></path><circle r="6" fill="#ec6a1c" opacity="0"><animateMotion dur="2.6s" begin="0.00s" repeatCount="indefinite"><mpath href="#lp0"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="0.00s" repeatCount="indefinite"/></circle><circle r="5" fill="#3b5bdb" opacity="0"><animateMotion dur="2.6s" begin="1.30s" repeatCount="indefinite"><mpath href="#lp0"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="1.30s" repeatCount="indefinite"/></circle><circle r="6" fill="#ec6a1c" opacity="0"><animateMotion dur="2.6s" begin="0.35s" repeatCount="indefinite"><mpath href="#lp1"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="0.35s" repeatCount="indefinite"/></circle><circle r="5" fill="#3b5bdb" opacity="0"><animateMotion dur="2.6s" begin="1.65s" repeatCount="indefinite"><mpath href="#lp1"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="1.65s" repeatCount="indefinite"/></circle><circle r="6" fill="#ec6a1c" opacity="0"><animateMotion dur="2.6s" begin="0.70s" repeatCount="indefinite"><mpath href="#lp2"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="0.70s" repeatCount="indefinite"/></circle><circle r="5" fill="#3b5bdb" opacity="0"><animateMotion dur="2.6s" begin="2.00s" repeatCount="indefinite"><mpath href="#lp2"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="2.00s" repeatCount="indefinite"/></circle><circle r="6" fill="#ec6a1c" opacity="0"><animateMotion dur="2.6s" begin="1.05s" repeatCount="indefinite"><mpath href="#lp3"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="1.05s" repeatCount="indefinite"/></circle><circle r="5" fill="#3b5bdb" opacity="0"><animateMotion dur="2.6s" begin="2.35s" repeatCount="indefinite"><mpath href="#lp3"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="2.35s" repeatCount="indefinite"/></circle><circle r="6" fill="#ec6a1c" opacity="0"><animateMotion dur="2.6s" begin="1.40s" repeatCount="indefinite"><mpath href="#lp4"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="1.40s" repeatCount="indefinite"/></circle><circle r="5" fill="#3b5bdb" opacity="0"><animateMotion dur="2.6s" begin="2.70s" repeatCount="indefinite"><mpath href="#lp4"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="2.70s" repeatCount="indefinite"/></circle><circle r="6" fill="#ec6a1c" opacity="0"><animateMotion dur="2.6s" begin="1.75s" repeatCount="indefinite"><mpath href="#lp5"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="1.75s" repeatCount="indefinite"/></circle><circle r="5" fill="#3b5bdb" opacity="0"><animateMotion dur="2.6s" begin="3.05s" repeatCount="indefinite"><mpath href="#lp5"/></animateMotion><animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin="3.05s" repeatCount="indefinite"/></circle><circle cx="280" cy="230" r="62" fill="none" stroke="#ec6a1c" stroke-width="2"><animate attributeName="r" values="62;96" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".6;0" dur="2.4s" repeatCount="indefinite"/></circle><circle cx="280" cy="230" r="66" fill="#16235a"/><circle cx="280" cy="230" r="58" fill="none" stroke="#3b5bdb" stroke-width="2" stroke-dasharray="4 6"><animateTransform attributeName="transform" type="rotate" from="0 280 230" to="360 280 230" dur="18s" repeatCount="indefinite"/></circle><g transform="translate(252 196)" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="18" width="48" height="34" rx="4"/><path d="M12 18v-8M28 18V6M44 18v-8"/><path d="M10 26v18M18 26v18M26 26v18M34 26v18M42 26v18" stroke-width="2"/></g><path d="M300 186 l-10 18 h9 l-6 16 16-22 h-9 l6-12z" fill="#f2b541"><animate attributeName="opacity" values="1;.4;1" dur="1.1s" repeatCount="indefinite"/></path><text x="280" y="270" text-anchor="middle" font-family="Nunito,sans-serif" font-size="10" font-weight="900" fill="#f2b541" letter-spacing="1">SE WORKSHOP</text><g transform="translate(222 27)"><rect width="116" height="42" rx="12" fill="#fff" stroke="#ecd9c3"/><circle cx="16" cy="21" r="5" fill="#2f9e44"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" begin="0.0s" repeatCount="indefinite"/></circle><text x="28" y="26" font-family="Nunito,sans-serif" font-size="13" font-weight="900" fill="#16235a">VARANASI</text></g><g transform="translate(390 117)"><rect width="116" height="42" rx="12" fill="#fff" stroke="#ecd9c3"/><circle cx="16" cy="21" r="5" fill="#2f9e44"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" begin="0.25s" repeatCount="indefinite"/></circle><text x="28" y="26" font-family="Nunito,sans-serif" font-size="13" font-weight="900" fill="#16235a">PRAYAGRAJ</text></g><g transform="translate(390 301)"><rect width="116" height="42" rx="12" fill="#fff" stroke="#ecd9c3"/><circle cx="16" cy="21" r="5" fill="#2f9e44"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" begin="0.5s" repeatCount="indefinite"/></circle><text x="28" y="26" font-family="Nunito,sans-serif" font-size="13" font-weight="900" fill="#16235a">MIRZAPUR</text></g><g transform="translate(222 391)"><rect width="116" height="42" rx="12" fill="#fff" stroke="#ecd9c3"/><circle cx="16" cy="21" r="5" fill="#2f9e44"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" begin="0.75s" repeatCount="indefinite"/></circle><text x="28" y="26" font-family="Nunito,sans-serif" font-size="13" font-weight="900" fill="#16235a">AZAMGARH</text></g><g transform="translate(54 301)"><rect width="116" height="42" rx="12" fill="#fff" stroke="#ecd9c3"/><circle cx="16" cy="21" r="5" fill="#2f9e44"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" begin="1.0s" repeatCount="indefinite"/></circle><text x="28" y="26" font-family="Nunito,sans-serif" font-size="13" font-weight="900" fill="#16235a">GORAKHPUR</text></g><g transform="translate(54 117)"><rect width="116" height="42" rx="12" fill="#fff" stroke="#ecd9c3"/><circle cx="16" cy="21" r="5" fill="#2f9e44"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" begin="1.25s" repeatCount="indefinite"/></circle><text x="28" y="26" font-family="Nunito,sans-serif" font-size="13" font-weight="900" fill="#16235a">BASTI</text></g><g font-family="Nunito,sans-serif" font-size="12" font-weight="800"><circle cx="20" cy="446" r="6" fill="#ec6a1c"/><text x="32" y="450" fill="#5d4b3b">Material (KG)</text><circle cx="140" cy="446" r="5" fill="#3b5bdb"/><text x="152" y="450" fill="#5d4b3b">Transformer oil (KL)</text></g></svg>
         <div class="lg-steps"><span><b>1</b> IR upload</span><span><b>2</b> Latest stock check</span><span><b>3</b> Damage % split</span><span><b>4</b> DI PDF / Excel</span></div>
       </div>
@@ -881,15 +881,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         <label>PASSWORD<div class="lg-pw"><input type="password" id="pw" required autocomplete="current-password" placeholder="Your password"><button type="button" id="eye" aria-label="Show password">Show</button></div></label>
         <button class="lg-btn" type="submit" id="lb">Login</button>
         <button class="lg-link" type="button" id="fp">Forgot password?</button>
-        <div class="lg-help">User ID = woh email jo Supabase → Authentication → Users mein banaya gaya.<br>Naya login chahiye? SE Workshop (admin) se sampark karein.</div>
+        <div class="lg-help">User ID is the e-mail created by the administrator.<br>Need a login? Contact SE Workshop (admin).</div>
       </form></div>`;
     $('#eye').onclick = () => { const p = $('#pw'); p.type = p.type === 'password' ? 'text' : 'password'; $('#eye').textContent = p.type === 'password' ? 'Show' : 'Hide'; };
     $('#lf').onsubmit = async (e) => {
       e.preventDefault(); const b = $('#lb'); b.disabled = true; b.textContent = 'Logging in…';
       try { await DB.signIn($('#em').value.trim(), $('#pw').value); start(); }
-      catch (er) { b.disabled = false; b.textContent = 'Login'; App.toast(/invalid/i.test(er.message || '') ? 'Email ya password galat hai' : (er.message || String(er)), true); }
+      catch (er) { b.disabled = false; b.textContent = 'Login'; App.toast(/invalid/i.test(er.message || '') ? 'Incorrect e-mail or password' : (er.message || String(er)), true); }
     };
-    $('#fp').onclick = async () => { const em = $('#em').value.trim(); if (!em) return App.toast('Pehle User ID (email) likho', true); try { await DB.resetPassword(em); App.toast('Password reset link email par bheja gaya'); } catch (er) { App.fail(er); } };
+    $('#fp').onclick = async () => { const em = $('#em').value.trim(); if (!em) return App.toast('Enter your User ID (e-mail) first', true); try { await DB.resetPassword(em); App.toast('Password reset link sent to your e-mail'); } catch (er) { App.fail(er); } };
   }
 
   async function start() {
@@ -935,8 +935,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const m = (j.error && j.error.message) || r.statusText;
-      if (r.status === 403) throw new Error('Google ne mana kiya (403): API key / Sheets API enable / sheet sharing check karo — ' + m);
-      if (r.status === 404) throw new Error('Sheet nahi mili (404): link check karo');
+      if (r.status === 403) throw new Error('Google denied access (403): check API key, Sheets API and sheet sharing — ' + m);
+      if (r.status === 404) throw new Error('Sheet not found (404): check the link');
       throw new Error('Google Sheet error: ' + m);
     }
     return j;
@@ -960,13 +960,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     if (script) {
       const u = `${script}${script.includes('?') ? '&' : '?'}n=${encodeURIComponent(S(K.tabs) || 6)}&all=${opts.all ? 1 : 0}&r=${rows}&c=${cols}`;
       let j;
-      try { const r = await fetch(u); j = await r.json(); } catch (e) { throw new Error('Apps Script link nahi khula — Deploy mein "Who has access: Anyone" check karo'); }
+      try { const r = await fetch(u); j = await r.json(); } catch (e) { throw new Error('Could not open the Apps Script link — use the Web app URL ending in /exec, deployed with "Who has access: Anyone"'); }
       if (j.error) throw new Error('Apps Script: ' + j.error);
       out.title = j.title || '';
       for (const t of j.tabs || []) await take(t.name, t.values);
     } else {
-      if (!id) throw new Error(`${kind} Google Sheet link set nahi hai (Masters → Google Sheet live link)`);
-      if (!key) throw new Error('Apps Script link ya Google API key — dono mein se ek daalo (Masters → Google Sheet live link)');
+      if (!id) throw new Error(`${kind} Google Sheet link is not set (Masters → Google Sheet live link)`);
+      if (!key) throw new Error('Enter an Apps Script Web app URL or a Google API key (Masters → Google Sheet live link)');
       const meta = await gfetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title,sheets.properties(title,hidden)&key=${encodeURIComponent(key)}`);
       out.title = meta.properties.title;
       const tabs = meta.sheets.map((x) => x.properties).filter((p) => !p.hidden).map((p) => ({ name: p.title, date: E.parseDate(p.title) }));
@@ -1017,7 +1017,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
-  const APPS_SCRIPT = `// PuVVNL Distributor — sheet ke latest tabs JSON mein deta hai (read-only)
+  const APPS_SCRIPT = `// PuVVNL Distributor — returns the latest tabs of this sheet as JSON (read-only)
 function doGet(e) {
   var p = (e && e.parameter) || {};
   var n = Number(p.n || 6), all = p.all == '1', R = Number(p.r || 140), C = Number(p.c || 52);
@@ -1092,8 +1092,8 @@ function doGet(e) {
       const irs = await DB.all('inspection_reports', { order: ['id', false], limit: 20 });
       el.innerHTML = `
       <div class="panel"><div class="drop" id="drop">
-        <div><div style="font-weight:900;font-size:17px;color:#b8401a">Inspection Report yahan daalo</div>
-        <div style="color:#7a6552;font-weight:700">PDF ya photo (JPG/PNG). Scanned PDF bhi chalega — app khud padhega (OCR). Pehli baar OCR mein 20–60 second lag sakte hain.</div></div>
+        <div><div style="font-weight:900;font-size:17px;color:#b8401a">Drop the Inspection Report here</div>
+        <div style="color:#7a6552;font-weight:700">PDF or photo (JPG/PNG). Scanned PDFs are read automatically (OCR). The first OCR run can take 20–60 seconds.</div></div>
         <div class="row"><input type="file" id="file" accept=".pdf,image/*" class="hidden"><button class="btn pri" id="pick">Choose file</button></div></div>
         <div id="prog" class="hidden" style="margin-top:12px"><div style="font-weight:800;margin-bottom:6px" id="progt">Reading…</div><div class="progress"><div id="progb"></div></div></div>
       </div>
@@ -1196,14 +1196,14 @@ function doGet(e) {
     const cat = $('#cat').value;
     let items = $$('#items tbody tr').map(rowVal).filter((x) => x.accepted > 0);
     const ids = items.map((x) => x.material_id).filter(Boolean);
-    if (new Set(ids).size < ids.length && confirm('Same material ek se zyada baar hai (IR ke alag pages par same item hota hai). Ek item mein merge karein?\n\nOK = merge · Cancel = alag-alag rakho')) {
+    if (new Set(ids).size < ids.length && confirm('The same material appears more than once (the IR repeats items on several pages). Merge into one item?\n\nOK = merge · Cancel = keep separate')) {
       items = E.mergeByMaterial(items).map(({ mentions, ...x }) => x);
     }
-    if (!items.length) throw new Error('Accepted quantity daalo (kam se kam ek item)');
-    if (cat === 'material' && items.some((x) => !x.material_id)) throw new Error('Har item ke liye stock-sheet item select karo');
-    if (items.some((x) => x.offered != null && x.accepted > x.offered + 1e-6)) throw new Error('Accepted, Offered se zyada nahi ho sakta');
+    if (!items.length) throw new Error('Enter the accepted quantity (at least one item)');
+    if (cat === 'material' && items.some((x) => !x.material_id)) throw new Error('Select the stock-sheet item for every row');
+    if (items.some((x) => x.offered != null && x.accepted > x.offered + 1e-6)) throw new Error('Accepted cannot be more than Offered');
     const irNo = $('#ir_no').value.trim();
-    if (irNo) { const dup = await DB.all('inspection_reports', { eq: { ir_no: irNo } }); if (dup.length && !confirm(`IR ${irNo} pehle se saved hai. Phir bhi naya save karein?`)) return; }
+    if (irNo) { const dup = await DB.all('inspection_reports', { eq: { ir_no: irNo } }); if (dup.length && !confirm(`IR ${irNo} is already saved. Save again as a new IR?`)) return; }
     const [ir] = await DB.insert('inspection_reports', [{ ir_no: irNo, ir_date: $('#ir_date').value || null, firm: $('#firm').value.trim(), po_no: $('#po_no').value.trim(), category: cat, raw_text: ($('#raw') || {}).value || '' }]);
     await DB.insert('ir_items', items.map((x) => ({ ...x, ir_id: ir.id, unit: x.unit || (cat === 'oil' ? 'KL' : 'KG') })));
     A.toast('IR saved');
@@ -1273,7 +1273,7 @@ function doGet(e) {
       ${ir || head ? `<div class="panel"><div class="ph">${ir ? `IR ${esc(ir.ir_no || '#' + ir.id)}` : `DI ${esc(head.di_no || '#' + head.id)}`} <small>${ir ? fd(ir.ir_date) : fd(head.di_date)}</small></div>
         <div style="font-weight:800">${esc((ir && ir.firm) || S.firm)}${ir && ir.po_no ? ' · ' + esc(ir.po_no) : ''}</div>
         ${head ? `<div class="note ${S.issued ? 'w' : 'i'}" style="margin-top:8px">${S.issued ? `DI already issued${S.rev ? ' (R' + S.rev + ')' : ''}. Changes will be saved as <b>Revision R${S.rev + 1}</b> — old figures are kept in history.` : 'Saved draft loaded.'}</div>` : ''}
-        ${merged ? `<div class="note w" style="margin-top:8px">IR mein same material ${irItems.length} baar padha gaya tha (alag pages par) — ek item mein merge kar diya.</div>` : ''}</div>` : ''}
+        ${merged ? `<div class="note w" style="margin-top:8px">The same material was read ${irItems.length} times from different pages of the IR — merged into one item.</div>` : ''}</div>` : ''}
       <div class="panel"><div class="ph">Settings</div><div class="row">
         <label class="f">Stock sheet (week)<select class="sel" id="week">${weekOpts || '<option value="">No weekly stock yet</option>'}</select></label>
         <label class="f">Damage year<select class="sel" id="fy">${A.M.fys.map((y) => `<option ${y === S.fy ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
@@ -1287,14 +1287,14 @@ function doGet(e) {
       <div class="panel"><div class="ph">Items <small>quantity, rounding and final figures can be changed</small></div>
         <div class="row"><label class="f">Add material<select class="sel" id="mm" style="min-width:320px"><option value="">— select —</option>${A.matOptions()}</select></label><label class="f">Qty<input class="inp" id="mq" type="number" step="any" style="width:140px"></label><button class="btn navy" id="madd">+ Add item</button></div></div>
       <div id="calc"></div>
-      <div class="panel"><div class="ph">DI kahan karni hai (भंडार केंद्र) <small>har division ka material kis store par DI hoga</small></div>
+      <div class="panel"><div class="ph">DI place (भंडार केंद्र) <small>store where each division's DI is to be made</small></div>
         <div class="tw"><table class="t"><thead><tr><th>Division</th><th>Qty in this DI</th><th>DI at (store)</th></tr></thead><tbody id="places"></tbody></table></div>
         <div class="row" style="margin-top:10px"><label class="f">Add new store name<input class="inp" id="nstore" placeholder="e.g. जौनपुर"></label><button class="btn" id="addstore">Add</button></div>
         <label class="f" style="margin-top:12px">Note on DI (auto from places — you can edit)<textarea class="inp" id="note" rows="2" lang="hi"></textarea></label>
         <div class="row" style="margin-top:6px"><button class="btn sm" id="noteauto">↺ Auto note</button><span id="notestate" style="font-size:12px;font-weight:800;color:#7a6552"></span></div></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" id="sdraft" ${S.issued ? 'disabled title="Already issued — use revision"' : ''}>Save draft</button><button class="btn pri" id="sissue">${S.issued ? `Save revision R${S.rev + 1}` : 'Save &amp; mark DI issued'}</button></div>
       <div class="panel"><div class="ph">DI preview <span class="row"><button class="btn sm" id="pedit">✎ Edit preview</button><button class="btn sm" id="preset">↺ Reset preview</button></span></div>
-        <div style="font-size:12px;font-weight:700;color:#7a6552;margin-bottom:8px">Print / PDF se pehle preview par click karke koi bhi shabd ya figure badal sakte ho (sirf is print ke liye; save nahi hota).</div>
+        <div style="font-size:12px;font-weight:700;color:#7a6552;margin-bottom:8px">Before Print / PDF you can click on the preview and change any word or figure (applies to this print only; not saved).</div>
         <div class="tw" id="prev" style="background:#fff;padding:10px;border-radius:8px"></div></div>`;
 
       const PV = previewTools($('#prev'), () => (results.length ? A.diMaterialHTML(di()) : ''));
@@ -1335,16 +1335,16 @@ function doGet(e) {
               <label class="f">Round to${roundSel(it.step, `data-s="${ix}"`)}</label>
               <button class="btn sm" data-auto="${ix}">↺ Reset to auto</button>
               ${results.length > 1 ? `<button class="btn sm" data-rm="${ix}">✕ Remove item</button>` : ''}
-              ${it.step === 'manual' ? '<span class="chip a">Manual — Final column mein khud figures likho</span>' : ''}</div>
+              ${it.step === 'manual' ? '<span class="chip a">Manual — type the figures in the Final column</span>' : ''}</div>
             <div class="tw"><table class="t"><thead><tr><th>Division</th><th>Weight</th><th>Stock ${fd(S.week)}</th><th>DI not received</th>${per ? '<th>≈ TF now</th>' : ''}<th>Fair share of pool</th><th>Gap</th><th>Auto</th><th>Final</th>${per ? '<th>≈ TF after</th>' : ''}</tr></thead>
             <tbody>${rows}</tbody><tfoot><tr><th>Total</th><td class="n">100%</td><td class="n">${fmt(r.stock.reduce((a, b) => a + b, 0))}</td><td class="n">${fmt(r.pipe.reduce((a, b) => a + b, 0))}</td>${per ? '<td></td>' : ''}<td class="n">${fmt(r.pool, 0)}</td><td class="n">${fmt(r.gap.reduce((a, b) => a + b, 0), 0)}</td><td class="n">${fmt(it.qty)}</td><td class="n">${fmt(sumF)}</td>${per ? '<td></td>' : ''}</tr></tfoot></table></div>
             <div class="note ${diff === 0 ? 'ok' : 'e'}" style="margin-top:10px">${diff === 0 ? `CHECK = 0 · Distributed ${fmt(sumF)} = Total ${fmt(it.qty)}` : `CHECK = ${fmt(diff)} — final total must equal total qty`}</div></div>`;
-        }).join('') || '<div class="note i">Upar se material aur quantity add karo.</div>';
+        }).join('') || '<div class="note i">Add a material and quantity above.</div>';
         $$('input[data-i]').forEach((inp) => { inp.onchange = () => { results[+inp.dataset.i].fin[+inp.dataset.d] = num(inp.value); draw(); }; });
         $$('input[data-q]').forEach((inp) => { inp.onchange = () => A.busy(null, async () => { const x = results[+inp.dataset.q]; x.it.qty = num(inp.value); results[+inp.dataset.q] = await calcItem(x.it, false); draw(); }); });
         $$('select[data-s]').forEach((sel) => { sel.onchange = () => A.busy(null, async () => { const x = results[+sel.dataset.s]; x.it.step = sel.value; results[+sel.dataset.s] = await calcItem(x.it, false); draw(); }); });
         $$('[data-auto]').forEach((b) => { b.onclick = () => { const x = results[+b.dataset.auto]; x.fin = x.r.alloc.slice(); draw(); }; });
-        $$('[data-rm]').forEach((b) => { b.onclick = () => { if (!confirm('Is item ko DI se hatayein?')) return; const x = results.splice(+b.dataset.rm, 1)[0]; items.splice(items.indexOf(x.it), 1); if (x.it.savedId) (S.removed = S.removed || []).push(x.it.savedId); draw(); }; });
+        $$('[data-rm]').forEach((b) => { b.onclick = () => { if (!confirm('Remove this item from the DI?')) return; const x = results.splice(+b.dataset.rm, 1)[0]; items.splice(items.indexOf(x.it), 1); if (x.it.savedId) (S.removed = S.removed || []).push(x.it.savedId); draw(); }; });
         drawPlaces(); PV.draw(true);
       }
       const di = () => ({
@@ -1352,7 +1352,7 @@ function doGet(e) {
         note: $('#note').value,
         items: results.map((x) => ({ item_name: x.it.item_name, unit: x.it.unit || (A.M.mat.get(x.it.material_id) || {}).unit, total_qty: x.it.qty, lines: Object.fromEntries(x.r.divs.map((d, i) => [d, num(x.fin[i])])) })),
       });
-      const ok = () => { if (!results.length) throw new Error('Koi item nahi'); results.forEach((x) => { if (E.r2(x.it.qty - x.fin.reduce((a, b) => a + num(b), 0)) !== 0) throw new Error(`${x.it.item_name}: CHECK must be 0`); }); };
+      const ok = () => { if (!results.length) throw new Error('No items'); results.forEach((x) => { if (E.r2(x.it.qty - x.fin.reduce((a, b) => a + num(b), 0)) !== 0) throw new Error(`${x.it.item_name}: CHECK must be 0`); }); };
       async function save(status) {
         ok();
         const bump = S.issued; const newRev = bump ? S.rev + 1 : S.rev;
@@ -1378,9 +1378,9 @@ function doGet(e) {
       ['firm', 'di_date', 'refs'].forEach((id) => { $('#' + id).oninput = () => PV.draw(); });
       $('#note').oninput = () => { S.note = $('#note').value; $('#notestate').textContent = 'Custom note (edited)'; PV.draw(); };
       $('#noteauto').onclick = () => { S.note = null; syncNote(); PV.draw(true); };
-      $('#addstore').onclick = () => { const v = $('#nstore').value.trim(); if (!v) return; if (!stores.includes(v)) stores.push(v); $('#nstore').value = ''; drawPlaces(); A.toast('Store added (Masters → Settings mein permanent add karo)'); };
+      $('#addstore').onclick = () => { const v = $('#nstore').value.trim(); if (!v) return; if (!stores.includes(v)) stores.push(v); $('#nstore').value = ''; drawPlaces(); A.toast('Store added (add it permanently in Masters → Divisions & DI places)'); };
       $('#madd').onclick = (e) => A.busy(e.target, async () => {
-        const m = A.M.mat.get(Number($('#mm').value)); const q = num($('#mq').value); if (!m || !q) throw new Error('Material aur qty daalo');
+        const m = A.M.mat.get(Number($('#mm').value)); const q = num($('#mq').value); if (!m || !q) throw new Error('Select a material and enter the quantity');
         const it = { material_id: m.id, qty: q, item_name: m.name, unit: m.unit, step: defStep }; items.push(it); results.push(await calcItem(it, false)); $('#mq').value = ''; draw();
       });
       $('#sdraft').onclick = (e) => A.busy(e.target, () => save('draft'));
@@ -1441,7 +1441,7 @@ function doGet(e) {
       let keep = true;
       async function run() {
         S.qty = num($('#qty').value); S.day = $('#day').value; S.fy = $('#fy').value; S.step = $('#step').value;
-        if (!S.qty) { $('#calc').innerHTML = '<div class="note i">Quantity (KL) daalo.</div>'; C = null; return; }
+        if (!S.qty) { $('#calc').innerHTML = '<div class="note i">Enter the quantity (KL).</div>'; C = null; return; }
         C = await A.computeOil({ qtyKL: S.qty, day: S.day, step: S.step === 'manual' ? 1 : Number(S.step), fy: S.fy });
         if (!keep || !savedLines.length) C.centers.forEach((c) => { fin[c.id] = (C.centerAlloc[c.id] || {}).alloc || 0; });
         draw();
@@ -1466,7 +1466,7 @@ function doGet(e) {
         PV.draw(true); keep = false;
       }
       const html = () => (C ? A.diOilHTML({ firm: $('#firm').value, date: $('#di_date').value, qty: S.qty, calc: C, refs: $('#refs').value, rev: issued ? rev + 1 : rev }) : '');
-      const ok = () => { if (!C) throw new Error('Pehle calculate karo'); if (E.r2(S.qty - Object.values(fin).reduce((a, b) => a + b, 0)) !== 0) throw new Error('CHECK must be 0'); };
+      const ok = () => { if (!C) throw new Error('Calculate first'); if (E.r2(S.qty - Object.values(fin).reduce((a, b) => a + b, 0)) !== 0) throw new Error('CHECK must be 0'); };
       let savedId = saved ? saved.id : null;
       async function save(status) {
         ok();
@@ -1496,7 +1496,7 @@ function doGet(e) {
           A.excel(A.safeName(`Oil DI ${fd($('#di_date').value)}`) + '.xlsx', [{ name: 'Oil DI', aoa, widths: [16, 26, 12, 12, 12, 12, 14, 14] }]);
         } catch (e) { A.fail(e); }
       };
-      if (S.qty) await run(); else $('#calc').innerHTML = '<div class="note i">Quantity (KL) daalo aur Calculate dabao.</div>';
+      if (S.qty) await run(); else $('#calc').innerHTML = '<div class="note i">Enter the quantity (KL) and press Calculate.</div>';
     },
   };
 
@@ -1606,7 +1606,7 @@ function doGet(e) {
       });
       $('#save').onclick = (e) => A.busy(e.target, async () => {
         const out = Object.entries(vals).filter(([, v]) => v.dirty).map(([k, v]) => { const [d, m] = k.split('|'); return { week_date: $('#wd').value, division_id: d, material_id: Number(m), workshop_qty: num(v.w), store_qty: num(v.s) }; }).filter((r) => A.canDiv(r.division_id));
-        if (!out.length) throw new Error('Kuch change nahi hua');
+        if (!out.length) throw new Error('Nothing changed');
         await DB.upsert('weekly_stock', out, 'week_date,division_id,material_id');
         A.toast(`${out.length} rows saved`); A.go(`#/weekly?week=${$('#wd').value}&div=${S.div}`); A.route();
       });
@@ -1632,7 +1632,7 @@ function doGet(e) {
       el.innerHTML = `<div class="panel"><div class="row">
         <button class="btn" id="prev">◀</button><label class="f">Date<input class="inp" type="date" id="dt" value="${S.date}"></label><button class="btn" id="next">▶</button>
         <label class="f">Division${A.divSelect('dv', S.div, true)}</label><button class="btn pri" id="save">Save day</button></div>
-        <div class="note i" style="margin-top:10px">Opening = previous day's balance (auto). Bharna sirf received aur consumption hai. Balance = Opening + Received − Used − Issued. Negative balance save nahi hoga.</div></div>
+        <div class="note i" style="margin-top:10px">Opening = previous day's balance (automatic). Enter only receipts and consumption. Balance = Opening + Received − Used − Issued. A negative balance cannot be saved.</div></div>
         <div class="panel" id="grid"></div>`;
       const R = {};
       async function load() {
@@ -1717,9 +1717,9 @@ function doGet(e) {
         $('#cdv').onchange = fillWs; $('#ck').onchange = build; $('#cn').oninput = build;
         $('#addm').onchange = () => { if ($('#addm').value) { L.push({ material_id: Number($('#addm').value), per: null, qty: 0 }); $('#addm').value = ''; drawL(); } };
         $('#post').onclick = (e) => A.busy(e.target, async () => {
-          const d = $('#cdv').value; if (!A.canDiv(d)) throw new Error('Is division ke liye permission nahi hai');
+          const d = $('#cdv').value; if (!A.canDiv(d)) throw new Error('You do not have permission for this division');
           const rows = L.filter((l) => l.qty > 0).map((l) => ({ date: $('#cd').value, division_id: d, workshop: $('#cws').value || null, material_id: l.material_id, qty: l.qty, tf_kva: Number($('#ck').value), tf_count: num($('#cn').value) }));
-          if (!rows.length) throw new Error('Koi quantity nahi'); await DB.insert('consumption', rows); A.toast(`${rows.length} lines posted`); build();
+          if (!rows.length) throw new Error('No quantity entered'); await DB.insert('consumption', rows); A.toast(`${rows.length} lines posted`); build();
         });
         fillWs(); build();
       } else if (tab === 'balance') {
@@ -1768,7 +1768,7 @@ function doGet(e) {
     async render(el) {
       if (!A.isAdmin()) { el.innerHTML = '<div class="note w">Admin only.</div>'; return; }
       el.innerHTML = `
-      <div class="note i">Google Sheet: <b>File → Download → Microsoft Excel (.xlsx)</b> karke yahan daalo. Sab tabs ek saath import ho jayenge; date tab ke naam se li jaati hai. Same date dobara import karne par purana data replace hoga.</div>
+      <div class="note i">Google Sheet: <b>File → Download → Microsoft Excel (.xlsx)</b> and drop it here. All tabs are imported at once; the date is taken from the tab name. Importing the same date again replaces the old data.</div>
       <div class="grid2">
         <div class="panel"><div class="ph">1 · Weekly material stock</div><input type="file" id="fw" accept=".xlsx,.xls"><div id="pw" style="margin-top:10px"></div></div>
         <div class="panel"><div class="ph">2 · Daily oil register</div><input type="file" id="fo" accept=".xlsx,.xls"><div id="po" style="margin-top:10px"></div></div>
@@ -1814,9 +1814,9 @@ function doGet(e) {
         });
       });
       $('#gg').onclick = (e) => A.busy(e.target, async () => {
-        const id = ($('#gl').value.match(/\/d\/([A-Za-z0-9_-]+)/) || [])[1]; if (!id) throw new Error('Link sahi nahi hai');
+        const id = ($('#gl').value.match(/\/d\/([A-Za-z0-9_-]+)/) || [])[1]; if (!id) throw new Error('Invalid link');
         const tab = $('#gt').value; const url = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab)}`;
-        const res = await fetch(url); if (!res.ok) throw new Error('Sheet nahi khuli — sharing "Anyone with the link" karo');
+        const res = await fetch(url); if (!res.ok) throw new Error('Could not open the sheet — set sharing to "Anyone with the link"');
         const wb = XLSX.read(await res.text(), { type: 'string' }); const ws = wb.Sheets[wb.SheetNames[0]];
         const p = $('#gk').value === 'weekly' ? { name: tab, ...E.parseWeeklySheet(XLSX, ws, tab, A.M.materials, A.M.divIds) } : { name: tab, ...E.parseOilSheet(XLSX, ws, tab, A.M.workshops) };
         preview($('#pg'), [p], $('#gk').value === 'weekly' ? 'w' : 'o');
@@ -1838,29 +1838,29 @@ function doGet(e) {
 
       if (tab === 'sheet') {
         const G = A.Sync.S; const last = (k) => (A.M.set[k] ? new Date(A.M.set[k]).toLocaleString('en-IN') : 'never');
-        B.innerHTML = `<div class="ph">Google Sheet live link <small>weekly material stock + daily oil seedhe Google Sheet se</small></div>
-          <div class="note i">Kaise kaam karta hai: app Google Sheet ke <b>latest tabs</b> padh kar yahan auto-fill karta hai (admin ke login par har 15 min mein, ya "Sync now" se). Link badalna ho to naya link paste karke Save karo. Sheet sharing: <b>Anyone with the link → Viewer</b>. API key banane ke steps README mein hain.</div>
+        B.innerHTML = `<div class="ph">Google Sheet live link <small>weekly material stock + daily oil directly from Google Sheets</small></div>
+          <div class="note i">How it works: the app reads the <b>latest tabs</b> of your Google Sheets and fills the data here automatically (every 15 minutes when an admin is logged in, or with "Sync now"). To change a sheet, paste the new link and press Save.</div>
           <div class="row" style="margin-top:12px">
             <label class="f" style="flex:1 1 520px">Weekly material stock — Google Sheet link<input class="inp" id="gm" value="${esc(G('gs_material_url'))}"></label>
             <label class="f">Latest tabs to read<input class="inp" id="gmt" value="${esc(G('gs_material_tabs'))}" style="width:90px"></label></div>
           <div class="row" style="margin-top:10px">
             <label class="f" style="flex:1 1 520px">Daily oil availability — Google Sheet link<input class="inp" id="go" value="${esc(G('gs_oil_url'))}"></label>
             <label class="f">Latest tabs to read<input class="inp" id="got" value="${esc(G('gs_oil_tabs'))}" style="width:90px"></label></div>
-          <div class="note w" style="margin-top:12px"><b>Tarika 1 (aasaan, API key nahi chahiye):</b> dono sheets mein Apps Script lagao aur uska <b>Web app URL</b> yahan daalo. Code aur steps neeche "Apps Script code" mein. URL bhara ho to app isi se padhega.</div>
+          <div class="note w" style="margin-top:12px"><b>Option 1 (recommended, no API key):</b> add the Apps Script to both sheets and paste its <b>Web app URL</b> here (it ends with <b>/exec</b>). Code and steps below. When a URL is filled, the app reads through it.</div>
           <div class="row" style="margin-top:10px">
             <label class="f" style="flex:1 1 520px">Material sheet — Apps Script Web app URL<input class="inp" id="gms" value="${esc(G('gs_material_script'))}" placeholder="https://script.google.com/macros/s/…/exec"></label></div>
           <div class="row" style="margin-top:10px">
             <label class="f" style="flex:1 1 520px">Oil sheet — Apps Script Web app URL<input class="inp" id="gos" value="${esc(G('gs_oil_script'))}" placeholder="https://script.google.com/macros/s/…/exec"></label></div>
-          <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:900;color:#9a3412">Apps Script code (copy karo)</summary>
+          <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:900;color:#9a3412">Apps Script code (copy)</summary>
             <ol style="font-weight:700;font-size:13px;line-height:1.6;color:#3d2c1e">
-              <li>Google Sheet kholo → <b>Extensions → Apps Script</b>.</li>
-              <li>Jo code pehle se ho use hata kar neeche wala code paste karo → 💾 Save.</li>
+              <li>Open the Google Sheet → <b>Extensions → Apps Script</b>.</li>
+              <li>Delete any existing code, paste the code below → 💾 Save.</li>
               <li><b>Deploy → New deployment</b> → ⚙️ type <b>Web app</b> → Execute as: <b>Me</b> → Who has access: <b>Anyone</b> → <b>Deploy</b>.</li>
-              <li>Authorize access → apna Gmail → <i>Advanced → Go to … (unsafe)</i> → Allow (yeh aapki apni script hai).</li>
-              <li><b>Web app URL</b> copy karke upar box mein paste karo. Dono sheets (Material, Oil) mein yahi karna hai.</li></ol>
+              <li>Authorize access → choose your Google account → <i>Advanced → Go to … (unsafe)</i> → Allow (it is your own script).</li>
+              <li><b>Web app URL</b> — copy it and paste in the box above. Repeat for both sheets (Material and Oil).</li></ol>
             <textarea class="inp" readonly style="width:100%;min-height:220px;font-family:monospace;font-size:12px" id="gscode">${esc(APPS_SCRIPT)}</textarea>
             <button class="btn sm" id="gscopy" style="margin-top:6px">Copy code</button></details>
-          <div class="note i" style="margin-top:14px"><b>Tarika 2:</b> Google Sheets API key (agar Tarika 1 na karna ho).</div>
+          <div class="note i" style="margin-top:14px"><b>Option 2:</b> Google Sheets API key (if not using Option 1).</div>
           <div class="row" style="margin-top:10px">
             <label class="f" style="flex:1 1 420px">Google API key (Sheets API)<input class="inp" id="gk" value="${esc(G('gs_api_key'))}" placeholder="AIza…"></label>
             <label class="f" style="flex-direction:row;align-items:center;gap:8px;text-transform:none"><input type="checkbox" id="ga" ${G('gs_auto') === '1' ? 'checked' : ''}> Auto sync when admin opens app</label></div>
@@ -1878,14 +1878,14 @@ function doGet(e) {
         $('#gscopy').onclick = async () => { try { await navigator.clipboard.writeText(APPS_SCRIPT); A.toast('Code copied'); } catch (e) { $('#gscode').select(); document.execCommand('copy'); A.toast('Code copied'); } };
         $('#sv').onclick = (e) => A.busy(e.target, async () => { await saveG(); A.toast('Saved'); });
         $('#sn').onclick = (e) => A.busy(e.target, async () => { await saveG(); await show(false); });
-        $('#sall').onclick = (e) => A.busy(e.target, async () => { if (!confirm('Saare tabs padhenge — 1-3 minute lag sakte hain. Chalayein?')) return; await saveG(); await show(true); });
+        $('#sall').onclick = (e) => A.busy(e.target, async () => { if (!confirm('All tabs will be read — this can take 1–3 minutes. Continue?')) return; await saveG(); await show(true); });
       }
       if (tab === 'divisions') {
-        B.innerHTML = `<div class="ph">Divisions & default DI place <small>DI note isi se banta hai; har DI par badal bhi sakte ho</small></div>
+        B.innerHTML = `<div class="ph">Divisions & default DI place <small>used for the DI note; can be changed on each DI</small></div>
           <div class="tw"><table class="t"><thead><tr><th>Division</th><th>Hindi name</th><th>Default DI store (भंडार केंद्र)</th></tr></thead><tbody>
           ${A.M.divisions.map((d) => `<tr data-d="${d.id}"><th>${esc(d.name)}</th><td class="edit"><input data-f="name_hi" value="${esc(A.hiName(d.id))}" style="text-align:left"></td><td><select class="sel" data-f="di_store">${[...new Set([...A.stores(), d.di_store].filter(Boolean))].map((x) => `<option ${x === d.di_store ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></td></tr>`).join('')}
           </tbody></table></div>
-          <label class="f" style="margin-top:12px">Store list (comma se alag)<input class="inp" id="stl" value="${esc(A.stores().join(', '))}"></label>
+          <label class="f" style="margin-top:12px">Store list (comma separated)<input class="inp" id="stl" value="${esc(A.stores().join(', '))}"></label>
           <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="sv">Save</button></div>`;
         $('#sv').onclick = (e) => A.busy(e.target, async () => {
           await DB.upsert('settings', [{ key: 'di_stores', value: $('#stl').value }], 'key');
