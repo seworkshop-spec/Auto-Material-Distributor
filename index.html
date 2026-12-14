@@ -310,7 +310,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   /* ---------- Inspection Report text → fields ---------- */
   function parseIR(text, materials) {
-    const T = String(text || '').replace(/\r/g, '');
+    const T = cleanOCR(String(text || '').replace(/\r/g, ''));
     const one = T.replace(/\n/g, ' ');
     const pick = (re, src) => { const m = (src || one).match(re); return m ? m[1].trim() : ''; };
     const out = { ir_no: '', ir_date: null, firm: '', po_no: '', category: 'material', items: [] };
@@ -338,7 +338,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       };
       (groups.get(key) || groups.set(key, []).get(key)).push(item);
     });
-    out.items = Array.from(groups.values()).map(mergeCandidates);
+    out.items = mergeGroups(Array.from(groups.values()).map(mergeCandidates));
     return out;
   }
 
@@ -353,6 +353,47 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     if (base.offered == null) base.offered = (c.find((x) => x.offered != null) || {}).offered ?? null;
     base.mentions = c.length;
     return base;
+  }
+
+  // common OCR mistakes on scanned IRs: "swG", "5we", "SWE", "21,0 SWG", "210 SWG"
+  function cleanOCR(t) {
+    return t
+      .replace(/\b[s5$][wv][gGcCeE6]\b/gi, 'SWG')
+      .replace(/(\d{2}),(\d)\s*SWG/gi, '$1.$2 SWG')
+      .replace(/\b(1[0-9]|2[0-9])0\s*SWG/gi, '$1.0 SWG')
+      .replace(/\bAuminum\b/gi, 'Aluminum');
+  }
+
+  // One item is often read several times (IR letter, PDIL letter, joint report) and OCR may spoil
+  // its name. Rows that share a quantity (offered/accepted) are the same item, unless they matched
+  // two DIFFERENT materials. Unmatched rows join the matched one.
+  function mergeGroups(items) {
+    const key = (x) => [x.offered, x.accepted].filter((v) => v != null && v > 0).map((v) => Math.round(v * 100));
+    const parent = items.map((_, i) => i);
+    const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    // only confident matches can block a merge (OCR-spoiled names give weak, often wrong matches)
+    const sure = (x) => x.material_id && (x.confidence == null || x.confidence >= 85);
+    const matOf = (root) => new Set(items.filter((x, j) => find(j) === root && sure(x)).map((x) => x.material_id));
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = key(items[i]), b = key(items[j]);
+        if (!a.some((v) => b.includes(v))) continue;
+        const ri = find(i), rj = find(j); if (ri === rj) continue;
+        const mi = matOf(ri), mj = matOf(rj);
+        if (mi.size && mj.size && ![...mi].every((x) => mj.has(x))) continue;
+        parent[rj] = ri;
+      }
+    }
+    const out = new Map();
+    items.forEach((x, i) => { const r = find(i); (out.get(r) || out.set(r, []).get(r)).push(x); });
+    return Array.from(out.values()).map((g) => {
+      if (g.length === 1) return g[0];
+      const named = g.filter((x) => x.material_id).sort((a, b) => (b.confidence == null ? 100 : b.confidence) - (a.confidence == null ? 100 : a.confidence))[0];
+      const m = mergeCandidates(g.map((x) => ({ ...x, material_id: named ? named.material_id : x.material_id })));
+      if (named) { m.material_id = named.material_id; m.material_name = named.material_name; m.item_text = named.item_text; m.confidence = named.confidence; m.unit = named.unit || m.unit; }
+      m.mentions = g.reduce((a, x) => a + (x.mentions || 1), 0);
+      return m;
+    });
   }
 
   // merge rows that point to the same material (used before saving an IR)
@@ -454,7 +495,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return out;
   }
 
-  const api = { DIVS, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR,
+  const api = { DIVS, mergeGroups, cleanOCR, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR,
     parseWeeklySheet, parseOilSheet, parseAllotmentSheet, norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1148,18 +1189,20 @@ function doGet(e) {
           if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
             const pdfjs = window.pdfjsLib; pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
             const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
-            const maxPages = Math.min(pdf.numPages, 5); // IR letter + joint report are in the first pages
+            // The accepted quantity is on PAGE 1 (IR letter). Read only page 1; look further only if nothing is found there.
+            const maxPages = Math.min(pdf.numPages, 3);
             for (let i = 1; i <= maxPages; i++) {
-              progress(`Page ${i} of ${maxPages}`, (i - 1) / maxPages);
+              progress(`Reading page ${i}`, 0);
               const page = await pdf.getPage(i);
               const tc = await page.getTextContent();
               let t = groupLines(tc.items);
               if (t.replace(/\s/g, '').length < 60) {
-                const vp = page.getViewport({ scale: 2.2 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+                const vp = page.getViewport({ scale: 3 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-                t = await ocrCanvas(c, `Page ${i} of ${maxPages}`, (i - 1) / maxPages, 1 / maxPages);
+                t = await ocrCanvas(c, `Page ${i}`, 0, 1);
               }
               text += '\n' + t;
+              if (E.parseIR(text, A.M.materials).items.length) break;
             }
           } else {
             const img = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
@@ -1222,9 +1265,9 @@ function doGet(e) {
   async function saveIR(go) {
     const cat = $('#cat').value;
     let items = $$('#items tbody tr').map(rowVal).filter((x) => x.accepted > 0);
-    const ids = items.map((x) => x.material_id).filter(Boolean);
-    if (new Set(ids).size < ids.length && confirm('The same material appears more than once (the IR repeats items on several pages). Merge into one item?\n\nOK = merge · Cancel = keep separate')) {
-      items = E.mergeByMaterial(items).map(({ mentions, ...x }) => x);
+    const mergedPreview = E.mergeGroups(items);
+    if (mergedPreview.length < items.length && confirm('The same material appears more than once (the IR repeats items on several pages). Merge into one item?\n\nOK = merge · Cancel = keep separate')) {
+      items = mergedPreview.map(({ mentions, material_name, confidence, ...x }) => x);
     }
     if (!items.length) throw new Error('Enter the accepted quantity (at least one item)');
     if (cat === 'material' && items.some((x) => !x.material_id)) throw new Error('Select the stock-sheet item for every row');
@@ -1281,7 +1324,7 @@ function doGet(e) {
         items = dists.map((d) => ({ savedId: d.id, status: d.status, rev: d.rev || 0, ir_item_id: d.ir_item_id, material_id: d.material_id, qty: num(d.total_qty), item_name: d.item_name, unit: d.unit, step: String((d.calc && d.calc.step_sel) || (d.calc && d.calc.step) || defStep), calc: d.calc || {},
           fin: Object.fromEntries(lines.filter((l) => l.distribution_id === d.id).map((l) => [l.division_id, num(l.qty)])) }));
       } else if (irItems.length) {
-        const merged = E.mergeByMaterial(irItems.map((x) => ({ ...x, accepted: num(x.accepted), offered: x.offered == null ? null : num(x.offered) })));
+        const merged = E.mergeGroups(E.mergeByMaterial(irItems.map((x) => ({ ...x, accepted: num(x.accepted), offered: x.offered == null ? null : num(x.offered) }))));
         items = merged.map((it) => { const m = A.M.mat.get(it.material_id) || {}; return { ir_item_id: it.id, material_id: it.material_id, qty: num(it.accepted), item_name: m.name || it.item_text, unit: it.unit || m.unit, step: defStep, mentions: it.mentions }; });
       } else items = [];
       const S = {
