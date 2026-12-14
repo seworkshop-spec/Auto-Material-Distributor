@@ -945,7 +945,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /** kind: 'material' | 'oil'; opts.all = every tab; returns summary.
       Source 1: Apps Script web-app URL (no API key needed). Source 2: Sheets API + API key. */
   async function run(kind, opts = {}) {
-    const K = KIND[kind]; const key = S('gs_api_key'); const id = sheetId(S(K.url)); const script = S(`gs_${kind}_script`);
+    const K = KIND[kind]; const key = S('gs_api_key'); const id = sheetId(S(K.url)); const script = S(`gs_${kind}_script`) || S('gs_material_script') || S('gs_oil_script');
     const out = { kind, title: '', tabs: [], rows: 0, skipped: [], unknown: new Set() };
     const take = async (name, aoa) => {
       const ws = XLSX.utils.aoa_to_sheet((aoa || []).map((r) => r.map((v) => (v === '' ? null : v))));
@@ -958,7 +958,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     };
     const [rows, cols] = kind === 'material' ? [140, 52] : [60, 26];
     if (script) {
-      const u = `${script}${script.includes('?') ? '&' : '?'}n=${encodeURIComponent(S(K.tabs) || 6)}&all=${opts.all ? 1 : 0}&r=${rows}&c=${cols}`;
+      const u = `${script.trim()}${script.includes('?') ? '&' : '?'}id=${encodeURIComponent(id)}&n=${encodeURIComponent(S(K.tabs) || 6)}&all=${opts.all ? 1 : 0}&r=${rows}&c=${cols}`;
       let j;
       try { const r = await fetch(u); j = await r.json(); } catch (e) { throw new Error('Could not open the Apps Script link — use the Web app URL ending in /exec, deployed with "Who has access: Anyone"'); }
       if (j.error) throw new Error('Apps Script: ' + j.error);
@@ -1017,11 +1017,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
-  const APPS_SCRIPT = `// PuVVNL Distributor — returns the latest tabs of this sheet as JSON (read-only)
+  const APPS_SCRIPT = `// PuVVNL Distributor — returns the latest tabs of a Google Sheet as JSON (read-only).
+// One deployment serves both sheets: the app sends the sheet id.
 function doGet(e) {
   var p = (e && e.parameter) || {};
   var n = Number(p.n || 6), all = p.all == '1', R = Number(p.r || 140), C = Number(p.c || 52);
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = p.id ? SpreadsheetApp.openById(p.id) : SpreadsheetApp.getActiveSpreadsheet();
   function key(name) {
     var m = String(name).match(/(\\d{1,2})\\.(\\d{1,2})\\.(\\d{2,4})/);
     if (!m) return 0; var y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (+m[2]) * 100 + (+m[1]);
@@ -1857,7 +1858,7 @@ function doGet(e) {
               <li>Delete any existing code, paste the code below → 💾 Save.</li>
               <li><b>Deploy → New deployment</b> → ⚙️ type <b>Web app</b> → Execute as: <b>Me</b> → Who has access: <b>Anyone</b> → <b>Deploy</b>.</li>
               <li>Authorize access → choose your Google account → <i>Advanced → Go to … (unsafe)</i> → Allow (it is your own script).</li>
-              <li><b>Web app URL</b> — copy it and paste in the box above. Repeat for both sheets (Material and Oil).</li></ol>
+              <li><b>Web app URL</b> — copy it and paste in the box above. One script URL works for both sheets — paste the same URL in both boxes.</li></ol>
             <textarea class="inp" readonly style="width:100%;min-height:220px;font-family:monospace;font-size:12px" id="gscode">${esc(APPS_SCRIPT)}</textarea>
             <button class="btn sm" id="gscopy" style="margin-top:6px">Copy code</button></details>
           <div class="note i" style="margin-top:14px"><b>Option 2:</b> Google Sheets API key (if not using Option 1).</div>
