@@ -930,6 +930,21 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     oil: { url: 'gs_oil_url', tabs: 'gs_oil_tabs', range: 'A1:Z60', table: 'oil_daily', conflict: 'date,workshop_id' },
   };
 
+  // JSONP: loads the Apps Script answer through a <script> tag — no CORS problems,
+  // and works for Google Workspace accounts because the browser's Google login is used.
+  function jsonp(url, timeoutMs = 240000) {
+    return new Promise((resolve, reject) => {
+      const cb = '__gs_cb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+      const s = document.createElement('script');
+      const done = (err, data) => { clearTimeout(t); delete window[cb]; s.remove(); err ? reject(err) : resolve(data); };
+      const t = setTimeout(() => done(new Error('Google Sheet did not answer in time — try again')), timeoutMs);
+      window[cb] = (data) => done(null, data);
+      s.onerror = () => done(new Error('Could not load the Apps Script link. Open it once in this browser while logged in to Google, and check that the latest script code is deployed (Manage deployments → Edit → New version).'));
+      s.src = url + '&callback=' + cb;
+      document.head.appendChild(s);
+    });
+  }
+
   async function gfetch(url) {
     const r = await fetch(url);
     const j = await r.json().catch(() => ({}));
@@ -958,9 +973,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     };
     const [rows, cols] = kind === 'material' ? [140, 52] : [60, 26];
     if (script) {
-      const u = `${script.trim()}${script.includes('?') ? '&' : '?'}id=${encodeURIComponent(id)}&n=${encodeURIComponent(S(K.tabs) || 6)}&all=${opts.all ? 1 : 0}&r=${rows}&c=${cols}`;
-      let j;
-      try { const r = await fetch(u); j = await r.json(); } catch (e) { throw new Error('Could not open the Apps Script link — use the Web app URL ending in /exec, deployed with "Who has access: Anyone"'); }
+      const base = script.trim().split('?')[0];
+      const u = `${base}?id=${encodeURIComponent(id)}&n=${encodeURIComponent(S(K.tabs) || 6)}&all=${opts.all ? 1 : 0}&r=${rows}&c=${cols}`;
+      const j = await jsonp(u);
       if (j.error) throw new Error('Apps Script: ' + j.error);
       out.title = j.title || '';
       for (const t of j.tabs || []) await take(t.name, t.values);
@@ -1017,25 +1032,32 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
-  const APPS_SCRIPT = `// PuVVNL Distributor — returns the latest tabs of a Google Sheet as JSON (read-only).
+  const APPS_SCRIPT = `// PuVVNL Distributor — returns the latest tabs of a Google Sheet (read-only).
 // One deployment serves both sheets: the app sends the sheet id.
 function doGet(e) {
   var p = (e && e.parameter) || {};
-  var n = Number(p.n || 6), all = p.all == '1', R = Number(p.r || 140), C = Number(p.c || 52);
-  var ss = p.id ? SpreadsheetApp.openById(p.id) : SpreadsheetApp.getActiveSpreadsheet();
-  function key(name) {
-    var m = String(name).match(/(\\d{1,2})\\.(\\d{1,2})\\.(\\d{2,4})/);
-    if (!m) return 0; var y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (+m[2]) * 100 + (+m[1]);
-  }
-  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })
-    .map(function (s) { return { s: s, k: key(s.getName()) }; });
-  if (!all) list = list.filter(function (x) { return x.k; }).sort(function (a, b) { return b.k - a.k; }).slice(0, n);
-  var tabs = list.map(function (x) {
-    var r = Math.min(x.s.getMaxRows(), R), c = Math.min(x.s.getMaxColumns(), C);
-    return { name: x.s.getName(), values: x.s.getRange(1, 1, r, c).getValues() };
-  });
-  return ContentService.createTextOutput(JSON.stringify({ title: ss.getName(), tabs: tabs }))
-    .setMimeType(ContentService.MimeType.JSON);
+  var out;
+  try {
+    var n = Number(p.n || 6), all = p.all == '1', R = Number(p.r || 140), C = Number(p.c || 52);
+    var ss = p.id ? SpreadsheetApp.openById(p.id) : SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) throw new Error('No sheet id given');
+    var key = function (name) {
+      var m = String(name).match(/(\\d{1,2})\\.(\\d{1,2})\\.(\\d{2,4})/);
+      if (!m) return 0; var y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (+m[2]) * 100 + (+m[1]);
+    };
+    var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })
+      .map(function (s) { return { s: s, k: key(s.getName()) }; });
+    if (!all) list = list.filter(function (x) { return x.k; }).sort(function (a, b) { return b.k - a.k; }).slice(0, n);
+    var tabs = list.map(function (x) {
+      var r = Math.min(x.s.getMaxRows(), R), c = Math.min(x.s.getMaxColumns(), C);
+      return { name: x.s.getName(), values: x.s.getRange(1, 1, r, c).getValues() };
+    });
+    out = { title: ss.getName(), tabs: tabs };
+  } catch (err) { out = { error: String(err) }; }
+  var json = JSON.stringify(out);
+  if (p.callback) return ContentService.createTextOutput(p.callback + '(' + json + ')')
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }`;
   const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
   const kpi = (k, v, n, cls = '') => `<div class="kpi ${cls}"><div class="k">${k}</div><span class="v">${v}</span>${n ? `<div class="n">${n}</div>` : ''}</div>`;
