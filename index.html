@@ -351,7 +351,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     out.ir_date = parseDate(pick(/Dated?\s*[:\-]?\s*([0-3]?\d\s*[\/.\-]\s*[01]?\d\s*[\/.\-]\s*\d{2,4})/i));
     out.firm = pick(/(M\/s\.?\s*[A-Za-z][A-Za-z &.\-]{2,60}?)(?=\s*(?:,|K-|Plot|Office|Works|Delhi|Noida|Kanpur|Lucknow|\d|$))/i);
     out.po_no = pick(/P\.?\s*O\.?\s*No\.?\s*[:\-]?\s*([0-9]{2,}\s*\/[^\s,]+(?:\s*\/\s*[^\s,]+)*(?:\s*dt\.?\s*[0-9\/.\-]+)?)/i);
-    if (/TRANSFORMER\s+OIL|\bOIL\b.*\bKL\b|\bKL\b.*\bOIL\b/i.test(one) && !/SWG|STRIP/i.test(one)) out.category = 'oil';
+    if (/TRANSFORMER\s*OIL|INSULATING\s*OIL|\bT\/?F\.?\s*OIL\b|\bOIL\b.*\b(KL|LTR|LITRE|LITER)S?\b|\b(KL|KILO\s*LITRE)\b.*\bOIL\b/i.test(one) && !/SWG|STRIP|PRESS\s*BOARD|TAPE|PAPER/i.test(one)) out.category = 'oil';
 
     // the same item appears on several pages (IR letter, PDIL letter, joint report) — collect, then merge
     const groups = new Map();
@@ -541,7 +541,94 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return out;
   }
 
-  const api = { DIVS, mergeGroups, cleanOCR, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR,
+
+  /* ---------- oil tankers: split each center's KL into tanker loads ---------- */
+  // achievable sums (scaled ×10) with the composition using the fewest tankers
+  function tankerTable(sizes, maxKL) {
+    const S = [...new Set(sizes.map((x) => Math.round(num(x) * 10)).filter((x) => x > 0))].sort((a, b) => b - a);
+    const lim = Math.round(num(maxKL) * 10) + (S[0] || 0);
+    const best = new Array(lim + 1).fill(null); best[0] = [];
+    for (let s = 1; s <= lim; s++) {
+      for (const z of S) {
+        if (s - z >= 0 && best[s - z] && (!best[s] || best[s - z].length + 1 < best[s].length)) best[s] = [...best[s - z], z];
+      }
+    }
+    const sums = []; best.forEach((b, s) => { if (b) sums.push(s); });
+    return { S, best, sums };
+  }
+  function tankerPlan(raw, totalKL, sizes) {
+    const T = tankerTable(sizes, totalKL);
+    const tot = Math.round(num(totalKL) * 10);
+    const near = (v) => { let b = 0; for (const s of T.sums) { if (Math.abs(s - v) < Math.abs(b - v) - 1e-9) b = s; } return b; };
+    const r10 = raw.map((x) => num(x) * 10);
+    const a = r10.map((x) => (x > 0 ? near(x) : 0));
+    let diff = tot - a.reduce((s, x) => s + x, 0);
+    for (let it = 0; it < 500 && diff !== 0; it++) {
+      let pick = null;
+      a.forEach((cur, i) => {
+        if (r10[i] <= 0) return;
+        const idx = T.sums.indexOf(cur);
+        const nxt = diff > 0 ? T.sums[idx + 1] : T.sums[idx - 1];
+        if (nxt == null) return;
+        const nd = diff - (nxt - cur);
+        if (Math.abs(nd) >= Math.abs(diff)) return;
+        const cost = Math.abs(nxt - r10[i]) - Math.abs(cur - r10[i]);
+        const sc = [Math.abs(nd), cost];
+        if (!pick || sc[0] < pick.sc[0] - 1e-9 || (Math.abs(sc[0] - pick.sc[0]) < 1e-9 && sc[1] < pick.sc[1])) pick = { i, nxt, nd, sc };
+      });
+      if (!pick) break;
+      a[pick.i] = pick.nxt; diff = pick.nd;
+    }
+    if (diff !== 0) {
+      // exact fix: change one or two centers to any nearby tanker total
+      const cand = (i) => T.sums.filter((s) => Math.abs(s - a[i]) <= 600 && s !== a[i]);
+      const live = a.map((x, i) => i).filter((i) => r10[i] > 0);
+      let best = null;
+      const cost = (i, v) => Math.abs(v - r10[i]) - Math.abs(a[i] - r10[i]);
+      live.forEach((i) => cand(i).forEach((v) => { if (diff - (v - a[i]) === 0) { const c = cost(i, v); if (!best || c < best.c) best = { c, ch: [[i, v]] }; } }));
+      if (!best) live.forEach((i, ii) => cand(i).forEach((v) => { const d1 = diff - (v - a[i]); live.slice(ii + 1).forEach((j) => { const w = a[j] + d1; if (w >= 0 && T.best[w] && w !== a[j]) { const c = cost(i, v) + cost(j, w); if (!best || c < best.c) best = { c, ch: [[i, v], [j, w]] }; } }); }));
+      if (best) { best.ch.forEach(([i, v]) => { diff -= v - a[i]; a[i] = v; }); }
+    }
+    return { alloc: a.map((x) => x / 10), comp: a.map((x) => (T.best[x] || []).map((z) => z / 10)), diff: diff / 10 };
+  }
+  function tankerComp(kl, sizes) {
+    const T = tankerTable(sizes, kl); const v = Math.round(num(kl) * 10);
+    return T.best[v] ? T.best[v].map((z) => z / 10) : null;
+  }
+
+  /* ---------- division weekly sheet (workshop-wise): Name of Material | Unit | <workshops…> | Available | STORE ---------- */
+  function parseDivisionSheet(XLSX, ws, sheetName, materials, workshops) {
+    const rows = sheetRows(XLSX, ws);
+    let date = null;
+    for (let i = 0; i < Math.min(rows.length, 6) && !date; i++) { const t = (rows[i] || []).join(' '); const m = t.match(/(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/); if (m) date = parseDate(m[1]); }
+    if (!date) date = parseDate(sheetName);
+    const hi = rows.findIndex((r) => r && r.some((c) => /NAME\s*OF\s*MATERIAL/i.test(String(c || ''))));
+    if (hi < 0) return { date, rows: [], unknown: [], cols: {} };
+    const hdr = rows[hi].map((c) => norm(c));
+    const nc = hdr.findIndex((h) => /NAME\s*OF\s*MATERIAL/.test(h));
+    const cols = {};
+    workshops.forEach((w) => { const i = hdr.findIndex((h) => h === norm(w.name)); if (i >= 0) cols[w.id] = i; });
+    const si = hdr.findIndex((h) => h === 'STORE'); if (si >= 0) cols[0] = si;
+    const out = []; const unknown = [];
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i]; if (!r || !r[nc] || typeof r[nc] !== 'string') continue;
+      if (/total/i.test(String(r[0] || '')) || /^(fresh|reclaim|dirty)$/i.test(String(r[nc]).trim())) continue;
+      if (!Object.values(cols).some((c) => typeof r[c] === 'number')) continue;
+      let m = materials.find((x) => norm(x.name) === norm(r[nc]));
+      if (!m) { const mm = matchMaterial(r[nc], materials); if (mm.material && mm.score >= 8) m = mm.material; }
+      if (!m) { unknown.push(String(r[nc])); continue; }
+      Object.entries(cols).forEach(([w, c]) => out.push({ workshop_id: Number(w), material_id: m.id, qty: num(r[c]) }));
+    }
+    return { date, rows: out, unknown, cols };
+  }
+  // Google Sheet share link → CSV address (sheet must be "Anyone with the link can view")
+  function sheetCsvUrl(link) {
+    const m = String(link || '').match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/); if (!m) return null;
+    const g = String(link).match(/[#&?]gid=(\d+)/);
+    return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv${g ? '&gid=' + g[1] : ''}`;
+  }
+
+  const api = { DIVS, tankerPlan, tankerComp, parseDivisionSheet, sheetCsvUrl, mergeGroups, cleanOCR, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR,
     parseWeeklySheet, parseOilSheet, parseAllotmentSheet, norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -630,6 +717,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       weekly_stock: ['week_date', 'division_id', 'material_id'], oil_daily: ['date', 'workshop_id'],
       consumption: ['id'], inspection_reports: ['id'], ir_items: ['id'], distributions: ['id'], distribution_lines: ['id'],
       group_std: ['grp', 'kva'], ws_allotments: ['id'], tf_repairs: ['date', 'division_id', 'workshop_id', 'kva'], letters: ['id'],
+      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'],
     };
     let S = null;
     try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
@@ -647,7 +735,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['consumption', 'inspection_reports', 'ir_items', 'distributions', 'distribution_lines'].forEach((t) => { S[t] = []; });
     }
     if (!S.group_std) S.group_std = JSON.parse(JSON.stringify(window.SEED.group_std || []));
-    ['ws_allotments', 'tf_repairs', 'letters'].forEach((t) => { S[t] = S[t] || []; });
+    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery'].forEach((t) => { S[t] = S[t] || []; });
     (S.materials || []).forEach((m) => { const sm = (window.SEED.materials || []).find((x) => x.id === m.id); if (sm && m.std_after == null) { m.std_per_dt = sm.std_per_dt; m.std_after = sm.std_after; m.dts_per_day = sm.dts_per_day; } });
     (S.workshops || []).forEach((w) => { const sw = (window.SEED.workshops || []).find((x) => x.id === w.id); if (sw && w.alloc_pct == null) w.alloc_pct = sw.alloc_pct; });
     const FILES = {};
@@ -719,6 +807,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const P = tbl('profiles');
         if (fn === 'admin_create_user') { const em = String(a.p_email || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('Invalid email'); if (String(a.p_password || '').length < 6) throw new Error('Password must be at least 6 characters'); if (P.some((p) => p.email === em)) throw new Error('This email already exists');
           const id = 'u' + Date.now(); P.push({ user_id: id, full_name: a.p_name || em, email: em, role: a.p_role, division_id: ['division', 'workshop'].includes(a.p_role) ? a.p_division : null, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null }); save(); return id; }
+        if (fn === 'admin_update_user') { const u = P.find((p) => p.user_id === a.p_user); if (u) { u.email = String(a.p_email || '').trim().toLowerCase(); u.full_name = a.p_name || u.email; save(); } return null; }
+        if (fn === 'ee_issue_line') { const l = tbl('distribution_lines').find((x) => x.id === a.p_line); if (l) { l.issued = !!a.p_issued; l.issued_date = a.p_issued ? (a.p_date || new Date().toISOString().slice(0, 10)) : null; l.issue_remarks = a.p_remarks || null; save(); } return null; }
         if (fn === 'admin_delete_user') { S.profiles = P.filter((p) => p.user_id !== a.p_user); save(); return null; }
         return null;
       },
@@ -756,6 +846,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     ir: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/>',
     distribute: '<path d="M12 3v6M12 9 5 15M12 9l7 6M12 9v6"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',
     oil: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
+    wsalloc: '<path d="M3 7h18M6 7v13M12 7v13M18 7v13M3 20h18"/><path d="M9 3h6v4H9z"/>',
+    wsstock: '<path d="M3 21V9l9-6 9 6v12"/><path d="M8 21v-7h8v7"/>',
     register: '<path d="M4 4h16v16H4zM4 9h16M9 4v16"/>',
     weekly: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
     oildaily: '<path d="M7 3h10v4H7zM5 7h14v14H5z"/><path d="M9 12h6M9 16h6"/>',
@@ -770,21 +862,21 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     pages: {}, M: {}, user: null, profile: { role: 'viewer' },
     nav: [
       ['dashboard', 'Dashboard'], ['ir', 'Inspection Report'], ['distribute', 'Material distribution'], ['oil', 'Oil distribution'],
-      ['register', 'Allotment & DI'], ['mydi', 'My DIs'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
-      ['oildaily', 'Daily oil register'], ['tf', 'TF repairs & consumption'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
+      ['register', 'Allotment & DI'], ['mydi', 'DI receive register'], ['wsalloc', 'Workshop allotment'], ['wsstock', 'Workshop stock'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
+      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
-      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'stock', 'oildaily', 'tf', 'letters', 'masters'],
+      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'letters', 'masters'],
       semm: ['register', 'stock'],
-      division: ['dashboard', 'mydi', 'stock', 'oildaily', 'tf', 'letters'],
-      workshop: ['myws', 'tf'],
+      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'letters'],
+      workshop: ['myws', 'tf', 'oildaily'],
       viewer: ['dashboard', 'stock', 'oildaily'],
     },
     ROLE_BNAV: {
       admin: [['dashboard', 'Home'], ['ir', 'IR'], ['distribute', 'Material'], ['register', 'DI'], ['stock', 'Stock']],
       semm: [['register', 'DI'], ['stock', 'Stock']],
-      division: [['dashboard', 'Home'], ['mydi', 'My DIs'], ['stock', 'Stock'], ['tf', 'TF'], ['letters', 'Letters']],
-      workshop: [['myws', 'Allotments'], ['tf', 'TF']],
+      division: [['dashboard', 'Home'], ['mydi', 'DIs'], ['wsalloc', 'Allot'], ['wsstock', 'WS stock'], ['tf', 'TF']],
+      workshop: [['myws', 'Allotments'], ['tf', 'TF'], ['oildaily', 'Oil']],
       viewer: [['dashboard', 'Home'], ['stock', 'Stock']],
     },
   };
@@ -914,15 +1006,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const cs = calc.centers.filter((c) => c.division_id === d);
       cs.forEach((c, j) => {
         const a = (calc.final && calc.final[c.id] != null) ? calc.final[c.id] : (calc.centerAlloc[c.id] || {}).alloc || 0;
-        body += `<tr>${j === 0 ? `<td rowspan="${cs.length}"><b>${esc(App.divName(d))}</b></td>` : ''}<td>${esc(c.name)}</td><td class="n">${fmt(c.fresh, 0)}</td><td class="n">${fmt(c.reclaim, 0)}</td><td class="n">${fmt(c.dirty, 0)}</td><td class="n">${fmt(c.fresh + c.reclaim + c.dirty, 0)}</td><td class="n"><b>${fmt(a)}</b></td>${j === 0 ? `<td class="n" rowspan="${cs.length}"><b>${fmt(cs.reduce((s, c2) => s + ((calc.final && calc.final[c2.id] != null) ? calc.final[c2.id] : (calc.centerAlloc[c2.id] || {}).alloc || 0), 0))}</b></td>` : ''}</tr>`;
+        body += `<tr>${j === 0 ? `<td rowspan="${cs.length}"><b>${esc(App.divName(d))}</b></td>` : ''}<td>${esc(c.name)}</td><td class="n">${fmt(c.fresh, 0)}</td><td class="n">${fmt(c.reclaim, 0)}</td><td class="n">${fmt(c.dirty, 0)}</td><td class="n">${fmt(c.fresh + c.reclaim + c.dirty, 0)}</td><td class="n"><b>${fmt(a)}</b></td>${calc.comp ? `<td>${esc(calc.comp[c.id] || '')}</td>` : ''}${j === 0 ? `<td class="n" rowspan="${cs.length}"><b>${fmt(cs.reduce((s, c2) => s + ((calc.final && calc.final[c2.id] != null) ? calc.final[c2.id] : (calc.centerAlloc[c2.id] || {}).alloc || 0), 0))}</b></td>` : ''}</tr>`;
       });
     });
     const T = (k) => calc.centers.reduce((a, c) => a + c[k], 0);
     return `<div class="di-sheet"><h3>SE WORKSHOP PuVVNL</h3><div class="sub">${esc(CFG.ORG_TITLE || '')}${rev ? ` · <b>REVISED DI (R${rev})</b>` : ''}</div>
       <div class="hd"><span>${esc(firm || 'M/s Indian Oil')}</span><span>${fd(date)}</span></div>
       ${refs ? `<div class="refs">${esc(refs)}</div>` : '<div class="refs"></div>'}
-      <table><thead><tr><th>Store Division</th><th>Store center</th><th>Fresh (L)</th><th>Reclaim (L)</th><th>Dirty (L)</th><th>Balance (L)</th><th>Allotment (KL)</th><th>Division (KL)</th></tr></thead>
-      <tbody>${body}<tr><th colspan="2">Total</th><td class="n">${fmt(T('fresh'), 0)}</td><td class="n">${fmt(T('reclaim'), 0)}</td><td class="n">${fmt(T('dirty'), 0)}</td><td class="n">${fmt(T('fresh') + T('reclaim') + T('dirty'), 0)}</td><td class="n"><b>${fmt(qty)}</b></td><td class="n"><b>${fmt(qty)}</b></td></tr></tbody></table>
+      <table><thead><tr><th>Store Division</th><th>Store center</th><th>Fresh (L)</th><th>Reclaim (L)</th><th>Dirty (L)</th><th>Balance (L)</th><th>Allotment (KL)</th>${calc.comp ? '<th>Tankers</th>' : ''}<th>Division (KL)</th></tr></thead>
+      <tbody>${body}<tr><th colspan="2">Total</th><td class="n">${fmt(T('fresh'), 0)}</td><td class="n">${fmt(T('reclaim'), 0)}</td><td class="n">${fmt(T('dirty'), 0)}</td><td class="n">${fmt(T('fresh') + T('reclaim') + T('dirty'), 0)}</td><td class="n"><b>${fmt(qty)}</b></td>${calc.comp ? '<td></td>' : ''}<td class="n"><b>${fmt(qty)}</b></td></tr></tbody></table>
       <div style="font-size:12px;margin-top:8px">Balance as per daily oil register dated ${fd(calc.day)}.</div>
       <div class="sig">${esc(App.M.set.signature || '')}</div></div>`;
   };
@@ -1089,7 +1181,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
-  const PUSH_SCRIPT = "/**\n * PuVVNL Workshop Distributor \u2014 Google Sheets \u2192 Supabase PUSH SYNC\n * Runs inside Google (no browser settings needed). Reads the latest tabs of the\n * weekly material sheet and the daily oil sheet and writes them to Supabase.\n *\n * ONE-TIME SETUP\n *   1. Fill the 3 values marked  >>>  below (password of the app admin login).\n *   2. Save (Ctrl+S).\n *   3. Select function  installTrigger  in the toolbar \u2192 Run \u2192 Authorize \u2192 Allow.\n *      This does a FULL sync once and then syncs every 15 minutes automatically.\n */\n\nvar CONFIG = {\n  SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',\n  SUPABASE_KEY: 'sb_publishable_USDsMXkiOfJOa-vNLC6pTw_-uFa6yBl',\n  EMAIL: 'se.workshop@puvvnl.in',          // >>> app admin login e-mail\n  PASSWORD: 'PUT-YOUR-APP-PASSWORD-HERE',  // >>> app admin login password\n  MATERIAL_SHEET_ID: '1RgMpYs9T3Co8erwdngf9m83AgWorIWRwRHGY1i4tqaE',  // >>> weekly material sheet\n  OIL_SHEET_ID: '125KiABVCKsrK4uQlQCCIxfgF2C689hY9jCAJwr-noig',        // daily oil sheet\n  MATERIAL_TABS: 6,   // latest tabs read on each run\n  OIL_TABS: 10,\n};\n\nvar DIVS = ['VARANASI', 'PRAYAGRAJ', 'MIRZAPUR', 'AZAMGARH', 'GORAKHPUR', 'BASTI'];\n\n/* ---------------- entry points ---------------- */\nfunction installTrigger() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(15).create();\n  fullSync();\n}\nfunction syncNow() { run_(false); }\nfunction fullSync() { run_(true); }\n\n/* ---------------- main ---------------- */\nfunction run_(all) {\n  var token = login_();\n  var materials = get_(token, 'materials?select=id,name');\n  var workshops = get_(token, 'workshops?select=id,name');\n  var m = syncKind_(token, 'material', CONFIG.MATERIAL_SHEET_ID, all ? 0 : CONFIG.MATERIAL_TABS, materials, workshops);\n  var o = syncKind_(token, 'oil', CONFIG.OIL_SHEET_ID, all ? 0 : CONFIG.OIL_TABS, materials, workshops);\n  var now = new Date().toISOString();\n  post_(token, 'settings?on_conflict=key', [\n    { key: 'gs_material_last', value: now }, { key: 'gs_oil_last', value: now },\n    { key: 'gs_push_info', value: 'Material ' + m.tabs + ' tabs / ' + m.rows + ' rows \u00b7 Oil ' + o.tabs + ' tabs / ' + o.rows + ' rows' },\n  ]);\n  Logger.log('Material: ' + JSON.stringify(m) + '\\nOil: ' + JSON.stringify(o));\n}\n\nfunction syncKind_(token, kind, sheetId, n, materials, workshops) {\n  var ss = SpreadsheetApp.openById(sheetId);\n  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })\n    .map(function (s) { return { s: s, d: dateFromName_(s.getName()) }; });\n  if (n) list = list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n);\n  var res = { tabs: 0, rows: 0, skipped: [] };\n  list.forEach(function (x) {\n    var R = kind === 'material' ? 140 : 60, C = kind === 'material' ? 52 : 26;\n    var v = x.s.getRange(1, 1, Math.min(x.s.getMaxRows(), R), Math.min(x.s.getMaxColumns(), C)).getValues();\n    var rows = kind === 'material' ? parseWeekly_(v, x.s.getName(), materials) : parseOil_(v, x.s.getName(), workshops);\n    if (!rows.length) { res.skipped.push(x.s.getName()); return; }\n    var table = kind === 'material' ? 'weekly_stock?on_conflict=week_date,division_id,material_id' : 'oil_daily?on_conflict=date,workshop_id';\n    for (var i = 0; i < rows.length; i += 500) post_(token, table, rows.slice(i, i + 500));\n    res.tabs++; res.rows += rows.length;\n  });\n  return res;\n}\n\n/* ---------------- parsers (same rules as the app) ---------------- */\nfunction num_(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }\nfunction blank_(v) { return v === '' || v === null || v === undefined; }\nfunction norm_(s) { return String(s || '').toUpperCase().replace(/[\u201c\u201d\"']/g, '').replace(/\\s+/g, ' ').trim(); }\nfunction iso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }\nfunction dateFromName_(t) {\n  if (t instanceof Date) return Utilities.formatDate(t, 'Asia/Kolkata', 'yyyy-MM-dd');\n  var m = String(t || '').match(/(\\d{1,2})\\s*[.\\/-]\\s*(\\d{1,2})\\s*[.\\/-]\\s*(\\d{2,4})/);\n  if (!m) return null;\n  var d = +m[1], mo = +m[2], y = +m[3]; if (y < 100) y += 2000;\n  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;\n  return iso_(y, mo, d);\n}\n\nfunction parseWeekly_(v, name, materials) {\n  var date = dateFromName_(name) || dateFromName_((v[0] || []).join(' ')) || dateFromName_((v[1] || []).join(' '));\n  if (!date) return [];\n  var hi = -1;\n  for (var i = 0; i < v.length; i++) { if (v[i].some(function (c) { return norm_(c) === 'VARANASI'; })) { hi = i; break; } }\n  if (hi < 0) return [];\n  var hdr = v[hi].map(norm_);\n  var nc = hdr.findIndex(function (h) { return h.indexOf('NAME OF MATERIAL') >= 0; }); if (nc < 0) nc = 1;\n  var cols = {}; DIVS.forEach(function (d) { var k = hdr.indexOf(d); if (k >= 0) cols[d] = k; });\n  var byName = {}; materials.forEach(function (m) { byName[norm_(m.name)] = m.id; });\n  var out = [];\n  for (var r = hi + 1; r < v.length; r++) {\n    var row = v[r];\n    if (typeof row[0] !== 'number' || typeof row[nc] !== 'string' || !row[nc]) continue;\n    var mid = byName[norm_(row[nc])]; if (!mid) continue;\n    Object.keys(cols).forEach(function (d) {\n      var w = row[cols[d]], s = row[cols[d] + 1];\n      if (blank_(w) && blank_(s)) return;\n      out.push({ week_date: date, division_id: d, material_id: mid, workshop_qty: num_(w), store_qty: num_(s) });\n    });\n  }\n  return out;\n}\n\nfunction parseOil_(v, name, workshops) {\n  var nameDate = /\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}/.test(name) ? dateFromName_(name) : null;\n  var cell = ((v[0] || []).join(' ').match(/Date\\s*([0-9.\\/\\-]+)/i) || [])[1];\n  var date = nameDate || dateFromName_(cell);\n  if (!date) return [];\n  var byName = {}; workshops.forEach(function (w) { byName[String(w.name).toLowerCase().trim()] = w.id; });\n  var r2 = function (x) { return Math.round(x * 1000) / 1000; };\n  var out = [];\n  v.forEach(function (r) {\n    if (typeof r[0] !== 'number' || typeof r[1] !== 'string' || !r[1]) return;\n    var wid = byName[r[1].toLowerCase().trim()]; if (!wid) return;\n    var ins = [r[2], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[12], r[13]];\n    if (ins.every(blank_)) return;\n    var of = num_(r[2]), orc = num_(r[3]), od = num_(r[4]), rw = num_(r[6]), rt = num_(r[7]), rd = num_(r[8]);\n    var uf = num_(r[10]), ur = num_(r[11]), ifr = num_(r[12]), irc = num_(r[13]);\n    var hasBal = [r[15], r[16], r[17]].some(function (x) { return typeof x === 'number'; });\n    var bf = hasBal ? num_(r[15]) : of - uf - ifr, br = hasBal ? num_(r[16]) : orc + rw + rt - ur - irc, bd = hasBal ? num_(r[17]) : od + rd;\n    out.push({ date: date, workshop_id: wid, open_fresh: of, open_reclaim: orc, open_dirty: od,\n      recd_fresh: r2(bf - (of - uf - ifr)), recd_reclaim_ws: rw, recd_reclaim_tr: rt, recd_dirty: rd,\n      used_fresh: uf, used_reclaim: ur, issue_fresh: ifr, issue_reclaim: irc,\n      reclaim_adj: r2(br - (orc + rw + rt - ur - irc)), dirty_to_reclaim: r2(od + rd - bd) });\n  });\n  return out;\n}\n\n/* ---------------- Supabase REST ---------------- */\nfunction login_() {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {\n    method: 'post', contentType: 'application/json', muteHttpExceptions: true,\n    headers: { apikey: CONFIG.SUPABASE_KEY },\n    payload: JSON.stringify({ email: CONFIG.EMAIL, password: CONFIG.PASSWORD }),\n  });\n  if (r.getResponseCode() !== 200) throw new Error('Supabase login failed \u2014 check EMAIL / PASSWORD in CONFIG: ' + r.getContentText());\n  return JSON.parse(r.getContentText()).access_token;\n}\nfunction headers_(token) { return { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }; }\nfunction get_(token, path) {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: headers_(token), muteHttpExceptions: true });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase read failed: ' + r.getContentText());\n  return JSON.parse(r.getContentText());\n}\nfunction post_(token, path, rows) {\n  var h = headers_(token); h.Prefer = 'resolution=merge-duplicates,return=minimal';\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, {\n    method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(rows), muteHttpExceptions: true,\n  });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase write failed (' + path + '): ' + r.getContentText());\n}\n";
+  const PUSH_SCRIPT = "/**\n * PuVVNL Workshop Distributor \u2014 Google Sheets \u2192 Supabase PUSH SYNC\n * Runs inside Google (no browser settings needed). Reads the latest tabs of the\n * weekly material sheet and the daily oil sheet and writes them to Supabase.\n *\n * ONE-TIME SETUP\n *   1. Fill the 3 values marked  >>>  below (password of the app admin login).\n *   2. Save (Ctrl+S).\n *   3. Select function  installTrigger  in the toolbar \u2192 Run \u2192 Authorize \u2192 Allow.\n *      This does a FULL sync once and then syncs every 15 minutes automatically.\n */\n\nvar CONFIG = {\n  SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',\n  SUPABASE_KEY: 'sb_publishable_USDsMXkiOfJOa-vNLC6pTw_-uFa6yBl',\n  EMAIL: 'se.workshop@puvvnl.in',          // >>> app admin login e-mail\n  PASSWORD: 'PUT-YOUR-APP-PASSWORD-HERE',  // >>> app admin login password\n  MATERIAL_SHEET_ID: '1RgMpYs9T3Co8erwdngf9m83AgWorIWRwRHGY1i4tqaE',  // >>> weekly material sheet\n  OIL_SHEET_ID: '125KiABVCKsrK4uQlQCCIxfgF2C689hY9jCAJwr-noig',        // daily oil sheet\n  MATERIAL_TABS: 6,   // latest tabs read on each run\n  OIL_TABS: 10,\n};\n\nvar DIVS = ['VARANASI', 'PRAYAGRAJ', 'MIRZAPUR', 'AZAMGARH', 'GORAKHPUR', 'BASTI'];\n\n/* ---------------- entry points ---------------- */\nfunction installTrigger() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(15).create();\n  fullSync();\n}\nfunction syncNow() { run_(false); }\nfunction fullSync() { run_(true); }\n\n/* ---------------- main ---------------- */\nfunction run_(all) {\n  var token = login_();\n  var materials = get_(token, 'materials?select=id,name');\n  var workshops = get_(token, 'workshops?select=id,name,division_id');\n  var m = syncKind_(token, 'material', CONFIG.MATERIAL_SHEET_ID, all ? 0 : CONFIG.MATERIAL_TABS, materials, workshops);\n  var o = syncKind_(token, 'oil', CONFIG.OIL_SHEET_ID, all ? 0 : CONFIG.OIL_TABS, materials, workshops);\n  var now = new Date().toISOString();\n  post_(token, 'settings?on_conflict=key', [\n    { key: 'gs_material_last', value: now }, { key: 'gs_oil_last', value: now },\n    { key: 'gs_push_info', value: 'Material ' + m.tabs + ' tabs / ' + m.rows + ' rows \u00b7 Oil ' + o.tabs + ' tabs / ' + o.rows + ' rows' },\n  ]);\n  Logger.log('Material: ' + JSON.stringify(m) + '\\nOil: ' + JSON.stringify(o));\n}\n\nfunction syncKind_(token, kind, sheetId, n, materials, workshops) {\n  var ss = SpreadsheetApp.openById(sheetId);\n  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })\n    .map(function (s) { return { s: s, d: dateFromName_(s.getName()) }; });\n  if (n) list = list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n);\n  var res = { tabs: 0, rows: 0, skipped: [] };\n  list.forEach(function (x) {\n    var R = kind === 'material' ? 140 : 150, C = kind === 'material' ? 52 : 46;\n    var v = x.s.getRange(1, 1, Math.min(x.s.getMaxRows(), R), Math.min(x.s.getMaxColumns(), C)).getValues();\n    var rows = kind === 'material' ? parseWeekly_(v, x.s.getName(), materials) : parseOil_(v, x.s.getName(), workshops);\n    if (kind === 'oil' && rows.length) {\n      var cn = parseCounts_(v, rows[0].date, workshops);\n      if (cn.tf.length) post_(token, 'tf_repairs?on_conflict=date,division_id,workshop_id,kva', cn.tf);\n      if (cn.dtc.length) post_(token, 'dtc_counts?on_conflict=date,division_id,workshop_id,kva', cn.dtc);\n      if (cn.rec.length) post_(token, 'oil_recovery?on_conflict=src_key', cn.rec);\n    }\n    if (!rows.length) { res.skipped.push(x.s.getName()); return; }\n    var table = kind === 'material' ? 'weekly_stock?on_conflict=week_date,division_id,material_id' : 'oil_daily?on_conflict=date,workshop_id';\n    for (var i = 0; i < rows.length; i += 500) post_(token, table, rows.slice(i, i + 500));\n    res.tabs++; res.rows += rows.length;\n  });\n  return res;\n}\n\n/* ---------------- parsers (same rules as the app) ---------------- */\nfunction num_(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }\nfunction blank_(v) { return v === '' || v === null || v === undefined; }\nfunction norm_(s) { return String(s || '').toUpperCase().replace(/[\u201c\u201d\"']/g, '').replace(/\\s+/g, ' ').trim(); }\nfunction iso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }\nfunction dateFromName_(t) {\n  if (t instanceof Date) return Utilities.formatDate(t, 'Asia/Kolkata', 'yyyy-MM-dd');\n  var m = String(t || '').match(/(\\d{1,2})\\s*[.\\/-]\\s*(\\d{1,2})\\s*[.\\/-]\\s*(\\d{2,4})/);\n  if (!m) return null;\n  var d = +m[1], mo = +m[2], y = +m[3]; if (y < 100) y += 2000;\n  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;\n  return iso_(y, mo, d);\n}\n\nfunction parseWeekly_(v, name, materials) {\n  var date = dateFromName_(name) || dateFromName_((v[0] || []).join(' ')) || dateFromName_((v[1] || []).join(' '));\n  if (!date) return [];\n  var hi = -1;\n  for (var i = 0; i < v.length; i++) { if (v[i].some(function (c) { return norm_(c) === 'VARANASI'; })) { hi = i; break; } }\n  if (hi < 0) return [];\n  var hdr = v[hi].map(norm_);\n  var nc = hdr.findIndex(function (h) { return h.indexOf('NAME OF MATERIAL') >= 0; }); if (nc < 0) nc = 1;\n  var cols = {}; DIVS.forEach(function (d) { var k = hdr.indexOf(d); if (k >= 0) cols[d] = k; });\n  var byName = {}; materials.forEach(function (m) { byName[norm_(m.name)] = m.id; });\n  var out = [];\n  for (var r = hi + 1; r < v.length; r++) {\n    var row = v[r];\n    if (typeof row[0] !== 'number' || typeof row[nc] !== 'string' || !row[nc]) continue;\n    var mid = byName[norm_(row[nc])]; if (!mid) continue;\n    Object.keys(cols).forEach(function (d) {\n      var w = row[cols[d]], s = row[cols[d] + 1];\n      if (blank_(w) && blank_(s)) return;\n      out.push({ week_date: date, division_id: d, material_id: mid, workshop_qty: num_(w), store_qty: num_(s) });\n    });\n  }\n  return out;\n}\n\nfunction parseOil_(v, name, workshops) {\n  var nameDate = /\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}/.test(name) ? dateFromName_(name) : null;\n  var cell = ((v[0] || []).join(' ').match(/Date\\s*([0-9.\\/\\-]+)/i) || [])[1];\n  var date = nameDate || dateFromName_(cell);\n  if (!date) return [];\n  var byName = {}; workshops.forEach(function (w) { byName[String(w.name).toLowerCase().trim()] = w.id; });\n  var r2 = function (x) { return Math.round(x * 1000) / 1000; };\n  var out = [];\n  v.forEach(function (r) {\n    if (typeof r[0] !== 'number' || typeof r[1] !== 'string' || !r[1]) return;\n    var wid = byName[r[1].toLowerCase().trim()]; if (!wid) return;\n    var ins = [r[2], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[12], r[13]];\n    if (ins.every(blank_)) return;\n    var of = num_(r[2]), orc = num_(r[3]), od = num_(r[4]), rw = num_(r[6]), rt = num_(r[7]), rd = num_(r[8]);\n    var uf = num_(r[10]), ur = num_(r[11]), ifr = num_(r[12]), irc = num_(r[13]);\n    var hasBal = [r[15], r[16], r[17]].some(function (x) { return typeof x === 'number'; });\n    var bf = hasBal ? num_(r[15]) : of - uf - ifr, br = hasBal ? num_(r[16]) : orc + rw + rt - ur - irc, bd = hasBal ? num_(r[17]) : od + rd;\n    out.push({ date: date, workshop_id: wid, open_fresh: of, open_reclaim: orc, open_dirty: od,\n      recd_fresh: r2(bf - (of - uf - ifr)), recd_reclaim_ws: rw, recd_reclaim_tr: rt, recd_dirty: rd,\n      used_fresh: uf, used_reclaim: ur, issue_fresh: ifr, issue_reclaim: irc,\n      reclaim_adj: r2(br - (orc + rw + rt - ur - irc)), dirty_to_reclaim: r2(od + rd - bd) });\n  });\n  return out;\n}\n\n// TF repaired / damaged received (DTC) per division & KVA, and oil recovered per damaged transformer\nfunction parseCounts_(v, date, workshops) {\n  var KV = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];\n  var out = { tf: [], dtc: [], rec: [] }; var mode = null;\n  var wsBy = {}; workshops.forEach(function (w) { wsBy[String(w.name).toLowerCase().trim()] = w; });\n  // column holding \"Name of Workshop Division\" (moves between sheets)\n  var nc = -1;\n  for (var i = 0; i < v.length && nc < 0; i++) for (var j = 15; j < Math.min(v[i].length, 34); j++) if (/NAME OF WORKSHOP DIVISION/.test(norm_(v[i][j]))) { nc = j; break; }\n  // recovery list header\n  var H = null;\n  for (var i2 = 0; i2 < v.length && !H; i2++) {\n    var row = v[i2].map(norm_); var a = row.indexOf('ACTUAL OIL RECEIVED');\n    if (a >= 0) { var f = function (re) { for (var k = 0; k < row.length; k++) if (re.test(row[k])) return k; return -1; };\n      H = { row: i2, date: f(/DATE OF DTC/), ws: f(/NAME OF WORKSHOP$/), kva: f(/CAPACITY OF TX/), place: f(/PLACE OF DAM/), ss: f(/SUBSTATION/), div: f(/^DIVISION$/), tank: f(/TANK CAPACITY/), act: a, rem: f(/COMMENT|REASON/) }; }\n  }\n  v.forEach(function (r, i) {\n    if (nc >= 0) {\n      var t = norm_(r[nc]) + ' ' + norm_(r[nc + 1]);\n      if (/TRANSFORMER REPAIRED/.test(t)) mode = 'tf';\n      else if (/NO OF DTC/.test(t)) mode = 'dtc';\n      else if (/NAME OF WORKSHOP/.test(norm_(r[nc])) && typeof r[nc + 1] === 'number') mode = null;\n      var dv = norm_(r[nc]);\n      if (mode && DIVS.indexOf(dv) >= 0) KV.forEach(function (k, j) { var c = r[nc + 1 + j]; if (typeof c === 'number') out[mode].push({ date: date, division_id: dv, workshop_id: 0, kva: k, count: Math.round(c) }); });\n    }\n    if (H && i > H.row && H.ws >= 0 && typeof r[H.act] === 'number' && String(r[H.ws] || '').trim()) {\n      var w = wsBy[String(r[H.ws]).toLowerCase().trim()]; var d = norm_(r[H.div]);\n      var dd = r[H.date]; var kd = dd instanceof Date ? iso_(dd.getFullYear(), dd.getMonth() + 1, dd.getDate()) : (dateFromName_(String(dd || '')) || date);\n      out.rec.push({ date: kd, division_id: DIVS.indexOf(d) >= 0 ? d : (w ? w.division_id : null), workshop_id: w ? w.id : null, kva: Math.round(num_(r[H.kva])) || null,\n        place: String(r[H.place] || ''), substation: String(r[H.ss] || ''), tank_l: num_(r[H.tank]), recd_l: num_(r[H.act]), remarks: H.rem >= 0 ? String(r[H.rem] || '') : '', src_key: date + '|' + (i + 1) });\n    }\n  });\n  return out;\n}\n\n/* ---------------- Supabase REST ---------------- */\nfunction login_() {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {\n    method: 'post', contentType: 'application/json', muteHttpExceptions: true,\n    headers: { apikey: CONFIG.SUPABASE_KEY },\n    payload: JSON.stringify({ email: CONFIG.EMAIL, password: CONFIG.PASSWORD }),\n  });\n  if (r.getResponseCode() !== 200) throw new Error('Supabase login failed \u2014 check EMAIL / PASSWORD in CONFIG: ' + r.getContentText());\n  return JSON.parse(r.getContentText()).access_token;\n}\nfunction headers_(token) { return { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }; }\nfunction get_(token, path) {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: headers_(token), muteHttpExceptions: true });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase read failed: ' + r.getContentText());\n  return JSON.parse(r.getContentText());\n}\nfunction post_(token, path, rows) {\n  var h = headers_(token); h.Prefer = 'resolution=merge-duplicates,return=minimal';\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, {\n    method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(rows), muteHttpExceptions: true,\n  });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase write failed (' + path + '): ' + r.getContentText());\n}\n";
 
   const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
   const kpi = (k, v, n, cls = '') => `<div class="kpi ${cls}"><div class="k">${k}</div><span class="v">${v}</span>${n ? `<div class="n">${n}</div>` : ''}</div>`;
@@ -1248,9 +1340,16 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const g = (k) => { const x = tr.querySelector(`[data-f="${k}"]`); return x ? x.value : ''; };
     return { item_text: g('item_text'), material_id: g('material_id') ? Number(g('material_id')) : null, unit: g('unit'), offered: g('offered') === '' ? null : num(g('offered')), accepted: num(g('accepted')) };
   }
+  const OILRE = /TRANSFORMER\s*OIL|INSULATING\s*OIL|T\/?F\s*OIL|\bOIL\b|\bKL\b|KILO\s*LIT/i;
   async function saveIR(go) {
-    const cat = $('#cat').value;
+    let cat = $('#cat').value;
     let items = $$('#items tbody tr').map(rowVal).filter((x) => x.accepted > 0);
+    // auto-detect: every item is oil → oil distribution, otherwise material
+    const auto = items.length && items.every((x) => OILRE.test(x.item_text || '') && !/SWG|STRIP|WIRE|BOARD|TAPE|PAPER|SEAL/i.test(x.item_text || '')) ? 'oil' : 'material';
+    if (auto !== cat && items.length && (auto === 'oil' || items.some((x) => x.material_id))) {
+      cat = auto; $('#cat').value = cat; A.toast(cat === 'oil' ? 'Detected: Transformer Oil' : 'Detected: Material');
+      if (cat === 'oil') items = items.map((x) => ({ ...x, material_id: null, accepted: /LIT|LTR|\bL\b/i.test(x.unit || x.item_text || '') && x.accepted > 1000 ? E.r2(x.accepted / 1000) : x.accepted, unit: 'KL' }));
+    }
     const mergedPreview = E.mergeGroups(items);
     if (mergedPreview.length < items.length && confirm('The same material appears more than once (the IR repeats items on several pages). Merge into one item?\n\nOK = merge · Cancel = keep separate')) {
       items = mergedPreview.map(({ mentions, material_name, confidence, ...x }) => x);
@@ -1473,7 +1572,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (!saved && ir) saved = (await DB.all('distributions', { eq: { ir_id: ir.id, category: 'oil' } }))[0] || null;
       const issued = !!(saved && saved.status === 'issued'); const rev = saved ? saved.rev || 0 : 0;
       const savedLines = saved ? await DB.all('distribution_lines', { eq: { distribution_id: saved.id } }) : [];
-      const S = { day: saved ? saved.stock_ref : od.complete, qty: saved ? num(saved.total_qty) : item ? num(item.accepted) : 0, fy: A.M.fy, step: String((saved && saved.calc && saved.calc.step_sel) || A.M.set.round_step_oil || 1) };
+      const sc = (saved && saved.calc) || {};
+      const defSizes = A.tankerSizes();
+      const S = { day: saved ? saved.stock_ref : od.complete, qty: saved ? num(saved.total_qty) : item ? num(item.accepted) : 0, fy: A.M.fy,
+        mode: sc.mode || 'tanker', sizes: (sc.sizes || defSizes).map(num), perDay: sc.per_day || 2 };
+      const allSizes = [...new Set([11, 18, 29, 36, ...S.sizes])].sort((a, b) => a - b);
       tools(`<button class="btn" id="xl">Excel</button><button class="btn" id="pr">Print</button><button class="btn pri" id="pdf">PDF</button>`);
       el.innerHTML = `
       <div class="panel"><div class="ph">Transformer oil ${ir ? `· IR ${esc(ir.ir_no || '#' + ir.id)}` : ''}</div>
@@ -1481,53 +1584,102 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         <label class="f">Quantity (KL)<input class="inp" type="number" step="any" id="qty" value="${S.qty || ''}"></label>
         <label class="f">Oil register day<select class="sel" id="day">${od.status.slice(0, 30).map((s) => `<option value="${s.date}" ${s.date === S.day ? 'selected' : ''}>${fd(s.date)} — ${s.workshops_filled}/${A.M.workshops.length}${s.date === od.complete ? ' (auto)' : ''}</option>`).join('')}</select></label>
         <label class="f">Damage year<select class="sel" id="fy">${A.M.fys.map((y) => `<option ${y === S.fy ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-        <label class="f">Round to (KL)<select class="sel" id="step">${[['manual', 'Manual'], ...[1, 2, 5, 6, 9, 12, 18].map((x) => [String(x), String(x)])].map(([v, t]) => `<option value="${v}" ${v === S.step ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="f">Allotment in<select class="sel" id="mode"><option value="tanker" ${S.mode === 'tanker' ? 'selected' : ''}>Tanker loads</option><option value="manual" ${S.mode === 'manual' ? 'selected' : ''}>Manual (KL)</option></select></label>
+        <div class="f" id="tkbox"><span style="font-size:12px;font-weight:800;color:#a23d0c;text-transform:uppercase">Tanker size (KL)</span><div class="row" style="gap:10px;align-items:center;min-height:42px">
+          ${allSizes.map((z) => `<label style="display:flex;gap:4px;align-items:center;font-weight:800"><input type="checkbox" data-tk="${z}" ${S.sizes.includes(z) ? 'checked' : ''}>${z}</label>`).join('')}
+          <input class="inp" id="tkx" placeholder="Other" style="width:80px"></div></div>
         <label class="f">Firm<input class="inp" id="firm" value="${esc((saved && saved.firm) || (ir && ir.firm) || 'M/s Indian Oil')}" style="min-width:240px"></label>
         <label class="f">DI date<input class="inp" type="date" id="di_date" value="${(saved && saved.di_date) || today()}"></label>
         <label class="f" style="flex:1 1 260px">Reference line<input class="inp" id="refs" value="${esc(ir ? [ir.ir_no && 'IR ' + ir.ir_no, ir.po_no && 'PO ' + ir.po_no].filter(Boolean).join(' · ') : '')}"></label>
         <button class="btn navy" id="go">Calculate</button></div></div>
       <div id="calc"></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" id="sdraft" ${issued ? 'disabled' : ''}>Save draft</button><button class="btn pri" id="sissue">${issued ? `Save revision R${rev + 1}` : 'Save &amp; send to SE MM'}</button></div>
-      <div class="panel"><div class="ph">DI preview (Indian Oil format) <span class="row"><button class="btn sm" id="pedit">✎ Edit preview</button><button class="btn sm" id="preset">↺ Reset preview</button></span></div><div class="tw" id="prev" style="background:#fff;padding:10px;border-radius:8px"></div></div>`;
+      <div class="panel"><div class="ph">DI preview (Indian Oil format) <span class="row"><button class="btn sm" id="pedit">✎ Edit preview</button><button class="btn sm" id="preset">↺ Reset preview</button></span></div><div class="tw" id="prev" style="background:#fff;padding:10px;border-radius:8px"></div></div>
+      <div class="panel" id="delivery"></div>`;
       const PV = previewTools($('#prev'), () => html());
-      let C = null; const fin = {};
+      let C = null; const fin = {}; let PLAN = sc.delivery ? sc.delivery.map((t) => ({ ...t })) : null;
       savedLines.forEach((l) => { const c = A.M.oil_centers.find((x) => x.name === l.target); if (c) fin[c.id] = num(l.qty); });
       let keep = true;
+      const sizes = () => { const s = $$('input[data-tk]').filter((i) => i.checked).map((i) => num(i.dataset.tk)); const x = num($('#tkx').value); if (x > 0) s.push(x); return [...new Set(s)]; };
+      const comp = (kl) => (num(kl) > 0 ? E.tankerComp(kl, sizes()) : []);
+      const compTxt = (kl) => { const c = comp(kl); if (c == null) return '<span style="color:#c92a2a;font-weight:800">not tanker size</span>'; const m = {}; c.forEach((z) => { m[z] = (m[z] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[0] - a[0]).map(([z, n]) => `${n}×${z}`).join(' + ') || '—'; };
       async function run() {
-        S.qty = num($('#qty').value); S.day = $('#day').value; S.fy = $('#fy').value; S.step = $('#step').value;
+        S.qty = num($('#qty').value); S.day = $('#day').value; S.fy = $('#fy').value; S.mode = $('#mode').value;
+        $('#tkbox').style.display = S.mode === 'tanker' ? '' : 'none';
         if (!S.qty) { $('#calc').innerHTML = ''; C = null; return; }
-        C = await A.computeOil({ qtyKL: S.qty, day: S.day, step: S.step === 'manual' ? 1 : Number(S.step), fy: S.fy });
-        if (!keep || !savedLines.length) C.centers.forEach((c) => { fin[c.id] = (C.centerAlloc[c.id] || {}).alloc || 0; });
+        C = await A.computeOil({ qtyKL: S.qty, day: S.day, step: S.mode === 'tanker' ? 0.1 : 1, fy: S.fy });
+        if (!keep || !savedLines.length) {
+          if (S.mode === 'tanker') {
+            const sz = sizes(); if (!sz.length) throw new Error('Select tanker size');
+            const plan = E.tankerPlan(C.centers.map((c) => (C.centerAlloc[c.id] || {}).alloc || 0), S.qty, sz);
+            C.centers.forEach((c, i) => { fin[c.id] = plan.alloc[i]; });
+          } else C.centers.forEach((c) => { fin[c.id] = (C.centerAlloc[c.id] || {}).alloc || 0; });
+          if (!keep) PLAN = null;
+        }
         draw();
       }
       function draw() {
-        const d = C.div; C.final = fin;
+        const d = C.div; C.final = fin; C.comp = {}; C.centers.forEach((c) => { C.comp[c.id] = S.mode === 'tanker' ? compTxt(fin[c.id]).replace(/<[^>]+>/g, '') : ''; });
         const total = Object.values(fin).reduce((a, b) => a + b, 0); const diff = E.r2(S.qty - total);
-        const t1 = `<div class="tw"><table class="t"><thead><tr><th>Division</th><th>Damage share</th><th>Fresh oil now (KL)</th><th>Fair share (KL)</th><th>Gap (KL)</th><th>Auto (KL)</th></tr></thead><tbody>
-          ${C.divs.map((dv, i) => `<tr><th>${esc(A.divName(dv))}</th><td class="n">${(d.weights[i] * 100).toFixed(2)}%</td><td class="n">${fmt(C.divFresh[i] / 1000, 1)}</td><td class="n">${fmt(d.fair[i], 1)}</td><td class="n">${fmt(d.gap[i], 1)}</td><td class="n"><span class="v">${fmt(d.alloc[i])}</span></td></tr>`).join('')}
-          </tbody><tfoot><tr><th>Total</th><td class="n">100%</td><td class="n">${fmt(d.stockTotal, 1)}</td><td class="n">${fmt(d.pool, 1)}</td><td class="n">${fmt(d.gap.reduce((a, b) => a + b, 0), 1)}</td><td class="n">${fmt(S.qty)}</td></tr></tfoot></table></div>`;
+        const t1 = `<div class="tw"><table class="t"><thead><tr><th>Division</th><th>Damage share</th><th>Fresh oil now (KL)</th><th>Fair share (KL)</th><th>Gap (KL)</th><th>Auto (KL)</th><th>Final (KL)</th></tr></thead><tbody>
+          ${C.divs.map((dv, i) => `<tr><th>${esc(A.divName(dv))}</th><td class="n">${(d.weights[i] * 100).toFixed(2)}%</td><td class="n">${fmt(C.divFresh[i] / 1000, 1)}</td><td class="n">${fmt(d.fair[i], 1)}</td><td class="n">${fmt(d.gap[i], 1)}</td><td class="n">${fmt(d.alloc[i], 1)}</td><td class="n"><span class="v">${fmt(C.centers.filter((c) => c.division_id === dv).reduce((a, c) => a + (fin[c.id] || 0), 0))}</span></td></tr>`).join('')}
+          </tbody><tfoot><tr><th>Total</th><td class="n">100%</td><td class="n">${fmt(d.stockTotal, 1)}</td><td class="n">${fmt(d.pool, 1)}</td><td class="n">${fmt(d.gap.reduce((a, b) => a + b, 0), 1)}</td><td class="n">${fmt(S.qty)}</td><td class="n">${fmt(total)}</td></tr></tfoot></table></div>`;
         let body = '';
         C.divs.forEach((dv) => {
           const cs = C.centers.filter((c) => c.division_id === dv);
-          body += `<tr class="grp"><th colspan="8">${esc(A.divName(dv))}</th></tr>`;
-          cs.forEach((c) => { body += `<tr><th>${esc(c.name)}</th><td style="font-size:12px">${esc(c.workshops.join(', '))}</td><td class="n">${fmt(c.weight)}</td><td class="n">${fmt(c.fresh, 0)}</td><td class="n">${fmt(c.reclaim, 0)}</td><td class="n">${fmt(c.dirty, 0)}</td><td class="n">${fmt((C.centerAlloc[c.id] || {}).alloc || 0)}</td><td class="edit"><input data-c="${c.id}" value="${fin[c.id] ?? 0}"></td></tr>`; });
-          body += `<tr class="tot"><th>${esc(A.divName(dv))} total</th><td></td><td></td><td class="n">${fmt(cs.reduce((a, c) => a + c.fresh, 0), 0)}</td><td></td><td></td><td class="n">${fmt(cs.reduce((a, c) => a + ((C.centerAlloc[c.id] || {}).alloc || 0), 0))}</td><td class="n">${fmt(cs.reduce((a, c) => a + (fin[c.id] || 0), 0))}</td></tr>`;
+          body += `<tr class="grp"><th colspan="9">${esc(A.divName(dv))}</th></tr>`;
+          cs.forEach((c) => { body += `<tr><th>${esc(c.name)}</th><td style="font-size:12px">${esc(c.workshops.join(', '))}</td><td class="n">${fmt(c.weight)}</td><td class="n">${fmt(c.fresh, 0)}</td><td class="n">${fmt(c.reclaim, 0)}</td><td class="n">${fmt(c.dirty, 0)}</td><td class="n">${fmt((C.centerAlloc[c.id] || {}).alloc || 0, 1)}</td><td class="edit"><input data-c="${c.id}" value="${fin[c.id] ?? 0}"></td><td style="white-space:nowrap">${S.mode === 'tanker' ? compTxt(fin[c.id]) : ''}</td></tr>`; });
+          body += `<tr class="tot"><th>${esc(A.divName(dv))} total</th><td></td><td></td><td class="n">${fmt(cs.reduce((a, c) => a + c.fresh, 0), 0)}</td><td></td><td></td><td class="n">${fmt(cs.reduce((a, c) => a + ((C.centerAlloc[c.id] || {}).alloc || 0), 0), 1)}</td><td class="n">${fmt(cs.reduce((a, c) => a + (fin[c.id] || 0), 0))}</td><td></td></tr>`;
         });
         $('#calc').innerHTML = `<div class="panel"><div class="ph">Step 1 · Division split <small>register ${fd(S.day)}</small></div>${t1}</div>
-          <div class="panel"><div class="ph">Step 2 · Store center split</div><div class="tw"><table class="t"><thead><tr><th>Store center</th><th>Workshops</th><th>Weight</th><th>Fresh (L)</th><th>Reclaim (L)</th><th>Dirty (L)</th><th>Auto (KL)</th><th>Final (KL)</th></tr></thead><tbody>${body}</tbody></table></div>
-          <div class="note ${diff === 0 ? 'ok' : 'e'}" style="margin-top:10px">${diff === 0 ? `CHECK = 0 · ${fmt(total)} KL = ${fmt(S.qty)} KL` : `CHECK = ${fmt(diff)} KL — final must equal quantity`}</div></div>`;
-        $$('input[data-c]').forEach((i) => { i.onchange = () => { fin[+i.dataset.c] = num(i.value); draw(); }; });
-        PV.draw(true); keep = false;
+          <div class="panel"><div class="ph">Step 2 · Store center split ${S.mode === 'tanker' ? `<small>tanker sizes ${sizes().join(', ')} KL</small>` : ''}</div><div class="tw"><table class="t"><thead><tr><th>Store center</th><th>Workshops</th><th>Weight</th><th>Fresh (L)</th><th>Reclaim (L)</th><th>Dirty (L)</th><th>Raw (KL)</th><th>Final (KL)</th><th>Tankers</th></tr></thead><tbody>${body}</tbody></table></div>
+          <div class="note ${diff === 0 ? 'ok' : 'e'}" style="margin-top:10px">${diff === 0 ? `CHECK = 0 · ${fmt(total)} KL = ${fmt(S.qty)} KL` : `CHECK = ${fmt(diff)} KL — ${S.mode === 'tanker' ? 'quantity cannot be made exactly with these tanker sizes; add a size or edit Final' : 'final must equal quantity'}`}</div></div>`;
+        $$('input[data-c]').forEach((i) => { i.onchange = () => { fin[+i.dataset.c] = num(i.value); PLAN = null; draw(); }; });
+        PV.draw(true); keep = false; drawPlan();
       }
+      /* ---- delivery priority ---- */
+      function autoPlan() {
+        const list = [];
+        C.centers.forEach((c) => { const kl = fin[c.id] || 0; if (!kl) return; const cp = (S.mode === 'tanker' && comp(kl)) || [kl]; cp.forEach((z) => list.push({ cid: c.id, target: c.name, div: c.division_id, size: z, need: c.fresh / (kl * 1000) })); });
+        list.sort((a, b) => a.need - b.need || b.size - a.size);
+        const per = Math.max(1, num($('#perday') ? $('#perday').value : S.perDay) || 1);
+        const d0 = new Date(($('#di_date').value || today()) + 'T00:00:00');
+        const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+        return list.map((t, i) => { const dt = new Date(d0); dt.setDate(dt.getDate() + 1 + Math.floor(i / per)); return { cid: t.cid, target: t.target, div: t.div, size: t.size, pr: i + 1, date: iso(dt), done: false }; });
+      }
+      function drawPlan() {
+        if (!C) { $('#delivery').innerHTML = ''; return; }
+        if (!PLAN) PLAN = autoPlan();
+        PLAN.sort((a, b) => a.pr - b.pr);
+        $('#delivery').innerHTML = `<div class="ph">Oil delivery priority <span class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Tankers / day<input class="inp" id="perday" type="number" min="1" value="${S.perDay}" style="width:70px"></label><button class="btn sm" id="replan">↺ Auto priority</button><button class="btn sm" id="dpr">Print</button><button class="btn sm" id="dxl">Excel</button>${saved ? '<button class="btn sm pri" id="dsave">Save delivery plan</button>' : ''}</span></div>
+          <div class="tw"><table class="t"><thead><tr><th>Priority</th><th>Division</th><th>Store center</th><th>Tanker (KL)</th><th>Fresh oil now (L)</th><th>Delivery date</th><th>Delivered</th></tr></thead><tbody>
+          ${PLAN.map((t, i) => { const c = C.centers.find((x) => x.id === t.cid) || {}; return `<tr><td class="edit" style="width:80px"><input data-pp="${i}" value="${t.pr}"></td><th>${esc(A.divName(t.div))}</th><td>${esc(t.target)}</td><td class="n"><b>${fmt(t.size)}</b></td><td class="n">${fmt(c.fresh || 0, 0)}</td><td><input class="inp" type="date" data-pd="${i}" value="${t.date}" style="min-height:34px"></td><td class="c"><input type="checkbox" data-pk="${i}" ${t.done ? 'checked' : ''}></td></tr>`; }).join('') || '<tr><th colspan="7">No allotment</th></tr>'}
+          </tbody></table></div>`;
+        $$('[data-pp]').forEach((i) => { i.onchange = () => { PLAN[+i.dataset.pp].pr = num(i.value); drawPlan(); }; });
+        $$('[data-pd]').forEach((i) => { i.onchange = () => { PLAN[+i.dataset.pd].date = i.value; }; });
+        $$('[data-pk]').forEach((i) => { i.onchange = () => { PLAN[+i.dataset.pk].done = i.checked; }; });
+        $('#perday').onchange = () => { S.perDay = num($('#perday').value) || 1; };
+        $('#replan').onclick = () => { S.perDay = num($('#perday').value) || 1; PLAN = autoPlan(); drawPlan(); };
+        $('#dpr').onclick = () => A.print(planHTML());
+        $('#dxl').onclick = () => A.excel(A.safeName(`Oil delivery priority ${fd($('#di_date').value)}`) + '.xlsx', [{ name: 'Delivery', aoa: [['OIL DELIVERY PRIORITY — ' + ($('#firm').value || '')], ['DI ' + ((saved && saved.di_no) || '') + ' · ' + fd($('#di_date').value)], ['Priority', 'Division', 'Store center', 'Tanker (KL)', 'Delivery date', 'Delivered'], ...PLAN.map((t) => [t.pr, A.divName(t.div), t.target, t.size, fd(t.date), t.done ? 'YES' : ''])], widths: [10, 16, 24, 12, 14, 10] }]);
+        if ($('#dsave')) $('#dsave').onclick = (e) => A.busy(e.target, async () => { await DB.update('distributions', { calc: { ...(saved.calc || {}), delivery: PLAN, per_day: S.perDay } }, { id: saved.id }); saved.calc = { ...(saved.calc || {}), delivery: PLAN }; A.toast('Delivery plan saved'); });
+      }
+      const planHTML = () => `<div class="di-sheet"><h3>SE WORKSHOP PuVVNL</h3><div class="sub">${esc((window.APP_CONFIG || {}).ORG_TITLE || '')}</div>
+        <div class="hd"><span>${esc($('#firm').value || 'M/s Indian Oil')} · Oil delivery priority</span><span>${fd($('#di_date').value)}</span></div><div class="refs">${esc([saved && saved.di_no ? 'DI ' + saved.di_no : '', $('#refs').value].filter(Boolean).join(' · '))}</div>
+        <table><thead><tr><th>Priority</th><th>Division</th><th>Store center</th><th>Tanker (KL)</th><th>Delivery date</th></tr></thead><tbody>
+        ${PLAN.slice().sort((a, b) => a.pr - b.pr).map((t) => `<tr><td class="n">${t.pr}</td><td>${esc(A.divName(t.div))}</td><td>${esc(t.target)}</td><td class="n"><b>${fmt(t.size)}</b></td><td>${fd(t.date)}</td></tr>`).join('')}
+        <tr><th colspan="3">Total</th><td class="n"><b>${fmt(PLAN.reduce((a, t) => a + num(t.size), 0))}</b></td><td></td></tr></tbody></table>
+        <div class="sig">${esc(A.M.set.signature || '')}</div></div>`;
       const html = () => (C ? A.diOilHTML({ firm: $('#firm').value, date: $('#di_date').value, qty: S.qty, calc: C, refs: $('#refs').value, rev: issued ? rev + 1 : rev }) : '');
-      const ok = () => { if (!C) throw new Error('Calculate first'); if (E.r2(S.qty - Object.values(fin).reduce((a, b) => a + b, 0)) !== 0) throw new Error('CHECK must be 0'); };
+      const ok = () => { if (!C) throw new Error('Calculate first'); if (E.r2(S.qty - Object.values(fin).reduce((a, b) => a + b, 0)) !== 0 && !confirm('CHECK is not 0. Continue?')) throw new Error('CHECK must be 0'); };
       let savedId = saved ? saved.id : null;
       async function save(status) {
         ok();
         const history = ((saved && saved.calc && saved.calc.history) || []).slice();
         if (issued) history.push({ rev, at: new Date().toISOString(), total_qty: num(saved.total_qty), lines: savedLines.map((l) => ({ target: l.target, qty: num(l.qty) })) });
+        if (!PLAN) PLAN = autoPlan();
         const rec = { ir_id: ir ? ir.id : null, ir_item_id: item ? item.id : null, category: 'oil', di_date: $('#di_date').value, firm: $('#firm').value, item_name: 'Transformer Oil', unit: 'KL', total_qty: S.qty, stock_ref: S.day, status: issued ? 'issued' : status, rev: issued ? rev + 1 : rev,
-          calc: { div: { weights: C.div.weights, fresh: C.divFresh, alloc: C.div.alloc }, step: S.step === 'manual' ? 1 : Number(S.step), step_sel: S.step, fy: S.fy, history } };
+          calc: { div: { weights: C.div.weights, fresh: C.divFresh, alloc: C.div.alloc }, mode: S.mode, sizes: sizes(), per_day: S.perDay, delivery: PLAN, fy: S.fy, history } };
         if (issued) rec.revised_at = new Date().toISOString();
         if (savedId) { await DB.update('distributions', rec, { id: savedId }); await DB.del('distribution_lines', { distribution_id: savedId }); }
         else savedId = (await DB.insert('distributions', [rec]))[0].id;
@@ -1536,7 +1688,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         A.go('#/oil?di=' + savedId); A.route();
       }
       $('#pedit').onclick = () => PV.toggle(); $('#preset').onclick = () => PV.draw(true);
-      $('#go').onclick = run; ['day', 'fy', 'step'].forEach((id) => { $('#' + id).onchange = run; });
+      $('#go').onclick = (e) => A.busy(e.target, async () => { keep = false; await run(); });
+      ['day', 'fy', 'mode'].forEach((id) => { $('#' + id).onchange = () => A.busy(null, async () => { keep = false; await run(); }); });
+      $$('input[data-tk]').forEach((i) => { i.onchange = () => A.busy(null, async () => { keep = false; await run(); }); });
+      $('#tkx').onchange = () => A.busy(null, async () => { keep = false; await run(); });
       ['firm', 'di_date', 'refs'].forEach((id) => { $('#' + id).oninput = () => { if (C) PV.draw(); }; });
       $('#sdraft').onclick = (e) => A.busy(e.target, () => save('draft'));
       $('#sissue').onclick = (e) => A.busy(e.target, () => save('issued'));
@@ -1544,13 +1699,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $('#pr').onclick = () => { try { ok(); A.print(PV.html()); } catch (e) { A.fail(e); } };
       $('#xl').onclick = () => {
         try {
-          ok(); const aoa = [['SE WORKSHOP PuVVNL' + (issued || rev ? ` — REVISED DI (R${issued ? rev + 1 : rev})` : '')], [$('#firm').value, '', '', '', '', '', fd($('#di_date').value)], [$('#refs').value], ['Store Division', 'Store center', 'Fresh (L)', 'Reclaim (L)', 'Dirty (L)', 'Balance (L)', 'Allotment (KL)', 'Division (KL)']];
-          C.divs.forEach((dv) => { const cs = C.centers.filter((c) => c.division_id === dv); const dt = cs.reduce((a, c) => a + (fin[c.id] || 0), 0); cs.forEach((c, j) => aoa.push([j ? '' : A.divName(dv), c.name, E.r2(c.fresh), E.r2(c.reclaim), E.r2(c.dirty), E.r2(c.fresh + c.reclaim + c.dirty), fin[c.id] || 0, j ? '' : dt])); });
-          aoa.push(['Total', '', '', '', '', '', S.qty, S.qty], [], [`Balance as per daily oil register dated ${fd(S.day)}`], [A.M.set.signature || '']);
-          A.excel(A.safeName(`Oil DI ${fd($('#di_date').value)}`) + '.xlsx', [{ name: 'Oil DI', aoa, widths: [16, 26, 12, 12, 12, 12, 14, 14] }]);
+          ok(); const aoa = [['SE WORKSHOP PuVVNL' + (issued || rev ? ` — REVISED DI (R${issued ? rev + 1 : rev})` : '')], [$('#firm').value, '', '', '', '', '', fd($('#di_date').value)], [$('#refs').value], ['Store Division', 'Store center', 'Fresh (L)', 'Reclaim (L)', 'Dirty (L)', 'Balance (L)', 'Allotment (KL)', 'Tankers', 'Division (KL)']];
+          C.divs.forEach((dv) => { const cs = C.centers.filter((c) => c.division_id === dv); const dt = cs.reduce((a, c) => a + (fin[c.id] || 0), 0); cs.forEach((c, j) => aoa.push([j ? '' : A.divName(dv), c.name, E.r2(c.fresh), E.r2(c.reclaim), E.r2(c.dirty), E.r2(c.fresh + c.reclaim + c.dirty), fin[c.id] || 0, C.comp[c.id] || '', j ? '' : dt])); });
+          aoa.push(['Total', '', '', '', '', '', S.qty, '', S.qty], [], [`Balance as per daily oil register dated ${fd(S.day)}`], [A.M.set.signature || '']);
+          A.excel(A.safeName(`Oil DI ${fd($('#di_date').value)}`) + '.xlsx', [{ name: 'Oil DI', aoa, widths: [16, 26, 12, 12, 12, 12, 14, 14, 14] }]);
         } catch (e) { A.fail(e); }
       };
+      $('#tkbox').style.display = S.mode === 'tanker' ? '' : 'none';
       if (S.qty) await run(); else $('#calc').innerHTML = '';
+      if (prm.tab === 'delivery') setTimeout(() => $('#delivery').scrollIntoView({ behavior: 'smooth' }), 200);
     },
   };
 
@@ -1679,13 +1836,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   P.oildaily = {
     title: 'Daily oil register',
     async render(el, prm) {
-      const myDiv = A.profile.role === 'division' ? A.profile.division_id : '';
-      const S = { date: prm.date || today(), div: prm.div ?? myDiv };
+      if (prm.tab === 'rec') return A.renderRecovery(el, prm);
+      const myDiv = ['division', 'workshop'].includes(A.profile.role) ? A.profile.division_id : '';
+      const S = { date: prm.date || today(), div: prm.div ?? myDiv, ws: A.profile.role === 'workshop' ? A.profile.workshop_id : Number(prm.ws) || 0 };
       tools(`${A.isAdmin() ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn" id="xl">Excel</button>`);
       if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
-      el.innerHTML = `<div class="panel"><div class="row">
+      el.innerHTML = `<div class="pills"><a class="pill on" style="text-decoration:none" href="#/oildaily">Daily register</a><a class="pill" style="text-decoration:none" href="#/oildaily?tab=rec">Oil recovery</a></div><div class="panel"><div class="row">
         <button class="btn" id="prev">◀</button><label class="f">Date<input class="inp" type="date" id="dt" value="${S.date}"></label><button class="btn" id="next">▶</button>
-        <label class="f">Division${A.divSelect('dv', S.div, true)}</label><button class="btn pri hidden" id="save">Save day</button></div></div>
+        <label class="f">Division${myDiv ? `<input class="inp" value="${esc(A.divName(myDiv))}" disabled><input type="hidden" id="dv" value="${myDiv}">` : A.divSelect('dv', S.div, true)}</label>
+        <label class="f">Workshop<select class="sel" id="wsf"></select></label><button class="btn pri hidden" id="save">Save day</button></div></div>
         <div class="panel" id="grid"></div>`;
       const R = {};
       async function load() {
@@ -1708,7 +1867,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const divs = A.M.divisions.filter((d) => !S.div || d.id === S.div);
         let body = ''; const G = { f: 0, r: 0, d: 0 };
         divs.forEach((d) => {
-          const ws = A.M.workshops.filter((w) => w.division_id === d.id); const T = { f: 0, r: 0, d: 0 };
+          const ws = A.M.workshops.filter((w) => w.division_id === d.id && (!S.ws || w.id === S.ws)); const T = { f: 0, r: 0, d: 0 };
           ws.forEach((w) => {
             const r = R[w.id]; const b = bal(r); const can = A.canDiv(d.id);
             T.f += b.f; T.r += b.r; T.d += b.d;
@@ -1725,7 +1884,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         $$('#grid input[data-w]').forEach((i) => { i.onchange = () => { const r = R[i.dataset.w]; r[i.dataset.k] = num(i.value); r.dirty = true; draw(); }; });
       }
       const shift = (n) => { const d = new Date($('#dt').value); d.setDate(d.getDate() + n); $('#dt').value = d.toISOString().slice(0, 10); load(); };
-      $('#prev').onclick = () => shift(-1); $('#next').onclick = () => shift(1); $('#dt').onchange = load; $('#dv').onchange = () => { S.div = $('#dv').value; draw(); };
+      $('#prev').onclick = () => shift(-1); $('#next').onclick = () => shift(1); $('#dt').onchange = load;
+      const fillWs = () => { const ws = A.M.workshops.filter((w) => !S.div || w.division_id === S.div).filter((w) => A.profile.role !== 'workshop' || w.id === S.ws); $('#wsf').innerHTML = (A.profile.role === 'workshop' ? '' : '<option value="0">All workshops</option>') + ws.map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join(''); };
+      fillWs();
+      $('#wsf').onchange = () => { S.ws = Number($('#wsf').value) || 0; draw(); };
+      $('#dv').onchange = () => { S.div = $('#dv').value; S.ws = 0; fillWs(); draw(); };
       $('#save').onclick = (e) => A.busy(e.target, async () => {
         const out = Object.values(R).filter((r) => { const w = A.M.workshops.find((x) => x.id === r.workshop_id); return w && A.canDiv(w.division_id) && (!S.div || w.division_id === S.div); });
         const neg = out.filter((r) => { const b = bal(r); return b.f < -1e-9 || b.r < -1e-9 || b.d < -1e-9; });
@@ -1978,7 +2141,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <div class="ph" style="margin-top:22px">Users <small>${ps.length}</small></div>
           ${A.table([{ t: 'Name', k: 'a' }, { t: 'Email', k: 'e' }, { t: 'Role', k: 'b' }, { t: 'Division', k: 'c' }, { t: 'Workshop (JE)', k: 'w' }, { t: '', k: 'x' }],
             ps.map((p) => ({ a: esc(p.full_name || ''), e: esc(p.email || ''), b: roleSel(`data-u="${p.user_id}" data-f="role"`, p.role), c: divSel(`data-u="${p.user_id}" data-f="division_id"`, p.division_id), w: wsSel(`data-u="${p.user_id}" data-f="workshop_id"`, p.division_id, p.workshop_id),
-              x: p.user_id === (A.user && A.user.id) ? '' : `<div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-pw="${p.user_id}">Password</button><button class="btn sm" data-ud="${p.user_id}">✕</button></div>` })))}
+              x: `<div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-ue="${p.user_id}">Edit</button><button class="btn sm" data-pw="${p.user_id}">Password</button>${p.user_id === (A.user && A.user.id) ? '' : `<button class="btn sm" data-ud="${p.user_id}">Delete</button>`}</div>` })))}
+          <div id="uedit"></div>
           <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="sv">Save changes</button></div>`;
         const sync = () => { const r = $('#nu_r').value; $('#nu_dw').classList.toggle('hidden', !['division', 'workshop'].includes(r)); $('#nu_ww').classList.toggle('hidden', r !== 'workshop'); };
         $('#nu_r').onchange = sync; sync();
@@ -1989,6 +2153,26 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             p_division: ['division', 'workshop'].includes(r) ? ($('#nu_d').value || null) : null, p_workshop: r === 'workshop' ? (Number($('#nu_w').value) || null) : null });
           A.toast(`User created: ${$('#nu_e').value.trim()}`); A.route();
         });
+        $$('[data-ue]', B).forEach((b) => { b.onclick = () => {
+          const p = ps.find((x) => x.user_id === b.dataset.ue);
+          $('#uedit').innerHTML = `<div class="panel" style="margin-top:12px;background:#fff"><div class="ph">Edit user</div><div class="row">
+            <label class="f" style="flex:1 1 200px">Name<input class="inp" id="ue_n" value="${esc(p.full_name || '')}"></label>
+            <label class="f" style="flex:1 1 240px">Email (login ID)<input class="inp" id="ue_e" value="${esc(p.email || '')}"></label>
+            <label class="f">Role${roleSel('id="ue_r"', p.role)}</label><label class="f">Division${divSel('id="ue_d"', p.division_id)}</label><label class="f">Workshop${wsSel('id="ue_w"', p.division_id, p.workshop_id)}</label>
+            <label class="f">New password<input class="inp" id="ue_p" placeholder="leave blank to keep" autocomplete="new-password"></label>
+            <button class="btn pri" id="ue_go" style="align-self:flex-end">Save user</button><button class="btn" id="ue_x" style="align-self:flex-end">Cancel</button></div></div>`;
+          $('#uedit').scrollIntoView({ behavior: 'smooth' });
+          $('#ue_d').onchange = () => { $('#ue_w').outerHTML = wsSel('id="ue_w"', $('#ue_d').value); };
+          $('#ue_x').onclick = () => { $('#uedit').innerHTML = ''; };
+          $('#ue_go').onclick = (e) => A.busy(e.target, async () => {
+            const em = $('#ue_e').value.trim(); const nm = $('#ue_n').value.trim();
+            if (em !== (p.email || '') || nm !== (p.full_name || '')) await DB.rpc('admin_update_user', { p_user: p.user_id, p_email: em, p_name: nm });
+            const r = $('#ue_r').value;
+            await DB.update('profiles', { role: r, division_id: ['division', 'workshop'].includes(r) ? ($('#ue_d').value || null) : null, workshop_id: r === 'workshop' ? (Number($('#ue_w').value) || null) : null }, { user_id: p.user_id });
+            if ($('#ue_p').value) await DB.rpc('admin_set_password', { p_user: p.user_id, p_password: $('#ue_p').value });
+            A.toast('User updated'); A.route();
+          });
+        }; });
         $$('[data-pw]', B).forEach((b) => { b.onclick = () => { const pw = prompt('New password (min 6 characters)'); if (pw) A.busy(b, async () => { await DB.rpc('admin_set_password', { p_user: b.dataset.pw, p_password: pw }); A.toast('Password changed'); }); }; });
         $$('[data-ud]', B).forEach((b) => { b.onclick = () => { const p = ps.find((x) => x.user_id === b.dataset.ud); if (confirm(`Delete user ${p.email || p.full_name}?`)) A.busy(b, async () => { await DB.rpc('admin_delete_user', { p_user: b.dataset.ud }); A.toast('User deleted'); A.route(); }); }; });
         $('#sv').onclick = (e) => A.busy(e.target, async () => {
@@ -2001,7 +2185,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         B.innerHTML = `<div class="ph">Settings</div><div class="row">
           <label class="f">Material rounding (kg)<select class="sel" id="rm">${['50', '100', '150', '200', '250', '500'].map((v) => `<option ${v === fixStep(s.round_step_material || 50) ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
           <label class="f">Oil rounding (KL)<input class="inp" id="ro" value="${esc(s.round_step_oil || '1')}"></label>
-          <label class="f">Active damage year<input class="inp" id="af" value="${esc(s.active_fy || '')}"></label></div>
+          <label class="f">Active damage year<input class="inp" id="af" value="${esc(s.active_fy || '')}"></label>
+          <label class="f">Oil tanker sizes (KL)<input class="inp" id="tks" value="${esc(s.tanker_sizes || '11,18,29,36')}"></label>
+          <label class="f">Oil recovery standard %<input class="inp" id="rcp" value="${esc(s.recovery_pct || '60')}" style="width:90px"></label></div>
+          <div class="ph" style="margin-top:16px">Oil in transformer tank per KVA (litres) — recovery &amp; oil-used standard</div><div class="row">${[10, 16, 25, 63, 100, 160, 250, 400, 630, 1000].map((k, i) => `<label class="f">${k} KVA<input class="inp" style="width:90px" data-ot="${i}" value="${String(s.oil_tank || '40,55,90,170,220,290,340,450,680,1200').split(',')[i] || ''}"></label>`).join('')}</div>
           <label class="f" style="margin-top:12px">Signature block (DI)<textarea class="inp" id="sg" rows="3">${esc(s.signature || '')}</textarea></label>
           <label class="f" style="margin-top:12px">Hindi note (DI)<textarea class="inp" id="hn" rows="3" lang="hi">${esc(s.hindi_note || '')}</textarea></label>
           <div class="ph" style="margin-top:16px">Fresh oil standard per repair (litres)</div><div class="row">${KV.map((k) => { const o = A.M.oil_std.find((x) => x.kva === k); return `<label class="f">${k} KVA<input class="inp" style="width:90px" data-ok="${k}" value="${o ? o.litre : ''}"></label>`; }).join('')}</div>
@@ -2011,7 +2198,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <button class="btn sm" id="pscopy">Copy sync script</button></div>`);
         $('#pscopy').onclick = async () => { try { await navigator.clipboard.writeText(PUSH_SCRIPT); A.toast('Script copied'); } catch (e) { A.toast('Copy failed', true); } };
         $('#sv').onclick = (e) => A.busy(e.target, async () => {
-          await DB.upsert('settings', [{ key: 'round_step_material', value: $('#rm').value }, { key: 'round_step_oil', value: $('#ro').value }, { key: 'active_fy', value: $('#af').value }, { key: 'signature', value: $('#sg').value }, { key: 'hindi_note', value: $('#hn').value }], 'key');
+          await DB.upsert('settings', [{ key: 'round_step_material', value: $('#rm').value }, { key: 'round_step_oil', value: $('#ro').value }, { key: 'active_fy', value: $('#af').value }, { key: 'signature', value: $('#sg').value }, { key: 'hindi_note', value: $('#hn').value }, { key: 'tanker_sizes', value: $('#tks').value.replace(/\s+/g, '') }, { key: 'recovery_pct', value: $('#rcp').value }, { key: 'oil_tank', value: $$('[data-ot]').map((i) => num(i.value)).join(',') }], 'key');
           const os = $$('[data-ok]', B).filter((i) => i.value !== '').map((i) => ({ kva: Number(i.dataset.ok), litre: num(i.value) })); if (os.length) await DB.upsert('oil_std', os, 'kva');
           await reload();
         });
@@ -2063,47 +2250,92 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const dayCell = (d) => (d == null ? '—' : `<span style="font-weight:900;color:${d < 30 ? '#c92a2a' : '#1d6b33'}">${fmt(d, 0)}</span>`);
 
   /* =============================== DASHBOARD =============================== */
+  // oil vs standard for a period: recovery (damaged DTs × tank × std%) and oil used (repaired × tank)
+  async function oilVsStd(from, to, divs) {
+    const tank = A.oilTank(); const pct = A.recPct();
+    const [dtc, tf, oil] = await Promise.all([DB.all('dtc_counts', { gte: { date: from }, lte: { date: to } }), DB.all('tf_repairs', { gte: { date: from }, lte: { date: to } }), DB.all('oil_daily', { gte: { date: from }, lte: { date: to } })]);
+    const lit = (list) => list.reduce((a, r) => a + num(r.count) * (tank[r.kva] || 0), 0);
+    const cnt = (list) => list.reduce((a, r) => a + num(r.count), 0);
+    const pick = (list, d, wid) => { const dl = list.filter((r) => r.division_id === d); const wsl = dl.some((r) => r.workshop_id > 0); return wid == null ? (wsl ? dl.filter((r) => r.workshop_id > 0) : dl.filter((r) => !r.workshop_id)) : (wsl ? dl.filter((r) => r.workshop_id === wid) : null); };
+    const oilOf = (ids) => { const l = oil.filter((r) => ids.includes(r.workshop_id)); return { rec: l.reduce((a, r) => a + num(r.recd_dirty), 0), used: l.reduce((a, r) => a + num(r.used_fresh) + num(r.used_reclaim), 0) }; };
+    const out = [];
+    divs.forEach((d) => {
+      const ws = A.wsOf(d);
+      const mk = (name, ids, dl, tl, isTot) => { const o = oilOf(ids); return { name, div: d, isTot, dtc: dl ? cnt(dl) : null, recStd: dl ? (lit(dl) * pct) / 100 : null, rec: o.rec, rep: tl ? cnt(tl) : null, useStd: tl ? lit(tl) : null, used: o.used }; };
+      if (divs.length === 1) ws.forEach((w) => { const dl = pick(dtc, d, w.id); const tl = pick(tf, d, w.id); if (dl || tl) out.push(mk(w.name, [w.id], dl, tl, false)); });
+      out.push(mk(A.divName(d) + (divs.length === 1 ? ' total' : ''), ws.map((w) => w.id), pick(dtc, d), pick(tf, d), divs.length === 1));
+    });
+    out.forEach((r) => { r.recP = r.recStd ? (r.rec / (r.recStd / pct * 100)) * 100 : null; r.useP = r.useStd ? (r.used / r.useStd) * 100 : null; r.bad = (r.recP != null && r.recP < pct) || (r.useP != null && r.useP > 100); });
+    return out;
+  }
   P.dashboard = {
     title: 'Dashboard',
     async render(el) {
       const div = A.profile.role === 'division' ? A.profile.division_id : null;
+      const from = A.monthStart(), to = today();
       const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30 }), DB.all('distributions', { gte: { di_date: fyStart() } })]);
       const oilRows = od.complete ? await DB.all('oil_daily', { eq: { date: od.complete } }) : [];
-      const freshDiv = {}; oilRows.forEach((r) => { const w = A.M.workshops.find((x) => x.id === r.workshop_id); if (w) freshDiv[w.division_id] = (freshDiv[w.division_id] || 0) + num(r.bal_fresh); });
+      const freshWs = {}; oilRows.forEach((r) => { freshWs[r.workshop_id] = num(r.bal_fresh); });
+      const freshDiv = {}; A.M.workshops.forEach((w) => { freshDiv[w.division_id] = (freshDiv[w.division_id] || 0) + (freshWs[w.id] || 0); });
       const latest = st.status[0]; const nDiv = A.M.divisions.length;
       const lastSync = A.M.set.gs_material_last ? new Date(A.M.set.gs_material_last).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '—';
       const awaitingDI = dists.filter((d) => d.status === 'issued' && !d.di_uploaded_at && d.source !== 'import').length;
-      let toReceive = 0, letterOpen = 0;
-      if (div) {
-        const ids = dists.filter((d) => d.di_uploaded_at || d.source === 'import').map((d) => d.id);
-        const ls = ids.length ? await DB.all('distribution_lines', { in: { distribution_id: ids }, eq: { division_id: div, received: false } }) : [];
-        toReceive = ls.filter((l) => num(l.qty) > 0).length;
-        letterOpen = (await DB.all('letters', { eq: { division_id: div, status: 'sent' } })).length;
-      }
-      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button><button class="btn pri" onclick="location.hash='#/ir'">Upload Inspection Report</button>`);
-      else tools(`<button class="btn" id="gsync">⟳ Refresh</button>`);
-
-      // availability table
       const divs = div ? [div] : A.M.divIds;
       const sh = (d) => (d ? share(d) : 1);
       const scopeStock = (mid) => (div ? stockOf(st.by, mid, div) : stockOf(st.by, mid));
       const groupTot = (g, d) => A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + stockOf(st.by, m.id, d), 0);
+      let eeK = '';
+      let wsPanel = '';
+      if (div) {
+        const ids = dists.filter((d) => d.di_uploaded_at || d.source === 'import').map((d) => d.id);
+        const ls = ids.length ? await DB.all('distribution_lines', { in: { distribution_id: ids } }) : [];
+        const store = (A.M.divisions.find((d) => d.id === div) || {}).name_hi;
+        const rc = ids.length ? await DB.all('store_receipts', { in: { distribution_id: ids }, eq: { store } }) : [];
+        const atStore = new Set(ls.filter((l) => l.target === store && num(l.qty) > 0).map((l) => l.distribution_id));
+        const toRecv = [...atStore].filter((id) => !rc.some((r) => r.distribution_id === id && r.status === 'RECEIVED')).length + ls.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0 && !l.received).length;
+        const toIssue = ls.filter((l) => l.target === store && l.division_id !== div && num(l.qty) > 0 && !l.issued).length;
+        const W = await DB.all('ws_allotments', { eq: { division_id: div } });
+        const letterOpen = (await DB.all('letters', { eq: { division_id: div, status: 'sent' } })).length;
+        eeK = kpi('DIs to receive', toRecv, '', 'g') + kpi('To issue to other divisions', toIssue, '') + kpi('Workshop receipt pending', W.filter((w) => !w.received && num(w.qty) > 0).length, '') + kpi('Letters to reply', letterOpen, '', letterOpen ? 'd' : '');
+        // workshop monitoring
+        const weeks = await A.wsWeeks(div); const wsm = await A.wsStockMap(div, weeks[0]);
+        const wss = A.wsOf(div);
+        const gws = (g, wid) => A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + num((wsm[m.id] || {})[wid]), 0);
+        wsPanel = `<div class="panel"><div class="ph">Workshop monitoring <small>workshop stock ${weeks[0] ? fd(weeks[0]) : '— not entered'} · oil ${od.complete ? fd(od.complete) : '—'}</small></div>
+          ${A.table([{ t: 'Workshop', k: 'w' }, { t: 'SE Wire (kg)', k: 'se', n: 1 }, { t: 'Strip (kg)', k: 'st', n: 1 }, { t: 'DPC Wire (kg)', k: 'dp', n: 1 }, { t: 'Fresh oil (L)', k: 'fo', n: 1 }, { t: 'Allotments not received', k: 'pr', n: 1 }],
+            [...wss.map((w) => ({ w: esc(w.name), se: fmt(gws('SE Wire', w.id), 0), st: fmt(gws('Strip', w.id), 0), dp: fmt(gws('DPC Wire', w.id), 0), fo: fmt(freshWs[w.id] || 0, 0), pr: W.filter((x) => x.workshop_id === w.id && !x.received && num(x.qty) > 0).length })),
+              { w: 'Store', se: fmt(gws('SE Wire', 0), 0), st: fmt(gws('Strip', 0), 0), dp: fmt(gws('DPC Wire', 0), 0), fo: '', pr: '' }])}</div>`;
+      }
+      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button><button class="btn pri" onclick="location.hash='#/ir'">Upload Inspection Report</button>`);
+      else tools(`<button class="btn" id="gsync">⟳ Refresh</button>`);
+
       const head = `<tr><th>Material</th>${divs.map((d) => `<th>${esc(A.divName(d))}</th>`).join('')}${div ? '' : '<th>Total</th>'}<th>Days</th></tr>`;
       const row = (label, m) => `<tr><th>${label}</th>${divs.map((d) => `<td class="n">${fmt(stockOf(st.by, m.id, d), 0)}</td>`).join('')}${div ? '' : `<td class="n"><b>${fmt(stockOf(st.by, m.id), 0)}</b></td>`}<td class="c">${dayCell(daysOf(scopeStock(m.id), m, sh(div)))}</td></tr>`;
       const totRow = (g, label) => `<tr class="tot"><th>${label}</th>${divs.map((d) => `<td class="n">${fmt(groupTot(g, d), 0)}</td>`).join('')}${div ? '' : `<td class="n">${fmt(groupTot(g), 0)}</td>`}<td></td></tr>`;
       const avail = `<div class="tw"><table class="t"><thead>${head}</thead><tbody>${keyItems().map((k) => row(k.label, k.m)).join('')}
         ${totRow('SE Wire', 'Total SE Wire')}${totRow('Strip', 'Total Strip')}${totRow('DPC Wire', 'Total DPC Wire')}</tbody></table></div>`;
       const low = A.M.materials.filter((m) => GROUPS.includes(m.grp)).map((m) => ({ m, s: scopeStock(m.id), d: daysOf(scopeStock(m.id), m, sh(div)) })).filter((x) => x.d != null && x.d < 30).sort((a, b) => a.d - b.d);
+      const ov = await oilVsStd(from, to, divs); const pct = A.recPct();
+      const pc = (v, bad) => (v == null ? '—' : `<span style="font-weight:900;color:${bad ? '#c92a2a' : '#1d6b33'}">${fmt(v, 1)}%</span>`);
+      const oilPanel = `<div class="panel"><div class="ph">Oil vs standard <small>${fd(from)} – ${fd(to)} · recovery std ${pct}% of tank oil · oil used std = repaired × tank oil</small></div>
+        ${A.table([{ t: div ? 'Workshop' : 'Division', k: 'n' }, { t: 'Damaged DTs', k: 'a', n: 1 }, { t: `Recovery std (L)`, k: 'b', n: 1 }, { t: 'Recovered (L)', k: 'c', n: 1 }, { t: 'Recovery %', k: 'd', n: 1 }, { t: 'TF repaired', k: 'e', n: 1 }, { t: 'Oil used std (L)', k: 'f', n: 1 }, { t: 'Oil used (L)', k: 'g', n: 1 }, { t: 'Used / std', k: 'h', n: 1 }],
+          ov.sort((x, y) => (x.isTot - y.isTot) || (y.bad - x.bad)).map((r) => ({ __cls: r.isTot ? 'tot' : '', n: (r.bad ? '⚠ ' : '') + esc(r.name), a: r.dtc == null ? '—' : fmt(r.dtc), b: r.recStd == null ? '—' : fmt(r.recStd, 0), c: fmt(r.rec, 0), d: pc(r.recP, r.recP != null && r.recP < pct),
+            e: r.rep == null ? '—' : fmt(r.rep), f: r.useStd == null ? '—' : fmt(r.useStd, 0), g: fmt(r.used, 0), h: pc(r.useP, r.useP != null && r.useP > 100) })))}</div>`;
 
       el.innerHTML = `
       <div class="panel"><div class="ph">${div ? esc(A.divName(div)).toUpperCase() + ' DIVISION' : 'PUVVNL WORKSHOPS'} <small>${fd(today())}</small></div>
         <div class="kpis">
-          ${div ? kpi('DIs to receive', toReceive, '', 'g') + kpi('Letters to reply', letterOpen, '', letterOpen ? 'd' : '') : kpi('IR pending distribution', irs.filter((r) => !dists.some((d) => d.ir_id === r.id)).length, '', 'g') + kpi('Allotments awaiting DI (SE MM)', awaitingDI, '')}
-          ${kpi('Stock sheet', st.week ? fd(st.week) : '—', latest && latest.divisions_filled < nDiv ? `Latest ${fd(latest.week_date)}: ${latest.divisions_filled}/${nDiv} filled` : '')}
+          ${div ? eeK : kpi('IR pending distribution', irs.filter((r) => !dists.some((d) => d.ir_id === r.id)).length, '', 'g') + kpi('Allotments awaiting DI (SE MM)', awaitingDI, '')}
           ${kpi('Fresh oil', fmt((div ? freshDiv[div] || 0 : Object.values(freshDiv).reduce((a, b) => a + b, 0)) / 1000, 1) + ' KL', od.complete ? fd(od.complete) : '')}
+          ${kpi('SE Wire', fmt((div ? groupTot('SE Wire', div) : groupTot('SE Wire')) / 1000, 2) + ' MT', st.week ? fd(st.week) : '')}
+          ${kpi('Strip', fmt((div ? groupTot('Strip', div) : groupTot('Strip')) / 1000, 2) + ' MT', st.week ? fd(st.week) : '')}
+          ${kpi('DPC Wire', fmt((div ? groupTot('DPC Wire', div) : groupTot('DPC Wire')) / 1000, 2) + ' MT', st.week ? fd(st.week) : '')}
+          ${kpi('Stock sheet', st.week ? fd(st.week) : '—', latest && latest.divisions_filled < nDiv ? `Latest ${fd(latest.week_date)}: ${latest.divisions_filled}/${nDiv} filled` : '')}
           ${kpi('Google Sheet update', lastSync, '', 'd')}
         </div></div>
+      ${wsPanel}
       <div class="panel"><div class="ph">Wire &amp; strip availability <small>stock ${st.week ? fd(st.week) : '—'} · days of stock (red &lt; 30)</small></div>${avail}</div>
+      ${oilPanel}
       <div class="panel"><div class="ph">Below 30 days</div>${A.table([{ t: 'Material', k: 'a' }, { t: 'Group', k: 'g' }, { t: 'Stock (kg)', k: 's', n: 1 }, { t: 'Days', k: 'd', n: 1 }],
         low.map((x) => ({ a: esc(x.m.name), g: esc(x.m.grp), s: fmt(x.s, 0), d: dayCell(x.d) })))}</div>
       ${div ? '' : `<div class="panel"><div class="ph">Division snapshot</div>${A.table([{ t: 'Division', k: 'd' }, { t: 'Damage share', k: 's', n: 1 }, { t: `Weekly sheet ${latest ? fd(latest.week_date) : ''}`, k: 'w' }, { t: 'Fresh oil KL', k: 'o', n: 1 }],
@@ -2117,18 +2349,19 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ===================== ALLOTMENT & DI (SE Workshop + SE MM) ===================== */
   P.register = {
     title: 'Allotment & DI',
-    async render(el) {
+    async render(el, prm) {
       const semm = A.profile.role === 'semm' || A.isAdmin();
+      const cat = prm.cat === 'oil' ? 'oil' : 'material';
       const f = { from: fyStart(), st: A.profile.role === 'semm' ? 'await' : '', q: '' };
       tools(`<button class="btn" id="xl">Excel</button>${A.isAdmin() ? '<button class="btn" id="imp">Import old register</button><input type="file" id="impf" class="hidden" accept=".xlsx">' : ''}`);
-      el.innerHTML = `<div class="panel"><div class="row">
+      el.innerHTML = `<div class="pills">${[['material', 'Material register'], ['oil', 'Oil register']].map(([k, t]) => `<a class="pill ${k === cat ? 'on' : ''}" style="text-decoration:none" href="#/register?cat=${k}">${t}</a>`).join('')}</div><div class="panel"><div class="row">
         <label class="f">Status<select class="sel" id="st"><option value="">All</option><option value="await" ${f.st === 'await' ? 'selected' : ''}>Awaiting DI</option><option value="di">DI issued</option></select></label>
         <label class="f">From<input class="inp" type="date" id="from" value="${f.from}"></label>
         <label class="f" style="flex:1 1 240px">Search<input class="inp" id="q"></label></div></div><div class="panel" id="list"></div>`;
       let D = [], L = [];
       async function load() {
         f.from = $('#from').value; f.st = $('#st').value; f.q = $('#q').value.trim().toLowerCase();
-        D = (await DB.all('distributions', { gte: { di_date: f.from }, order: ['id', false] })).filter((d) => d.status !== 'draft' || A.isAdmin())
+        D = (await DB.all('distributions', { gte: { di_date: f.from }, order: ['id', false] })).filter((d) => (d.category === 'oil') === (cat === 'oil')).filter((d) => d.status !== 'draft' || A.isAdmin())
           .filter((d) => !f.q || [d.item_name, d.firm, d.di_no].join(' ').toLowerCase().includes(f.q))
           .filter((d) => !f.st || (f.st === 'await' ? !d.di_uploaded_at && d.source !== 'import' : (d.di_uploaded_at || d.source === 'import')));
         L = D.length ? await DB.all('distribution_lines', { in: { distribution_id: D.map((d) => d.id) } }) : [];
@@ -2144,14 +2377,16 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const act = `${A.isAdmin() ? `<a class="btn sm" style="text-decoration:none" href="#/${d.category === 'oil' ? 'oil' : 'distribute'}?di=${d.id}">Open</a>` : ''}
             ${semm && d.status === 'issued' && d.source !== 'import' ? `<button class="btn sm ${hasDI ? '' : 'pri'}" data-di="${d.id}">${hasDI ? 'Edit DI' : 'Enter DI'}</button>` : ''}
             ${A.isAdmin() ? `<button class="btn sm" data-del="${d.id}">✕</button>` : ''}`;
-          return `<tr><th>${esc(d.item_name)}<br><span style="font-size:11px;color:#7a6552">${esc(d.firm || '')}</span></th><td class="n">${fmt(d.total_qty)} ${esc(d.unit || '')}</td>${divs.map(cell).join('')}<td>${diCell}</td><td class="c" style="white-space:nowrap">${act}</td></tr>
-            <tr class="hidden" id="dif${d.id}"><td colspan="${divs.length + 4}"><div class="row">
+          const dl = (d.calc || {}).delivery || [];
+          const tk = cat === 'oil' ? `<td style="white-space:nowrap">${dl.length ? `${dl.length} tankers<br>${chip(dl.filter((t) => t.done).length + ' delivered', dl.every((t) => t.done) ? 'g' : 'a')}` : '—'}${A.isAdmin() ? `<br><a href="#/oil?di=${d.id}&tab=delivery">Delivery plan</a>` : ''}</td>` : '';
+          return `<tr><th>${esc(d.item_name)}<br><span style="font-size:11px;color:#7a6552">${esc(d.firm || '')}</span></th><td class="n">${fmt(d.total_qty)} ${esc(d.unit || '')}</td>${divs.map(cell).join('')}${tk}<td>${diCell}</td><td class="c" style="white-space:nowrap">${act}</td></tr>
+            <tr class="hidden" id="dif${d.id}"><td colspan="${divs.length + 5}"><div class="row">
               <label class="f">DI number<input class="inp" id="dino${d.id}" value="${esc(d.di_no || '')}"></label>
               <label class="f">DI date<input class="inp" type="date" id="did${d.id}" value="${d.di_uploaded_at ? d.di_date || today() : today()}"></label>
               <label class="f">DI copy (PDF)<input type="file" accept=".pdf,image/*" id="dif_${d.id}"></label>
               <button class="btn pri" data-disave="${d.id}">Save DI</button></div></td></tr>`;
         }).join('');
-        $('#list').innerHTML = `<div class="ph">Allotments <small>${D.length}</small></div><div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th>Material / Firm</th><th>Total</th>${A.M.divisions.map((d) => `<th>${esc(d.name)}</th>`).join('')}<th>DI</th><th></th></tr></thead><tbody>${rows || '<tr><th colspan="12">No data</th></tr>'}</tbody></table></div>`;
+        $('#list').innerHTML = `<div class="ph">${cat === 'oil' ? 'Oil allotments' : 'Material allotments'} <small>${D.length}</small></div><div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th>${cat === 'oil' ? 'Item' : 'Material'} / Firm</th><th>Total</th>${A.M.divisions.map((d) => `<th>${esc(d.name)}</th>`).join('')}${cat === 'oil' ? '<th>Tankers</th>' : ''}<th>DI</th><th></th></tr></thead><tbody>${rows || '<tr><th colspan="12">No data</th></tr>'}</tbody></table></div>`;
         $$('[data-di]').forEach((b) => { b.onclick = () => $('#dif' + b.dataset.di).classList.toggle('hidden'); });
         $$('[data-disave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const id = Number(b.dataset.disave); const no = $('#dino' + id).value.trim(); if (!no) throw new Error('Enter DI number');
@@ -2184,73 +2419,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     },
   };
 
-  /* ===================== EE: MY DIs (receive + allot to workshops) ===================== */
-  P.mydi = {
-    title: 'My DIs',
-    async render(el) {
-      const div = myDiv() || A.M.divIds[0];
-      const wss = A.M.workshops.filter((w) => w.division_id === div);
-      el.innerHTML = `<div class="panel"><div class="row"><label class="f">Show<select class="sel" id="flt"><option value="open">To receive / allot</option><option value="all">All</option></select></label>
-        <label class="f">From<input class="inp" type="date" id="from" value="${fyStart()}"></label></div></div><div class="panel" id="list"></div>`;
-      async function load() {
-        const D = (await DB.all('distributions', { gte: { di_date: $('#from').value } })).filter((d) => d.di_uploaded_at || d.source === 'import');
-        const L = D.length ? (await DB.all('distribution_lines', { in: { distribution_id: D.map((d) => d.id) }, eq: { division_id: div } })).filter((l) => num(l.qty) > 0) : [];
-        const W = L.length ? await DB.all('ws_allotments', { in: { line_id: L.map((l) => l.id) } }) : [];
-        const open = $('#flt').value === 'open';
-        const items = L.map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id), w: W.filter((x) => x.line_id === l.id) }))
-          .filter((x) => !open || !x.l.received || !x.w.length).sort((a, b) => (a.d.di_date < b.d.di_date ? 1 : -1));
-        $('#list').innerHTML = `<div class="ph">${esc(A.divName(div))} <small>${items.length}</small></div>` + (items.map(({ l, d, w }) => {
-          const recd = l.received;
-          const auto = E.allocate(num(l.recd_qty ?? l.qty), wss.map(() => 0), wss.map((x) => num(x.alloc_pct) || 1), 50).alloc;
-          return `<div class="panel" style="background:#fff;margin-bottom:10px">
-            <div class="row" style="justify-content:space-between;align-items:center"><div><b>${esc(d.item_name)}</b> · ${esc(d.firm || '')}<br>
-              <span style="font-size:12px;color:#7a6552;font-weight:700">DI ${esc(d.di_no || '')} · ${fd(d.di_date)} · Allotted ${fmt(l.qty)} ${esc(d.unit || '')}</span>
-              ${d.di_file ? ` · <a href="#" data-file="${esc(d.di_file)}">DI copy</a>` : ''}</div>
-              ${recd ? chip(`Received ${fmt(l.recd_qty ?? l.qty)} on ${fd(l.received_date)}`, 'g') : chip('Not received', 'a')}</div>
-            ${!recd ? `<div class="row" style="margin-top:10px">
-              <label class="f">Received qty<input class="inp" type="number" step="any" id="rq${l.id}" value="${num(l.qty)}"></label>
-              <label class="f">Receiving date<input class="inp" type="date" id="rd${l.id}" value="${today()}"></label>
-              <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="rr${l.id}"></label>
-              <button class="btn pri" data-recv="${l.id}">Confirm receipt</button></div>` : `
-              <div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Workshop</th><th>%</th><th>Allot qty</th><th>Status</th></tr></thead><tbody>
-              ${wss.map((x, i) => { const a = w.find((y) => y.workshop_id === x.id); return `<tr><th>${esc(x.name)}</th><td class="n">${fmt(x.alloc_pct)}</td>
-                <td class="${w.length ? 'n' : 'edit'}">${w.length ? fmt(a ? a.qty : 0) : `<input data-wq="${l.id}" data-ws="${x.id}" value="${auto[i]}">`}</td>
-                <td>${a ? (a.received ? chip('Recd ' + fd(a.received_date), 'g') : chip('Allotted ' + fd(a.alloc_date), 'b')) : ''}</td></tr>`; }).join('')}
-              </tbody></table></div>${w.length ? (w.some((y) => y.received) ? '' : `<button class="btn sm" data-reall="${l.id}" style="margin-top:8px">Change allotment</button>`) : `<button class="btn pri" data-allot="${l.id}" style="margin-top:8px">Allot to workshops</button>`}`}
-          </div>`;
-        }).join('') || '<div>No DIs</div>');
-        $$('[data-file]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); A.busy(null, async () => window.open(await DB.fileUrl(a.dataset.file), '_blank')); }; });
-        $$('[data-recv]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
-          const id = Number(b.dataset.recv);
-          await DB.update('distribution_lines', { received: true, recd_qty: num($('#rq' + id).value), received_date: $('#rd' + id).value, recd_remarks: $('#rr' + id).value }, { id });
-          A.toast('Receipt confirmed'); load();
-        }); });
-        $$('[data-allot]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
-          const id = Number(b.dataset.allot); const it = items.find((x) => x.l.id === id);
-          const rows = $$(`[data-wq="${id}"]`).map((i) => ({ line_id: id, division_id: div, workshop_id: Number(i.dataset.ws), qty: num(i.value), alloc_date: today() })).filter((r) => r.qty > 0);
-          const tot = rows.reduce((a, r) => a + r.qty, 0); const rq = num(it.l.recd_qty ?? it.l.qty);
-          if (Math.abs(tot - rq) > 0.001 && !confirm(`Total ${fmt(tot)} is not equal to received ${fmt(rq)}. Save anyway?`)) return;
-          await DB.insert('ws_allotments', rows); A.toast('Allotted to workshops'); load();
-        }); });
-        $$('[data-reall]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.del('ws_allotments', { line_id: Number(b.dataset.reall) }); load(); }); });
-      }
-      $('#flt').onchange = load; $('#from').onchange = load;
-      await load();
-    },
-  };
-
   /* ===================== JE: MY ALLOTMENTS ===================== */
   P.myws = {
     title: 'My allotments',
     async render(el) {
       const wsId = A.profile.workshop_id;
       const W = await DB.all('ws_allotments', { eq: { workshop_id: wsId }, order: ['id', false] });
-      const L = W.length ? await DB.all('distribution_lines', { in: { id: [...new Set(W.map((w) => w.line_id))] } }) : [];
+      const lids = [...new Set(W.map((w) => w.line_id).filter(Boolean))]; const L = lids.length ? await DB.all('distribution_lines', { in: { id: lids } }) : [];
       const D = L.length ? await DB.all('distributions', { in: { id: [...new Set(L.map((l) => l.distribution_id))] } }) : [];
       el.innerHTML = `<div class="panel"><div class="ph">${esc(wsName(wsId))} workshop</div>` + A.table(
         [{ t: 'Material', k: 'm' }, { t: 'DI', k: 'di' }, { t: 'Qty', k: 'q', n: 1 }, { t: 'Allotted on', k: 'a' }, { t: 'Status', k: 's' }],
         W.map((w) => { const l = L.find((x) => x.id === w.line_id) || {}; const d = D.find((x) => x.id === l.distribution_id) || {};
-          return { m: esc(d.item_name || ''), di: esc(d.di_no || ''), q: fmt(w.qty), a: fd(w.alloc_date),
+          return { m: esc(w.item_name || d.item_name || ''), di: esc(w.di_no || d.di_no || ''), q: fmt(w.qty), a: fd(w.alloc_date),
             s: w.received ? chip('Received ' + fd(w.received_date), 'g') : `<div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" id="wd${w.id}" value="${today()}" style="min-height:34px"><button class="btn sm pri" data-wr="${w.id}">Received</button></div>` }; })) + '</div>';
       $$('[data-wr]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.wr); await DB.update('ws_allotments', { received: true, received_date: $('#wd' + id).value }, { id }); A.toast('Receipt confirmed'); A.route(); }); });
     },
@@ -2272,38 +2452,57 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           body += `<tr><th>${esc(m.name)}</th><td class="c">${esc(m.unit || '')}</td>${divs.map((d) => `<td class="n">${fmt(stockOf(st.by, m.id, d), 0)}</td>`).join('')}<td class="n"><b>${fmt(tot, 0)}</b></td><td class="c">${dayCell(daysOf(tot, m))}</td></tr>`;
         });
         B.innerHTML = `<div class="ph">Stock ${st.week ? fd(st.week) : ''}</div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr><th style="min-width:240px">Material</th><th>Unit</th>${A.M.divisions.map((d) => `<th>${esc(d.name)}</th>`).join('')}<th>Total</th><th>Days</th></tr></thead><tbody>${body}</tbody></table></div>`;
-      } else {
-        const me = myDiv();
-        const rows = A.M.materials.filter((m) => m.active !== false).map((m) => {
-          const tot = stockOf(st.by, m.id); if (!tot) return null;
-          const ex = divs.map((d) => ({ d, e: stockOf(st.by, m.id, d) - tot * share(d) })).sort((a, b) => b.e - a.e);
-          const p = ex.filter((x) => x.e > 0 && x.d !== me);
-          const mine = me ? stockOf(st.by, m.id, me) - tot * share(me) : null;
-          return { m, p1: p[0], p2: p[1], mine };
-        }).filter(Boolean);
-        B.innerHTML = `<div class="ph">Extra stock with other divisions <small>stock ${st.week ? fd(st.week) : ''} · share = division damage %</small></div>` + A.table(
-          [{ t: 'Material', k: 'a' }, ...(me ? [{ t: `${A.divName(me)} short / extra`, k: 'my', n: 1 }] : []), { t: 'Priority 1', k: 'b' }, { t: 'Extra qty', k: 'c', n: 1 }, { t: 'Priority 2', k: 'd' }, { t: 'Extra qty', k: 'e', n: 1 }],
-          rows.map((r) => ({ a: esc(r.m.name), my: r.mine == null ? '' : `<span style="font-weight:900;color:${r.mine < 0 ? '#c92a2a' : '#1d6b33'}">${fmt(r.mine, 0)}</span>`,
-            b: r.p1 ? `<b>${esc(A.divName(r.p1.d))}</b>` : '—', c: r.p1 ? fmt(r.p1.e, 0) : '', d: r.p2 ? esc(A.divName(r.p2.d)) : '—', e: r.p2 ? fmt(r.p2.e, 0) : '' })), { maxh: 680 });
+        return;
       }
+      const me = myDiv();
+      const S = { need: prm.need || me || '', mat: prm.mat || '', only: prm.only !== '0' };
+      const grps = [...new Set(A.M.materials.map((m) => m.grp))];
+      B.innerHTML = `<div class="row">
+          <label class="f">Division that needs${A.divSelect('need', S.need, true)}</label>
+          <label class="f" style="flex:1 1 320px">Material<select class="sel" id="mat"><option value="">All materials</option>${grps.map((g) => `<option value="g:${esc(g)}" ${S.mat === 'g:' + g ? 'selected' : ''}>All ${esc(g)}</option>`).join('')}${A.M.materials.map((m) => `<option value="${m.id}" ${String(m.id) === S.mat ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+          <label class="f">Show<select class="sel" id="only"><option value="1">Only where needed &amp; extra available</option><option value="0" ${S.only ? '' : 'selected'}>All</option></select></label></div>
+        <div id="ex" style="margin-top:12px"></div>`;
+      const draw = () => {
+        S.need = $('#need').value; S.mat = $('#mat').value; S.only = $('#only').value === '1';
+        const mats = A.M.materials.filter((m) => m.active !== false).filter((m) => !S.mat || (S.mat.startsWith('g:') ? m.grp === S.mat.slice(2) : String(m.id) === S.mat));
+        let body = ''; let n = 0;
+        mats.forEach((m) => {
+          const tot = stockOf(st.by, m.id); if (!tot) return;
+          const info = divs.map((d) => { const s = stockOf(st.by, m.id, d); const sh2 = share(d); return { d, s, should: tot * sh2, extra: s - tot * sh2, sh: sh2 }; });
+          const nd = S.need ? info.find((x) => x.d === S.need) : null;
+          const ext = info.filter((x) => x.extra > 0.5 && x.d !== S.need).sort((a, b) => b.extra - a.extra);
+          if (S.only && (!ext.length || (nd && nd.extra >= 0))) return;
+          const rs = Math.max(1, ext.length); n++;
+          ext.length ? ext.forEach((x, i) => {
+            body += `<tr>${i === 0 ? `<th rowspan="${rs}">${esc(m.name)}<br><span style="font-size:11px;color:#7a6552">${esc(m.unit || '')} · circle ${fmt(tot, 0)}</span></th>${nd ? `<td class="n" rowspan="${rs}">${fmt(nd.s, 0)}</td><td class="n" rowspan="${rs}">${fmt(nd.should, 0)}</td><td class="n" rowspan="${rs}"><span style="font-weight:900;color:${nd.extra < 0 ? '#c92a2a' : '#1d6b33'}">${nd.extra < 0 ? 'short ' + fmt(-nd.extra, 0) : 'extra ' + fmt(nd.extra, 0)}</span></td>` : ''}` : ''}
+              <td><b>P${i + 1} · ${esc(A.divName(x.d))}</b> <span style="font-size:11px;color:#7a6552">${fmt(x.sh * 100, 1)}%</span></td><td class="n">${fmt(x.s, 0)}</td><td class="n">${fmt(x.should, 0)}</td><td class="n"><b style="color:#1d6b33">${fmt(x.extra, 0)}</b></td>
+              ${i === 0 && nd ? `<td class="n" rowspan="${rs}"><b>${fmt(Math.min(-Math.min(nd.extra, 0), ext.reduce((a, y) => a + y.extra, 0)), 0)}</b></td>` : ''}</tr>`;
+          }) : (body += `<tr><th>${esc(m.name)}</th>${nd ? `<td class="n">${fmt(nd.s, 0)}</td><td class="n">${fmt(nd.should, 0)}</td><td class="n">${fmt(nd.extra, 0)}</td>` : ''}<td colspan="4">No division has extra</td>${nd ? '<td></td>' : ''}</tr>`);
+        });
+        const nn = S.need ? A.divName(S.need) : '';
+        $('#ex').innerHTML = `<div class="ph">Extra stock with other divisions <small>stock ${st.week ? fd(st.week) : ''} · should be = circle stock × division damage % · ${n} materials</small></div>
+          <div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th style="min-width:220px">Material</th>${S.need ? `<th>${esc(nn)} stock</th><th>${esc(nn)} should be</th><th>${esc(nn)} short / extra</th>` : ''}<th>Division having extra</th><th>Its stock</th><th>Should be (its %)</th><th>Extra</th>${S.need ? '<th>Can get</th>' : ''}</tr></thead><tbody>${body || `<tr><th colspan="9">Nothing to show</th></tr>`}</tbody></table></div>`;
+      };
+      ['need', 'mat', 'only'].forEach((id) => { $('#' + id).onchange = draw; });
+      draw();
     },
   };
 
   /* ===================== TF REPAIRS & CONSUMPTION ===================== */
   const STDQ = (g, k) => num((A.M.group_std.find((x) => x.grp === g && x.kva === k) || {}).qty);
-  async function monthCheck(m) {
-    const [d1, d2] = monthRange(m);
+  const perTxt = (d1, d2) => `${fd(d1)} to ${fd(d2)}`;
+  const countsOf = (rows) => { const c = {}; rows.forEach((r) => { c[r.kva] = (c[r.kva] || 0) + num(r.count); }); return c; };
+  const expOf = (cnt) => { const e = {}; [...GROUPS, 'Oil'].forEach((g) => { e[g] = KVAS.reduce((a, k) => a + (cnt[k] || 0) * STDQ(g, k), 0); }); return e; };
+  async function periodCheck(d1, d2, onlyDiv) {
     const tf = await DB.all('tf_repairs', { gte: { date: d1 }, lte: { date: d2 } });
     const status = await A.weeklyStatus();
     const weekFor = (div, date) => (status.filter((s) => s.week_date <= date && (s.filled || []).includes(div))[0] || {}).week_date;
+    const grpIds = (g) => new Set(A.M.materials.filter((x) => x.grp === g).map((x) => x.id));
     const out = [];
-    for (const div of A.M.divIds) {
+    for (const div of A.M.divIds.filter((d) => !onlyDiv || d === onlyDiv)) {
       const rows = tf.filter((r) => r.division_id === div);
       const wsRows = rows.filter((r) => r.workshop_id > 0); const use = wsRows.length ? wsRows : rows.filter((r) => !r.workshop_id);
-      const cnt = {}; use.forEach((r) => { cnt[r.kva] = (cnt[r.kva] || 0) + num(r.count); });
-      const tfTotal = Object.values(cnt).reduce((a, b) => a + b, 0);
-      const exp = {}; [...GROUPS, 'Oil'].forEach((g) => { exp[g] = KVAS.reduce((a, k) => a + (cnt[k] || 0) * STDQ(g, k), 0); });
-      // actual material = stock at start + received − stock at end (by group)
+      const cnt = countsOf(use); const tfTotal = Object.values(cnt).reduce((a, b) => a + b, 0); const exp = expOf(cnt);
       const w1 = weekFor(div, d1) || (status.filter((s) => s.week_date <= d2 && (s.filled || []).includes(div)).slice(-1)[0] || {}).week_date;
       const w2 = weekFor(div, d2);
       const act = {};
@@ -2312,29 +2511,45 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const lines = await DB.all('distribution_lines', { eq: { division_id: div, received: true }, gt: { received_date: w1 }, lte: { received_date: w2 } });
         const dists = lines.length ? await DB.all('distributions', { in: { id: [...new Set(lines.map((l) => l.distribution_id))] } }) : [];
         GROUPS.forEach((g) => {
-          const ids = new Set(A.M.materials.filter((x) => x.grp === g).map((x) => x.id));
+          const ids = grpIds(g);
           const a = s1.filter((r) => ids.has(r.material_id)).reduce((t, r) => t + num(r.total_qty), 0);
           const b = s2.filter((r) => ids.has(r.material_id)).reduce((t, r) => t + num(r.total_qty), 0);
           const rc = lines.filter((l) => { const d = dists.find((x) => x.id === l.distribution_id); return d && ids.has(d.material_id); }).reduce((t, l) => t + num(l.recd_qty ?? l.qty), 0);
           act[g] = a + rc - b;
         });
       }
-      const wsIds = A.M.workshops.filter((w) => w.division_id === div).map((w) => w.id);
-      const oil = await DB.all('oil_daily', { gte: { date: d1 }, lte: { date: d2 }, in: { workshop_id: wsIds } });
+      const wss = A.wsOf(div);
+      const oil = await DB.all('oil_daily', { gte: { date: d1 }, lte: { date: d2 }, in: { workshop_id: wss.map((w) => w.id) } });
       act.Oil = oil.length ? oil.reduce((t, r) => t + num(r.used_fresh) + num(r.used_reclaim), 0) : null;
-      out.push({ div, cnt, tfTotal, exp, act, w1, w2 });
+      // workshop level (when workshop counts + workshop stock exist)
+      const wsOut = [];
+      if (onlyDiv && wsRows.length) {
+        const weeks = (await A.wsWeeks(div)).slice().sort();
+        const v1 = weeks.filter((w) => w <= d1).slice(-1)[0] || weeks.find((w) => w >= d1 && w <= d2);
+        const v2 = weeks.filter((w) => w <= d2).slice(-1)[0];
+        const [m1, m2] = [await A.wsStockMap(div, v1), await A.wsStockMap(div, v2)];
+        const al = (v1 && v2 && v2 > v1) ? (await DB.all('ws_allotments', { eq: { division_id: div, received: true }, gt: { received_date: v1 }, lte: { received_date: v2 } })) : [];
+        wss.forEach((w) => {
+          const c = countsOf(wsRows.filter((r) => r.workshop_id === w.id)); const e = expOf(c); const a = {};
+          if (v1 && v2 && v2 > v1) GROUPS.forEach((g) => { const ids = grpIds(g); let s = 0; ids.forEach((id) => { s += num((m1[id] || {})[w.id]) - num((m2[id] || {})[w.id]); }); s += al.filter((x) => x.workshop_id === w.id && ids.has(x.material_id)).reduce((t, x) => t + num(x.qty), 0); a[g] = s; });
+          const ol = oil.filter((r) => r.workshop_id === w.id); a.Oil = ol.length ? ol.reduce((t, r) => t + num(r.used_fresh) + num(r.used_reclaim), 0) : null;
+          wsOut.push({ ws: w, tf: Object.values(c).reduce((x, y) => x + y, 0), exp: e, act: a });
+        });
+        out.wsWeeks = [v1, v2];
+      }
+      out.push({ div, cnt, tfTotal, exp, act, w1, w2, wsOut });
     }
     return out;
   }
   const TOL = 0.10;
-  function letterHTML(div, m, rows) {
+  function letterHTML(div, per, rows) {
     const unit = (g) => (g === 'Oil' ? 'L' : 'kg');
     return `<div class="di-sheet" style="font-size:16px">
       <h3>ELECTRICITY WORKSHOP CIRCLE, PuVVNL, VARANASI</h3><div class="sub"></div>
       <div class="hd"><span>Letter No. ........ / SE Workshop</span><span>Date: ${fd(today())}</span></div>
       <div style="margin-top:18px;line-height:1.7">To,<br>The Executive Engineer,<br>Electricity Workshop Division, ${esc(A.divName(div))}</div>
-      <div style="margin:20px 0 14px;font-weight:700">Subject: Explanation for excess consumption of material / oil — ${esc(monthName(m))}</div>
-      <div style="line-height:1.7">As per the transformer repairing count of your division for ${esc(monthName(m))}, the consumption of the following items is more than the standard:</div>
+      <div style="margin:20px 0 14px;font-weight:700">Subject: Explanation for excess consumption of material / oil — ${esc(per)}</div>
+      <div style="line-height:1.7">As per the transformer repairing count of your division for the period ${esc(per)}, the consumption of the following items is more than the standard:</div>
       <table><thead><tr><th>Item</th><th>TF repaired</th><th>Standard</th><th>Actual</th><th>Excess</th><th>Excess %</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${esc(r.g)}</td><td class="n">${fmt(r.tf)}</td><td class="n">${fmt(r.e, 0)} ${unit(r.g)}</td><td class="n">${fmt(r.a, 0)} ${unit(r.g)}</td><td class="n"><b>${fmt(r.a - r.e, 0)} ${unit(r.g)}</b></td><td class="n">${fmt(((r.a - r.e) / (r.e || 1)) * 100, 1)}%</td></tr>`).join('')}
       </tbody></table>
@@ -2346,66 +2561,78 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     async render(el, prm) {
       const tab = prm.tab || 'enter';
       const role = A.profile.role;
-      el.innerHTML = `<div class="pills">${[['enter', 'TF repairing count'], ['check', 'Consumption check']].filter(([k]) => k === 'enter' || role !== 'workshop').map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/tf?tab=${k}">${t}</a>`).join('')}</div><div id="tb"></div>`;
+      const from0 = prm.from || A.monthStart(), to0 = prm.to || today();
+      el.innerHTML = `<div class="pills">${[['enter', 'TF repairing / damaged count'], ['check', 'Consumption check']].filter(([k]) => k === 'enter' || role !== 'workshop').map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/tf?tab=${k}">${t}</a>`).join('')}</div><div id="tb"></div>`;
       const B = $('#tb', el);
       if (tab === 'enter') {
         const fixedDiv = myDiv(); const fixedWs = role === 'workshop' ? A.profile.workshop_id : null;
+        const canDivTotal = A.isAdmin();
         B.innerHTML = `<div class="panel"><div class="row">
+          <label class="f">Count of<select class="sel" id="kind"><option value="tf_repairs">TF repaired</option><option value="dtc_counts">Damaged TF received (DTC)</option></select></label>
           <label class="f">Date<input class="inp" type="date" id="td" value="${today()}"></label>
           <label class="f">Division${fixedDiv ? `<input class="inp" value="${esc(A.divName(fixedDiv))}" disabled>` : A.divSelect('tdv', A.M.divIds[0])}</label>
           <label class="f">Workshop${fixedWs ? `<input class="inp" value="${esc(wsName(fixedWs))}" disabled>` : '<select class="sel" id="tws"></select>'}</label></div>
           <div class="tw" style="margin-top:12px"><table class="t"><thead><tr><th>TF Capacity</th>${KVAS.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead>
-          <tbody><tr><th>TF REPAIRING CNT</th>${KVAS.map((k) => `<td class="edit"><input data-k="${k}" inputmode="numeric"></td>`).join('')}<td class="n" id="ttot">0</td></tr></tbody></table></div>
+          <tbody><tr><th id="klabel">TF REPAIRING CNT</th>${KVAS.map((k) => `<td class="edit"><input data-k="${k}" inputmode="numeric"></td>`).join('')}<td class="n" id="ttot">0</td></tr></tbody></table></div>
           <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="tsave">Save</button></div></div>
-          <div class="panel"><div class="row" style="align-items:center"><div class="ph" style="margin:0">Monthly</div><input class="inp" type="month" id="tm" value="${monthNow()}"></div><div id="tmon" style="margin-top:10px"></div></div>`;
+          <div class="panel"><div class="row" style="align-items:flex-end"><div class="ph" style="margin:0">Period</div>
+            <label class="f">From<input class="inp" type="date" id="pf" value="${from0}"></label><label class="f">To<input class="inp" type="date" id="pt" value="${to0}"></label>
+            <button class="btn" id="pxl">Excel</button></div><div id="tmon" style="margin-top:10px"></div></div>`;
         const div = () => fixedDiv || $('#tdv').value;
         const ws = () => (fixedWs || Number(($('#tws') || {}).value) || 0);
-        const fillWs = () => { if ($('#tws')) $('#tws').innerHTML = `<option value="0">Division total</option>` + A.M.workshops.filter((w) => w.division_id === div()).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join(''); };
+        const kind = () => $('#kind').value;
+        const fillWs = () => { if ($('#tws')) $('#tws').innerHTML = `${canDivTotal ? '<option value="0">Division total</option>' : ''}` + A.wsOf(div()).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join(''); };
         const tot = () => { $('#ttot').textContent = fmt($$('input[data-k]').reduce((a, i) => a + num(i.value), 0)); };
         async function loadDay() {
-          const rows = await DB.all('tf_repairs', { eq: { date: $('#td').value, division_id: div(), workshop_id: ws() } });
+          $('#klabel').textContent = kind() === 'tf_repairs' ? 'TF REPAIRING CNT' : 'DAMAGED TF RECEIVED';
+          const rows = await DB.all(kind(), { eq: { date: $('#td').value, division_id: div(), workshop_id: ws() } });
           $$('input[data-k]').forEach((i) => { const r = rows.find((x) => x.kva === Number(i.dataset.k)); i.value = r ? r.count : ''; }); tot();
         }
-        async function loadMonth() {
-          const [d1, d2] = monthRange($('#tm').value);
-          let rows = await DB.all('tf_repairs', { gte: { date: d1 }, lte: { date: d2 } });
-          if (fixedDiv) rows = rows.filter((r) => r.division_id === fixedDiv);
-          if (fixedWs) rows = rows.filter((r) => r.workshop_id === fixedWs);
-          const keyOf = (r) => (fixedDiv ? (r.workshop_id ? wsName(r.workshop_id) : 'Division total') : A.divName(r.division_id));
-          const groups = {}; rows.forEach((r) => { const k = keyOf(r); groups[k] = groups[k] || {}; groups[k][r.kva] = (groups[k][r.kva] || 0) + num(r.count); });
-          const names = Object.keys(groups);
-          $('#tmon').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>${fixedDiv ? 'Workshop' : 'Division'}</th>${KVAS.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-            ${names.map((n) => `<tr><th>${esc(n)}</th>${KVAS.map((k) => `<td class="n">${fmt(groups[n][k] || 0)}</td>`).join('')}<td class="n"><b>${fmt(Object.values(groups[n]).reduce((a, b) => a + b, 0))}</b></td></tr>`).join('') || `<tr><th colspan="${KVAS.length + 2}">No data</th></tr>`}
+        let SUM = [];
+        async function loadPeriod() {
+          const d1 = $('#pf').value, d2 = $('#pt').value;
+          const [rep, dmg] = await Promise.all([DB.all('tf_repairs', { gte: { date: d1 }, lte: { date: d2 } }), DB.all('dtc_counts', { gte: { date: d1 }, lte: { date: d2 } })]);
+          const scope = (rows) => rows.filter((r) => (!fixedDiv || r.division_id === fixedDiv) && (!fixedWs || r.workshop_id === fixedWs));
+          const keyOf = (r) => (fixedDiv ? (r.workshop_id ? wsName(r.workshop_id) : 'Division total (sheet)') : A.divName(r.division_id));
+          const agg = (rows) => { const g = {}; scope(rows).forEach((r) => { if (!fixedDiv) { const dl = rows.filter((x) => x.division_id === r.division_id); const wsl = dl.some((x) => x.workshop_id > 0); if (wsl ? !r.workshop_id : r.workshop_id) return; } const k = keyOf(r); g[k] = g[k] || {}; g[k][r.kva] = (g[k][r.kva] || 0) + num(r.count); }); return g; };
+          const R = agg(rep), D = agg(dmg); const names = [...new Set([...Object.keys(R), ...Object.keys(D)])];
+          SUM = names.map((n) => ({ n, r: R[n] || {}, d: D[n] || {} }));
+          const sumv = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+          $('#tmon').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>${fixedDiv ? 'Workshop' : 'Division'}</th><th></th>${KVAS.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+            ${SUM.map((s) => `<tr><th rowspan="2">${esc(s.n)}</th><td>Repaired</td>${KVAS.map((k) => `<td class="n">${fmt(s.r[k] || 0)}</td>`).join('')}<td class="n"><b>${fmt(sumv(s.r))}</b></td></tr>
+              <tr><td>Damaged recd</td>${KVAS.map((k) => `<td class="n">${fmt(s.d[k] || 0)}</td>`).join('')}<td class="n"><b>${fmt(sumv(s.d))}</b></td></tr>`).join('') || `<tr><th colspan="${KVAS.length + 3}">No data</th></tr>`}
             </tbody></table></div>`;
         }
         $$('input[data-k]').forEach((i) => { i.oninput = tot; });
         if ($('#tdv')) $('#tdv').onchange = () => { fillWs(); loadDay(); };
         if ($('#tws')) $('#tws').onchange = loadDay;
-        $('#td').onchange = loadDay; $('#tm').onchange = loadMonth;
+        $('#kind').onchange = loadDay; $('#td').onchange = loadDay; $('#pf').onchange = loadPeriod; $('#pt').onchange = loadPeriod;
         $('#tsave').onclick = (e) => A.busy(e.target, async () => {
+          if (!fixedWs && !ws() && !canDivTotal) throw new Error('Select workshop');
           const rows = $$('input[data-k]').map((i) => ({ date: $('#td').value, division_id: div(), workshop_id: ws(), kva: Number(i.dataset.k), count: Math.round(num(i.value)) }));
-          await DB.upsert('tf_repairs', rows, 'date,division_id,workshop_id,kva'); A.toast('Saved'); loadMonth();
+          await DB.upsert(kind(), rows, 'date,division_id,workshop_id,kva'); A.toast('Saved'); loadPeriod();
         });
-        fillWs(); await loadDay(); await loadMonth();
+        $('#pxl').onclick = () => { const aoa = [[`TF repairing / damaged count ${perTxt($('#pf').value, $('#pt').value)}`], [fixedDiv ? 'Workshop' : 'Division', '', ...KVAS.map((k) => k + ' KVA'), 'Total']]; SUM.forEach((s) => { aoa.push([s.n, 'Repaired', ...KVAS.map((k) => s.r[k] || 0), KVAS.reduce((a, k) => a + (s.r[k] || 0), 0)]); aoa.push(['', 'Damaged recd', ...KVAS.map((k) => s.d[k] || 0), KVAS.reduce((a, k) => a + (s.d[k] || 0), 0)]); }); A.excel('TF count.xlsx', [{ name: 'TF', aoa, widths: [20, 14] }]); };
+        fillWs(); await loadDay(); await loadPeriod();
       } else {
-        B.innerHTML = `<div class="panel"><div class="row" style="align-items:center"><label class="f">Month<input class="inp" type="month" id="cm" value="${prm.m || monthNow()}"></label><button class="btn navy" id="cgo">Show</button></div></div><div id="cres"></div>`;
+        const fixed = A.profile.role === 'division' ? A.profile.division_id : null;
+        B.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="cf" value="${from0}"></label><label class="f">To<input class="inp" type="date" id="ct" value="${to0}"></label><button class="btn navy" id="cgo">Show</button></div></div><div id="cres"></div>`;
+        const lines = (r) => [...GROUPS, 'Oil'].map((g) => ({ g, tf: r.tfTotal ?? r.tf, e: r.exp[g], a: r.act[g] }));
+        const tbl = (ls, over) => A.table([{ t: 'Item', k: 'g' }, { t: 'Standard', k: 'e', n: 1 }, { t: 'Actual', k: 'a', n: 1 }, { t: 'Excess', k: 'x', n: 1 }, { t: '%', k: 'p', n: 1 }],
+          ls.map((x) => { const ex = x.a == null ? null : x.a - x.e; const bad = over.includes(x); return { g: `${esc(x.g)} (${x.g === 'Oil' ? 'L' : 'kg'})`, e: fmt(x.e, 0), a: x.a == null ? '—' : fmt(x.a, 0), x: ex == null ? '' : `<span style="font-weight:900;color:${bad ? '#c92a2a' : '#1d6b33'}">${fmt(ex, 0)}</span>`, p: ex == null || !x.e ? '' : fmt((ex / x.e) * 100, 1) + '%' }; }));
+        const overOf = (ls) => ls.filter((x) => x.a != null && x.e > 0 && x.a > x.e * (1 + TOL));
         const go = async () => {
-          const m = $('#cm').value; const res = await monthCheck(m); const fixed = myDiv();
-          const html = res.filter((r) => !fixed || r.div === fixed).map((r) => {
-            const lines = [...GROUPS, 'Oil'].map((g) => ({ g, tf: r.tfTotal, e: r.exp[g], a: r.act[g] }));
-            const over = lines.filter((x) => x.a != null && x.e > 0 && x.a > x.e * (1 + TOL));
+          const d1 = $('#cf').value, d2 = $('#ct').value; const res = await periodCheck(d1, d2, fixed);
+          $('#cres').innerHTML = res.map((r) => {
             if (!r.tfTotal) return `<div class="panel"><div class="ph">${esc(A.divName(r.div))} <small>No TF repairing count entered</small></div></div>`;
-            return `<div class="panel"><div class="ph">${esc(A.divName(r.div))} <small>TF repaired ${fmt(r.tfTotal)}${r.w1 && r.w2 ? ` · stock ${fd(r.w1)} → ${fd(r.w2)}` : ''}</small></div>
-              ${A.table([{ t: 'Item', k: 'g' }, { t: 'Standard', k: 'e', n: 1 }, { t: 'Actual', k: 'a', n: 1 }, { t: 'Excess', k: 'x', n: 1 }, { t: '%', k: 'p', n: 1 }],
-                lines.map((x) => { const ex = x.a == null ? null : x.a - x.e; const bad = over.includes(x);
-                  return { g: `${esc(x.g)} (${x.g === 'Oil' ? 'L' : 'kg'})`, e: fmt(x.e, 0), a: x.a == null ? '—' : fmt(x.a, 0), x: ex == null ? '' : `<span style="font-weight:900;color:${bad ? '#c92a2a' : '#1d6b33'}">${fmt(ex, 0)}</span>`, p: ex == null || !x.e ? '' : fmt((ex / x.e) * 100, 1) + '%' }; }))}
-              ${A.isAdmin() && over.length ? `<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" data-letter="${r.div}">Send explanation letter</button></div>` : ''}</div>`;
+            const ls = lines(r); const over = overOf(ls);
+            const wsHtml = (r.wsOut || []).filter((w) => w.tf).map((w) => { const l2 = lines(w); return `<div style="margin-top:12px"><div class="ph" style="font-size:15px">${esc(w.ws.name)} <small>TF repaired ${fmt(w.tf)}</small></div>${tbl(l2, overOf(l2))}</div>`; }).join('');
+            return `<div class="panel"><div class="ph">${esc(A.divName(r.div))} <small>TF repaired ${fmt(r.tfTotal)}${r.w1 && r.w2 ? ` · stock ${fd(r.w1)} → ${fd(r.w2)}` : ''}</small></div>${tbl(ls, over)}
+              ${A.isAdmin() && over.length ? `<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" data-letter="${r.div}">Send explanation letter</button></div>` : ''}${wsHtml}</div>`;
           }).join('');
-          $('#cres').innerHTML = html;
           $$('[data-letter]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
-            const r = res.find((x) => x.div === b.dataset.letter);
-            const rows = [...GROUPS, 'Oil'].map((g) => ({ g, tf: r.tfTotal, e: r.exp[g], a: r.act[g] })).filter((x) => x.a != null && x.e > 0 && x.a > x.e * (1 + TOL));
-            await DB.insert('letters', [{ division_id: r.div, period: m, subject: `Explanation for excess consumption — ${monthName(m)}`, body: letterHTML(r.div, m, rows), status: 'sent' }]);
+            const r = res.find((x) => x.div === b.dataset.letter); const rows = overOf(lines(r));
+            await DB.insert('letters', [{ division_id: r.div, period: `${d1}..${d2}`, subject: `Explanation for excess consumption — ${perTxt(d1, d2)}`, body: letterHTML(r.div, perTxt(d1, d2), rows), status: 'sent' }]);
             A.toast(`Letter sent to EE ${A.divName(r.div)}`);
           }); });
         };
@@ -2434,6 +2661,388 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $$('[data-reply]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.reply); const t = $('#lr' + id).value.trim(); if (!t) throw new Error('Write the reason'); await DB.update('letters', { reply: t, status: 'replied', replied_at: new Date().toISOString() }, { id }); A.toast('Reply submitted'); A.route(); }); });
       $$('[data-close]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.update('letters', { status: 'closed' }, { id: Number(b.dataset.close) }); A.route(); }); });
     },
+  };
+})();
+
+</script>
+<script>
+/* ===== pages3.js ===== */
+/* pages3.js — Division (EE) monitoring: DI receive register (store + from other store + oil),
+   workshop allotment register, workshop-wise weekly stock (Excel / Google Sheet link), oil recovery. */
+(function () {
+  'use strict';
+  const A = window.App, E = A.E, DB = A.DB;
+  const { $, $$, esc, fmt, fd, today } = A;
+  const P = A.pages;
+  const num = E.num;
+  const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
+  const tools = (html) => { $('#ptools').innerHTML = html; };
+  const KVAS = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];
+  const fyStart = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-04-01`; };
+  const monthStart = () => today().slice(0, 8) + '01';
+  const wsOf = (div) => A.M.workshops.filter((w) => w.division_id === div);
+  const wsName = (id) => (id === 0 ? 'Store' : ((A.M.workshops.find((w) => w.id === id) || {}).name || ''));
+  const divOfStore = (store) => A.M.divisions.find((d) => d.name_hi === store || d.name === store || d.id === store);
+  const myStore = (div) => (A.M.divisions.find((d) => d.id === div) || {}).name_hi;
+  const isEE = () => A.profile.role === 'division';
+  const scopeDiv = (prm) => (isEE() ? A.profile.division_id : (prm.div || A.M.divIds[0]));
+  const divPick = (id, v) => (isEE() ? `<input class="inp" value="${esc(A.divName(v))}" disabled>` : A.divSelect(id, v));
+  const openFile = (path) => A.busy(null, async () => window.open(await DB.fileUrl(path), '_blank'));
+  A.KVAS = KVAS; A.monthStart = monthStart; A.wsOf = wsOf; A.wsName = wsName; A.divOfStore = divOfStore;
+
+  /* ---------- shared: workshop stock ---------- */
+  A.wsWeeks = async (div) => [...new Set((await DB.all('ws_stock', { eq: { division_id: div }, select: 'week_date' })).map((r) => r.week_date))].sort().reverse();
+  A.wsStockMap = async (div, week) => {
+    const rows = week ? await DB.all('ws_stock', { eq: { division_id: div, week_date: week } }) : [];
+    const m = {}; rows.forEach((r) => { (m[r.material_id] = m[r.material_id] || {})[r.workshop_id] = num(r.qty); });
+    return m;
+  };
+  // oil tank capacity per KVA (litres) and recovery standard %
+  A.oilTank = () => { const v = String(A.M.set.oil_tank || '40,55,90,170,220,290,340,450,680,1200').split(',').map(num); const o = {}; KVAS.forEach((k, i) => { o[k] = v[i] || 0; }); return o; };
+  A.recPct = () => num(A.M.set.recovery_pct || 60) || 60;
+  A.tankerSizes = () => String(A.M.set.tanker_sizes || '11,18,29,36').split(',').map(num).filter((x) => x > 0);
+
+  /* =============================== WORKSHOP STOCK =============================== */
+  P.wsstock = {
+    title: 'Workshop stock',
+    async render(el, prm) {
+      const div = scopeDiv(prm);
+      const can = A.isAdmin() || (isEE() && A.profile.division_id === div);
+      const wss = wsOf(div); const cols = [...wss.map((w) => w.id), 0];
+      const weeks = await A.wsWeeks(div);
+      const S = { week: prm.week || weeks[0] || today(), data: {} };
+      const dv = A.M.divisions.find((d) => d.id === div) || {};
+      tools(`<button class="btn" id="xl">Excel</button>${can ? '<button class="btn" id="imp">Import Excel</button><input type="file" id="impf" class="hidden" accept=".xlsx,.xls,.csv">' : ''}`);
+      el.innerHTML = `<div class="panel"><div class="row">
+          <label class="f">Division${divPick('dv', div)}</label>
+          <label class="f">Week date<input class="inp" type="date" id="wk" value="${S.week}"></label>
+          <label class="f">Saved weeks<select class="sel" id="wks"><option value="">—</option>${weeks.slice(0, 40).map((w) => `<option value="${w}" ${w === S.week ? 'selected' : ''}>${fd(w)}</option>`).join('')}</select></label>
+          ${can ? '<button class="btn pri" id="save" style="align-self:flex-end">Save week</button>' : ''}</div>
+        ${can ? `<div class="row" style="margin-top:12px">
+          <label class="f" style="flex:1 1 380px">Division Google Sheet link<input class="inp" id="lnk" value="${esc(dv.stock_link || '')}" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+          <button class="btn" id="lsave" style="align-self:flex-end">Save link</button><button class="btn navy" id="lfetch" style="align-self:flex-end">Fetch from link</button></div>` : ''}
+        </div><div class="panel" id="grid"></div>`;
+      async function load() {
+        S.week = $('#wk').value; S.data = await A.wsStockMap(div, S.week); draw();
+      }
+      function draw() {
+        let body = ''; let grp = null; const GT = {}; const TT = {};
+        const flush = () => { if (grp == null) return; body += `<tr class="tot"><th>${esc(grp)} total</th><td></td>${cols.map((c) => `<td class="n">${fmt(GT[c] || 0)}</td>`).join('')}<td class="n">${fmt(wss.reduce((a, w) => a + (GT[w.id] || 0), 0))}</td><td class="n">${fmt(cols.reduce((a, c) => a + (GT[c] || 0), 0))}</td></tr>`; };
+        A.M.materials.filter((m) => m.active !== false).forEach((m) => {
+          if (m.grp !== grp) { flush(); grp = m.grp; Object.keys(GT).forEach((k) => delete GT[k]); body += `<tr class="grp"><th colspan="${cols.length + 4}">${esc(grp || '')}</th></tr>`; }
+          const r = S.data[m.id] || {};
+          cols.forEach((c) => { GT[c] = (GT[c] || 0) + num(r[c]); TT[c] = (TT[c] || 0) + num(r[c]); });
+          const avail = wss.reduce((a, w) => a + num(r[w.id]), 0);
+          body += `<tr><th>${esc(m.name)}</th><td class="c">${esc(m.unit || '')}</td>${cols.map((c) => `<td class="${can ? 'edit' : 'n'}">${can ? `<input data-m="${m.id}" data-w="${c}" value="${r[c] ?? ''}">` : fmt(r[c] || 0)}</td>`).join('')}<td class="n" data-av="${m.id}">${fmt(avail)}</td><td class="n" data-tt="${m.id}"><b>${fmt(avail + num(r[0]))}</b></td></tr>`;
+        });
+        flush();
+        $('#grid').innerHTML = `<div class="ph">${esc(A.divName(div))} · workshop-wise stock <small>${fd(S.week)}</small></div>
+          <div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th style="min-width:240px">Name of Material</th><th>Unit</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Store</th><th>Available in workshops</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`;
+        $$('#grid input[data-m]').forEach((i) => { i.oninput = () => { const m = +i.dataset.m; (S.data[m] = S.data[m] || {})[+i.dataset.w] = i.value === '' ? null : num(i.value); const r = S.data[m]; const av = wss.reduce((a, w) => a + num(r[w.id]), 0); $(`[data-av="${m}"]`).textContent = fmt(av); $(`[data-tt="${m}"]`).innerHTML = `<b>${fmt(av + num(r[0]))}</b>`; }; });
+      }
+      async function saveWeek() {
+        const wk = $('#wk').value; if (!wk) throw new Error('Select week date');
+        const rows = []; const wkRows = [];
+        Object.entries(S.data).forEach(([m, r]) => {
+          cols.forEach((c) => { if (r[c] != null && r[c] !== '') rows.push({ week_date: wk, division_id: div, workshop_id: c, material_id: +m, qty: num(r[c]) }); });
+          const w = wss.reduce((a, x) => a + num(r[x.id]), 0);
+          wkRows.push({ week_date: wk, division_id: div, material_id: +m, workshop_qty: w, store_qty: num(r[0]) });
+        });
+        if (!rows.length) throw new Error('No stock entered');
+        await DB.upsert('ws_stock', rows, 'week_date,division_id,workshop_id,material_id');
+        await DB.upsert('weekly_stock', wkRows, 'week_date,division_id,material_id');
+        A.toast(`Saved ${fd(wk)} — division total updated`);
+      }
+      function applySheet(wb, name) {
+        let best = null;
+        wb.SheetNames.forEach((n) => { const r = E.parseDivisionSheet(XLSX, wb.Sheets[n], n, A.M.materials, wss); if (r.rows.length && (!best || r.rows.length > best.rows.length)) best = r; });
+        if (!best) throw new Error(`No workshop columns found (${wss.map((w) => w.name).join(', ')}, STORE)`);
+        if (best.date) $('#wk').value = best.date;
+        S.data = {}; best.rows.forEach((r) => { (S.data[r.material_id] = S.data[r.material_id] || {})[r.workshop_id] = r.qty; });
+        draw(); A.toast(`${name}: ${new Set(best.rows.map((r) => r.material_id)).size} materials read${best.unknown.length ? ` · not matched: ${best.unknown.length}` : ''} — press Save week`);
+      }
+      $('#wk').onchange = load; $('#wks').onchange = () => { if ($('#wks').value) { $('#wk').value = $('#wks').value; load(); } };
+      if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/wsstock?div=${$('#dv').value}`);
+      if ($('#save')) $('#save').onclick = (e) => A.busy(e.target, saveWeek);
+      if ($('#imp')) { $('#imp').onclick = () => $('#impf').click(); $('#impf').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; applySheet(XLSX.read(await f.arrayBuffer(), { type: 'array' }), f.name); e.target.value = ''; }); }
+      if ($('#lsave')) $('#lsave').onclick = (e) => A.busy(e.target, async () => { await DB.update('divisions', { stock_link: $('#lnk').value.trim() || null }, { id: div }); dv.stock_link = $('#lnk').value.trim(); A.toast('Link saved'); });
+      if ($('#lfetch')) $('#lfetch').onclick = (e) => A.busy(e.target, async () => {
+        const url = E.sheetCsvUrl($('#lnk').value); if (!url) throw new Error('Paste the Google Sheet link');
+        let txt;
+        try { const r = await fetch(url); if (!r.ok) throw new Error(); txt = await r.text(); } catch (x) { throw new Error('Sheet not readable. In Google Sheet: Share → General access → "Anyone with the link" (Viewer). Or use Import Excel.'); }
+        if (/<html/i.test(txt.slice(0, 200))) throw new Error('Sheet not shared. In Google Sheet: Share → "Anyone with the link" (Viewer).');
+        applySheet(XLSX.read(txt, { type: 'string' }), 'Google Sheet');
+      });
+      $('#xl').onclick = () => {
+        const aoa = [['', '', `Date -${fd($('#wk').value)}`], ['', 'Name of Material', 'Unit', ...wss.map((w) => w.name.toUpperCase()), 'Available in Workshop', 'STORE']];
+        let grp = null, i = 0;
+        A.M.materials.filter((m) => m.active !== false).forEach((m) => { if (m.grp !== grp) { grp = m.grp; aoa.push(['', grp]); } const r = S.data[m.id] || {}; aoa.push([++i, m.name, m.unit, ...wss.map((w) => num(r[w.id])), wss.reduce((a, w) => a + num(r[w.id]), 0), num(r[0])]); });
+        A.excel(A.safeName(`Weekly ${A.divName(div)} ${fd($('#wk').value)}`) + '.xlsx', [{ name: 'WEEKLY DIVISION', aoa, widths: [6, 40, 8, ...wss.map(() => 12), 14, 10] }]);
+      };
+      await load();
+    },
+  };
+
+  /* =============================== DI RECEIVE REGISTER (EE) =============================== */
+  P.mydi = {
+    title: 'DI receive register',
+    async render(el, prm) {
+      const div = scopeDiv(prm); const store = myStore(div);
+      const tab = prm.tab || 'store';
+      tools('<button class="btn" id="xl">Excel</button>');
+      el.innerHTML = `<div class="pills">${[['store', `Receive at store (${esc(A.divName(div))})`], ['other', 'From other store'], ['oil', 'Oil']].map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/mydi?tab=${k}${isEE() ? '' : '&div=' + div}">${t}</a>`).join('')}</div>
+        <div class="panel"><div class="row"><label class="f">Division${divPick('dv', div)}</label><label class="f">From<input class="inp" type="date" id="from" value="${prm.from || fyStart()}"></label>
+        <label class="f">Show<select class="sel" id="flt"><option value="open">Pending</option><option value="all" ${prm.all ? 'selected' : ''}>All</option></select></label></div></div><div class="panel" id="list"></div>`;
+      if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/mydi?tab=${tab}&div=${$('#dv').value}`);
+      let X = null;
+      async function load() {
+        const D = (await DB.all('distributions', { gte: { di_date: $('#from').value }, order: ['di_date', false] })).filter((d) => (d.di_uploaded_at || d.source === 'import') && d.status !== 'cancelled');
+        const ids = D.map((d) => d.id);
+        const L = ids.length ? await DB.all('distribution_lines', { in: { distribution_id: ids } }) : [];
+        const R = ids.length ? await DB.all('store_receipts', { in: { distribution_id: ids } }) : [];
+        const W = L.length ? await DB.all('ws_allotments', { eq: { division_id: div } }) : [];
+        X = { D, L, R, W }; draw();
+      }
+      const open = () => $('#flt').value === 'open';
+      const diCopy = (d) => (d.di_file ? `<a href="#" data-file="${esc(d.di_file)}">DI copy</a>` : '');
+      function draw() {
+        const { D, L, R, W } = X; let html = '';
+        if (tab === 'store') {
+          const rows = D.filter((d) => d.category !== 'oil').map((d) => {
+            const ls = L.filter((l) => l.distribution_id === d.id && l.target === store && num(l.qty) > 0);
+            if (!ls.length) return null;
+            const own = ls.find((l) => l.division_id === div); const others = ls.filter((l) => l.division_id !== div);
+            const rc = R.find((r) => r.distribution_id === d.id && r.store === store);
+            return { d, ls, own, others, rc, total: ls.reduce((a, l) => a + num(l.qty), 0) };
+          }).filter(Boolean).filter((x) => !open() || !x.rc || x.rc.status !== 'RECEIVED' || x.others.some((l) => !l.issued));
+          html = `<div class="ph">MATERIAL RECEIVE REGISTER · ${esc(A.divName(div))} store <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
+            <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Actual receive</th><th>Allotment (${esc(A.divName(div))})</th><th>Receiving status</th><th>Receiving date</th><th>Other divisions (issue)</th><th>Remarks</th><th>DI copy</th><th></th></tr></thead><tbody>
+            ${rows.map((x) => `<tr><th>${esc(x.d.firm || '')}</th><td>${esc(x.d.di_no || '')}</td><td>${fd(x.d.di_date)}</td><td>${esc(x.d.item_name)}</td><td class="n"><b>${fmt(x.total)}</b> ${esc(x.d.unit || '')}</td>
+              <td class="n">${x.rc && x.rc.recd_qty != null ? fmt(x.rc.recd_qty) : ''}</td><td class="n">${fmt(x.own ? x.own.qty : 0)}</td>
+              <td>${x.rc ? chip(x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td>
+              <td style="white-space:nowrap">${x.others.map((l) => `${esc(A.divName(l.division_id))} <b>${fmt(l.qty)}</b> <button class="btn sm ${l.issued ? '' : 'pri'}" data-iss="${l.id}" data-v="${l.issued ? 0 : 1}" ${x.rc && x.rc.status !== 'NOT RECEIVED' ? '' : 'disabled'}>${l.issued ? 'ISSUE ✓ ' + fd(l.issued_date) : 'PENDING → Issue'}</button>`).join('<br>') || '—'}</td>
+              <td>${esc((x.rc && x.rc.remarks) || '')}</td><td>${diCopy(x.d)}</td>
+              <td style="white-space:nowrap"><button class="btn sm ${x.rc ? '' : 'pri'}" data-rcv="${x.d.id}">${x.rc ? 'Edit' : 'Receive'}</button>${x.own && x.own.received && num(x.own.qty) > 0 && !W.some((w) => w.line_id === x.own.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${x.own.id}">Allot to workshops</a>` : ''}</td></tr>
+              <tr class="hidden" id="rf${x.d.id}"><td colspan="13"><div class="row">
+                <label class="f">Actual receive<input class="inp" type="number" step="any" id="rq${x.d.id}" value="${x.rc && x.rc.recd_qty != null ? x.rc.recd_qty : x.total}"></label>
+                <label class="f">Status<select class="sel" id="rs${x.d.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${x.rc && x.rc.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+                <label class="f">Receiving date<input class="inp" type="date" id="rd${x.d.id}" value="${(x.rc && x.rc.recd_date) || today()}"></label>
+                <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="rr${x.d.id}" value="${esc((x.rc && x.rc.remarks) || '')}"></label>
+                <button class="btn pri" data-rsave="${x.d.id}">Save</button></div></td></tr>`).join('') || '<tr><th colspan="13">No DI for this store</th></tr>'}</tbody></table></div>`;
+        } else if (tab === 'other') {
+          const rows = L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) }))
+            .filter((x) => x.d && x.d.category !== 'oil').filter((x) => !open() || !x.l.received);
+          html = `<div class="ph">DI FROM OTHER STORE · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
+            <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Allotment (${esc(A.divName(div))})</th><th>Receive from</th><th>Issued by store</th><th>Receiving status</th><th>Receiving date</th><th>DI copy</th><th></th></tr></thead><tbody>
+            ${rows.map(({ l, d }) => { const sd = divOfStore(l.target); const st = !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED';
+              return `<tr><th>${esc(d.firm || '')}</th><td>${esc(d.di_no || '')}</td><td>${fd(d.di_date)}</td><td>${esc(d.item_name)}</td><td class="n">${fmt(d.total_qty)}</td><td class="n"><b>${fmt(l.qty)}</b></td>
+                <td><b>${esc(sd ? sd.name.toUpperCase() : l.target)}</b></td><td>${l.issued ? chip('ISSUE ' + fd(l.issued_date), 'g') : chip('PENDING', 'a')}</td>
+                <td>${chip(st, st === 'RECEIVED' ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${diCopy(d)}</td>
+                <td style="white-space:nowrap"><button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>${l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
+                <tr class="hidden" id="of${l.id}"><td colspan="12"><div class="row">
+                  <label class="f">Received qty<input class="inp" type="number" step="any" id="oq${l.id}" value="${l.recd_qty ?? l.qty}"></label>
+                  <label class="f">Status<select class="sel" id="os${l.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+                  <label class="f">Receiving date<input class="inp" type="date" id="od${l.id}" value="${l.received_date || today()}"></label>
+                  <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="or${l.id}" value="${esc(l.recd_remarks || '')}"></label>
+                  <button class="btn pri" data-osave="${l.id}">Save</button></div></td></tr>`; }).join('') || '<tr><th colspan="12">No DI</th></tr>'}</tbody></table></div>`;
+        } else {
+          const rows = L.filter((l) => l.division_id === div && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) })).filter((x) => x.d && x.d.category === 'oil').filter((x) => !open() || !x.l.received);
+          html = `<div class="ph">OIL DI · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw"><table class="t"><thead><tr><th>DI No</th><th>DI date</th><th>Store center</th><th>Allotment (KL)</th><th>Tankers / delivery plan</th><th>Status</th><th>Received (KL)</th><th>Date</th><th>DI copy</th><th></th></tr></thead><tbody>
+            ${rows.map(({ l, d }) => { const plan = ((d.calc || {}).delivery || []).filter((t) => t.target === l.target);
+              return `<tr><th>${esc(d.di_no || '')}</th><td>${fd(d.di_date)}</td><td><b>${esc(l.target)}</b></td><td class="n">${fmt(l.qty)}</td>
+                <td style="font-size:12px">${plan.map((t) => `P${t.pr}: ${fmt(t.size)} KL · ${fd(t.date)}${t.done ? ' ✓' : ''}`).join('<br>') || '—'}</td>
+                <td>${l.received ? chip('RECEIVED', 'g') : chip('NOT RECEIVED', 'd')}</td><td class="n">${l.received ? fmt(l.recd_qty ?? l.qty) : ''}</td><td>${fd(l.received_date)}</td><td>${diCopy(d)}</td>
+                <td><button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button></td></tr>
+                <tr class="hidden" id="of${l.id}"><td colspan="10"><div class="row">
+                  <label class="f">Received (KL)<input class="inp" type="number" step="any" id="oq${l.id}" value="${l.recd_qty ?? l.qty}"></label>
+                  <label class="f">Status<select class="sel" id="os${l.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option>${s}</option>`).join('')}</select></label>
+                  <label class="f">Date<input class="inp" type="date" id="od${l.id}" value="${l.received_date || today()}"></label>
+                  <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="or${l.id}" value="${esc(l.recd_remarks || '')}"></label>
+                  <button class="btn pri" data-osave="${l.id}">Save</button></div></td></tr>`; }).join('') || '<tr><th colspan="10">No oil DI</th></tr>'}</tbody></table></div>`;
+        }
+        $('#list').innerHTML = html;
+        $$('[data-file]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); openFile(a.dataset.file); }; });
+        $$('[data-rcv]').forEach((b) => { b.onclick = () => $('#rf' + b.dataset.rcv).classList.toggle('hidden'); });
+        $$('[data-orcv]').forEach((b) => { b.onclick = () => $('#of' + b.dataset.orcv).classList.toggle('hidden'); });
+        $$('[data-rsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
+          const id = Number(b.dataset.rsave); const st = $('#rs' + id).value; const q = num($('#rq' + id).value);
+          await DB.upsert('store_receipts', [{ distribution_id: id, store, recd_qty: q, status: st, recd_date: $('#rd' + id).value, remarks: $('#rr' + id).value }], 'distribution_id,store');
+          const own = X.L.find((l) => l.distribution_id === id && l.division_id === div && l.target === store);
+          if (own) await DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : Math.min(num(own.qty), q), received_date: st === 'NOT RECEIVED' ? null : $('#rd' + id).value }, { id: own.id });
+          A.toast('Saved'); load();
+        }); });
+        $$('[data-osave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
+          const id = Number(b.dataset.osave); const st = $('#os' + id).value;
+          await DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num($('#oq' + id).value), received_date: st === 'NOT RECEIVED' ? null : $('#od' + id).value, recd_remarks: $('#or' + id).value }, { id });
+          A.toast('Saved'); load();
+        }); });
+        $$('[data-iss]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.rpc('ee_issue_line', { p_line: Number(b.dataset.iss), p_issued: b.dataset.v === '1', p_date: today(), p_remarks: null }); load(); }); });
+      }
+      $('#from').onchange = load; $('#flt').onchange = draw;
+      $('#xl').onclick = () => {
+        const { D, L, R } = X; const others = A.M.divisions.filter((d) => d.id !== div);
+        const aoa = [['MATERIAL RECEIVE REGISTER — ' + A.divName(div).toUpperCase()], ['NAME OF FIRM', 'DI NO', 'DI DATE', 'MATERIAL KA NAAM (Name of Material)', 'TOTAL DI', 'ACTUAL RECEIVE', 'ALLOTMENT', 'RECEIVING STATUS', 'RECEIVING DATE', ...others.flatMap((o) => [o.name.toUpperCase(), 'STATUS']), 'REMARKS']];
+        D.filter((d) => d.category !== 'oil').forEach((d) => {
+          const ls = L.filter((l) => l.distribution_id === d.id && l.target === store && num(l.qty) > 0); if (!ls.length) return;
+          const rc = R.find((r) => r.distribution_id === d.id && r.store === store); const own = ls.find((l) => l.division_id === div);
+          aoa.push([d.firm, d.di_no, fd(d.di_date), d.item_name, ls.reduce((a, l) => a + num(l.qty), 0), rc ? num(rc.recd_qty) : '', own ? num(own.qty) : 0, rc ? rc.status : 'NOT RECEIVED', rc ? fd(rc.recd_date) : '',
+            ...others.flatMap((o) => { const l = ls.find((x) => x.division_id === o.id); return l ? [num(l.qty), l.issued ? 'ISSUE' : 'PENDING'] : ['', '']; }), rc ? rc.remarks || '' : '']);
+        });
+        const aoa2 = [['NAME OF FIRM', 'DI NO', 'DI DATE', 'MATERIAL KA NAAM (Name of Material)', 'TOTAL DI', `ALLOTMENT (${A.divName(div).toUpperCase()})`, 'RECEIVE FROM', 'RECEIVING STATUS', 'RECEIVING DATE']];
+        L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).forEach((l) => { const d = D.find((x) => x.id === l.distribution_id); if (!d || d.category === 'oil') return; const sd = divOfStore(l.target);
+          aoa2.push([d.firm, d.di_no, fd(d.di_date), d.item_name, num(d.total_qty), num(l.qty), sd ? sd.name.toUpperCase() : l.target, !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED', fd(l.received_date)]); });
+        A.excel(A.safeName(`DI register ${A.divName(div)}`) + '.xlsx', [{ name: 'DI DETAIL', aoa, widths: [30, 14, 12, 34, 10, 10, 10, 14, 12] }, { name: 'DI FROM OTHER WS', aoa: aoa2, widths: [30, 14, 12, 34, 10, 12, 14, 14, 12] }]);
+      };
+      await load();
+    },
+  };
+
+  /* =============================== WORKSHOP ALLOTMENT (EE) =============================== */
+  P.wsalloc = {
+    title: 'Workshop allotment',
+    async render(el, prm) {
+      let div = scopeDiv(prm); let line = null, dist = null;
+      if (prm.line) { line = (await DB.all('distribution_lines', { eq: { id: Number(prm.line) } }))[0] || null; if (line) { dist = (await DB.all('distributions', { eq: { id: line.distribution_id } }))[0]; if (!isEE()) div = line.division_id; } }
+      const can = A.isAdmin() || (isEE() && A.profile.division_id === div);
+      const wss = wsOf(div);
+      const weeks = await A.wsWeeks(div); const week = weeks[0] || null; const stock = await A.wsStockMap(div, week);
+      tools('<button class="btn" id="xl">Excel</button>');
+      const stepSel = `<select class="sel" id="stp">${[1, 10, 50, 100].map((s) => `<option ${s === 1 ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+      el.innerHTML = `${can ? `<div class="panel"><div class="ph">New allotment to workshops <small>workshop stock ${week ? fd(week) : '—'}</small></div><div class="row">
+          <label class="f">Division${divPick('dv', div)}</label>
+          <label class="f" style="flex:1 1 300px">Material<select class="sel" id="mat">${A.matOptions(dist ? dist.material_id : null)}</select></label>
+          <label class="f">DI No. / Ref<input class="inp" id="ref" value="${esc(dist ? dist.di_no || '' : '')}" list="refl"><datalist id="refl"><option>WORKORDER</option>${A.M.divisions.filter((d) => d.id !== div).map((d) => `<option>FROM ${d.name.toUpperCase()}</option>`).join('')}</datalist></label>
+          <label class="f">Alloted qty<input class="inp" type="number" step="any" id="aq" value="${line ? num(line.recd_qty ?? line.qty) : ''}"></label>
+          <label class="f">Round to${stepSel}</label>
+          <label class="f">Date of allotment<input class="inp" type="date" id="ad" value="${today()}"></label>
+          <button class="btn navy" id="calc" style="align-self:flex-end">Calculate</button></div><div id="split" style="margin-top:12px"></div></div>` : ''}
+        <div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="from" value="${fyStart()}"></label>${!can && !isEE() ? `<label class="f">Division${A.divSelect('dv2', div)}</label>` : ''}</div><div id="reg" style="margin-top:12px"></div></div>`;
+      if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/wsalloc?div=${$('#dv').value}`);
+      if ($('#dv2')) $('#dv2').onchange = () => A.go(`#/wsalloc?div=${$('#dv2').value}`);
+      let SPLIT = null;
+      function calc() {
+        const mid = Number($('#mat').value); const q = num($('#aq').value); if (!mid || !q) throw new Error('Select material and qty');
+        const ex = wss.map((w) => num((stock[mid] || {})[w.id]));
+        const pct = wss.map((w) => num(w.alloc_pct) || 1);
+        const r = E.allocate(q, ex, pct, num($('#stp').value) || 1);
+        SPLIT = { mid, q, ex, pct, r, fin: r.alloc.slice() }; drawSplit();
+      }
+      function drawSplit() {
+        const s = SPLIT; const tot = s.fin.reduce((a, b) => a + num(b), 0); const diff = E.r2(s.q - tot); const wt = s.ex.reduce((a, b) => a + b, 0);
+        $('#split').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Workshop</th><th>% share</th><th>Existing (weekly)</th><th>Combined total × %</th><th>Need</th><th>Auto</th><th>Final</th></tr></thead><tbody>
+          ${wss.map((w, i) => `<tr><th>${esc(w.name)}</th><td class="n">${fmt(s.r.weights[i] * 100, 1)}%</td><td class="n">${fmt(s.ex[i])}</td><td class="n">${fmt(s.r.fair[i], 0)}</td><td class="n">${fmt(s.r.gap[i], 0)}</td><td class="n">${fmt(s.r.alloc[i])}</td><td class="edit"><input data-fi="${i}" value="${s.fin[i]}"></td></tr>`).join('')}
+          </tbody><tfoot><tr><th>Total</th><td class="n">100%</td><td class="n">${fmt(wt)}</td><td class="n">${fmt(wt + s.q)}</td><td></td><td class="n">${fmt(s.q)}</td><td class="n">${fmt(tot)}</td></tr></tfoot></table></div>
+          <div class="row" style="justify-content:space-between;margin-top:10px"><div class="note ${diff === 0 ? 'ok' : 'e'}">${diff === 0 ? `CHECK = 0 · ${fmt(tot)}` : `CHECK = ${fmt(diff)}`}</div><button class="btn pri" id="asave">Save allotment</button></div>`;
+        $$('#split input[data-fi]').forEach((i) => { i.onchange = () => { SPLIT.fin[+i.dataset.fi] = num(i.value); drawSplit(); }; });
+        $('#asave').onclick = (e) => A.busy(e.target, async () => {
+          const tot2 = SPLIT.fin.reduce((a, b) => a + num(b), 0);
+          if (E.r2(SPLIT.q - tot2) !== 0 && !confirm(`Total ${fmt(tot2)} ≠ ${fmt(SPLIT.q)}. Save anyway?`)) return;
+          const m = A.M.materials.find((x) => x.id === SPLIT.mid) || {}; const batch = 'b' + Date.now();
+          const rows = wss.map((w, i) => ({ batch, line_id: line ? line.id : null, division_id: div, workshop_id: w.id, qty: num(SPLIT.fin[i]), alloc_date: $('#ad').value, material_id: SPLIT.mid, item_name: dist ? dist.item_name : m.name, unit: (dist && dist.unit) || m.unit, di_no: $('#ref').value.trim(), total_qty: SPLIT.q }));
+          await DB.insert('ws_allotments', rows); A.toast('Allotment saved'); A.go('#/wsalloc' + (isEE() ? '' : '?div=' + div)); A.route();
+        });
+      }
+      let REG = [];
+      async function loadReg() {
+        const W = (await DB.all('ws_allotments', { eq: { division_id: div }, gte: { alloc_date: $('#from').value } }));
+        const lines = [...new Set(W.map((w) => w.line_id).filter(Boolean))];
+        const L = lines.length ? await DB.all('distribution_lines', { in: { id: lines } }) : [];
+        const D = L.length ? await DB.all('distributions', { in: { id: [...new Set(L.map((l) => l.distribution_id))] } }) : [];
+        const G = {};
+        W.forEach((w) => { const k = w.batch || ('L' + w.line_id) || ('i' + w.id); (G[k] = G[k] || []).push(w); });
+        REG = Object.entries(G).map(([k, rows]) => {
+          const f = rows[0]; const l = L.find((x) => x.id === f.line_id); const d = l ? D.find((x) => x.id === l.distribution_id) : null;
+          return { k, rows, item: f.item_name || (d && d.item_name) || ((A.M.materials.find((m) => m.id === f.material_id) || {}).name) || '', di: f.di_no || (d && d.di_no) || '', total: f.total_qty != null ? num(f.total_qty) : rows.reduce((a, r) => a + num(r.qty), 0), date: f.alloc_date };
+        }).sort((a, b) => (a.date < b.date ? 1 : -1));
+        $('#reg').innerHTML = `<div class="ph">MATERIAL DISTRIBUTION SHEET · ${esc(A.divName(div))} <small>${REG.length}</small></div><div class="tw" style="max-height:70vh"><table class="t"><thead><tr><th>Name of Material</th><th>DI No.</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)} (Qty)</th>`).join('')}<th>Date of allotment</th>${wss.map((w) => `<th>${esc(w.name)} ✓ / Receiving date</th>`).join('')}<th></th></tr></thead><tbody>
+          ${REG.map((g) => `<tr><th>${esc(g.item)}</th><td>${esc(g.di)}</td><td class="n"><b>${fmt(g.total)}</b></td>${wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return `<td class="n">${fmt(r ? r.qty : 0)}</td>`; }).join('')}<td>${fd(g.date)}</td>
+            ${wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return `<td>${!r || !num(r.qty) ? '' : r.received ? chip('✓ ' + fd(r.received_date), 'g') : chip('Pending', 'a')}</td>`; }).join('')}
+            <td>${can && !g.rows.some((r) => r.received) ? `<button class="btn sm" data-gdel="${esc(g.k)}">✕</button>` : ''}</td></tr>`).join('') || `<tr><th colspan="${wss.length * 2 + 5}">No allotments</th></tr>`}</tbody></table></div>`;
+        $$('[data-gdel]').forEach((b) => { b.onclick = () => { if (confirm('Delete this allotment?')) A.busy(b, async () => { const g = REG.find((x) => x.k === b.dataset.gdel); await DB.del('ws_allotments', { id: g.rows.map((r) => r.id) }); loadReg(); }); }; });
+      }
+      if ($('#calc')) { $('#calc').onclick = (e) => A.busy(e.target, async () => calc()); $('#stp').onchange = () => { if (SPLIT) calc(); }; }
+      $('#from').onchange = loadReg;
+      $('#xl').onclick = () => {
+        const aoa = [['MATERIAL DISTRIBUTION SHEET — ' + A.divName(div).toUpperCase()], ['MATERIAL KA NAAM (Name of Material)', 'DI NO.', 'Alloted qty', ...wss.map((w) => `${w.name.toUpperCase()} (Qty)`), 'DATE OF ALLOTMENT', ...wss.flatMap((w) => [`${w.name.toUpperCase()} TICK ✓`, `${w.name.toUpperCase()} Receiving Date`])]];
+        REG.forEach((g) => aoa.push([g.item, g.di, g.total, ...wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return r ? num(r.qty) : 0; }), fd(g.date), ...wss.flatMap((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return r && r.received ? ['✓', fd(r.received_date)] : ['', '']; })]));
+        A.excel(A.safeName(`Material distribution ${A.divName(div)}`) + '.xlsx', [{ name: 'MATERIAL DISTRIBUTION', aoa, widths: [34, 14, 10, ...wss.map(() => 12), 14] }]);
+      };
+      await loadReg();
+      if (line && can) { try { calc(); } catch (e) { /* select material */ } }
+    },
+  };
+
+  /* =============================== OIL RECOVERY =============================== */
+  A.renderRecovery = async (el, prm) => {
+    const fixedDiv = ['division', 'workshop'].includes(A.profile.role) ? A.profile.division_id : null;
+    const fixedWs = A.profile.role === 'workshop' ? A.profile.workshop_id : null;
+    const can = A.isAdmin() || isEE() || !!fixedWs;
+    const S = { from: prm.from || monthStart(), to: prm.to || today(), div: fixedDiv || prm.div || '', ws: fixedWs || Number(prm.ws) || 0 };
+    const tank = A.oilTank(); const pct = A.recPct();
+    el.innerHTML = `<div class="pills"><a class="pill" style="text-decoration:none" href="#/oildaily">Daily register</a><a class="pill on" style="text-decoration:none" href="#/oildaily?tab=rec">Oil recovery</a></div>
+      <div class="panel"><div class="row">
+        <label class="f">From<input class="inp" type="date" id="rf" value="${S.from}"></label><label class="f">To<input class="inp" type="date" id="rt" value="${S.to}"></label>
+        <label class="f">Division${fixedDiv ? `<input class="inp" value="${esc(A.divName(fixedDiv))}" disabled>` : A.divSelect('rdv', S.div, true)}</label>
+        <label class="f">Workshop<select class="sel" id="rws"></select></label><button class="btn navy" id="rgo" style="align-self:flex-end">Show</button></div></div>
+      <div id="rsum"></div>
+      ${can ? `<div class="panel"><div class="ph">Add recovered oil (per damaged transformer)</div><div class="row">
+        <label class="f">Date of DTC<input class="inp" type="date" id="nd" value="${today()}"></label>
+        <label class="f">Workshop<select class="sel" id="nws"></select></label>
+        <label class="f">Capacity (KVA)<select class="sel" id="nk">${KVAS.map((k) => `<option>${k}</option>`).join('')}</select></label>
+        <label class="f">Place of damage<input class="inp" id="npl"></label><label class="f">Substation<input class="inp" id="nss"></label>
+        <label class="f">Tank capacity (L)<input class="inp" type="number" id="ntk" value="${tank[10]}"></label>
+        <label class="f">Actual oil received (L)<input class="inp" type="number" id="nrl"></label>
+        <label class="f" style="flex:1 1 200px">Comment / reason (&lt;${pct}%)<input class="inp" id="nrm"></label>
+        <button class="btn pri" id="nadd" style="align-self:flex-end">Add</button></div></div>` : ''}
+      <div class="panel" id="rlist"></div>`;
+    const wsList = () => A.M.workshops.filter((w) => !($('#rdv') ? $('#rdv').value : fixedDiv) || w.division_id === ($('#rdv') ? $('#rdv').value : fixedDiv)).filter((w) => !fixedWs || w.id === fixedWs);
+    const fillWs = () => { $('#rws').innerHTML = (fixedWs ? '' : '<option value="0">All</option>') + wsList().map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join(''); if ($('#nws')) $('#nws').innerHTML = wsList().map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join(''); };
+    fillWs();
+    if ($('#rdv')) $('#rdv').onchange = fillWs;
+    if ($('#nk')) $('#nk').onchange = () => { $('#ntk').value = tank[$('#nk').value] || ''; };
+    async function load() {
+      S.from = $('#rf').value; S.to = $('#rt').value; S.div = fixedDiv || ($('#rdv') ? $('#rdv').value : ''); S.ws = Number($('#rws').value) || 0;
+      const [dtc, oil, rec] = await Promise.all([DB.all('dtc_counts', { gte: { date: S.from }, lte: { date: S.to } }), DB.all('oil_daily', { gte: { date: S.from }, lte: { date: S.to } }), DB.all('oil_recovery', { gte: { date: S.from }, lte: { date: S.to }, order: ['date', false] })]);
+      const divs = A.M.divisions.filter((d) => !S.div || d.id === S.div);
+      const rows = []; let G = { n: 0, e: 0, a: 0 };
+      divs.forEach((d) => {
+        const ws = wsOf(d.id).filter((w) => !S.ws || w.id === S.ws);
+        const dd = dtc.filter((r) => r.division_id === d.id);
+        const wsLevel = dd.some((r) => r.workshop_id > 0);
+        const cnt = (list) => KVAS.reduce((a, k) => a + list.filter((r) => r.kva === k).reduce((s, r) => s + num(r.count), 0) * tank[k], 0);
+        const n = (list) => list.reduce((s, r) => s + num(r.count), 0);
+        const act = (wid) => oil.filter((r) => r.workshop_id === wid).reduce((s, r) => s + num(r.recd_dirty), 0);
+        if (wsLevel) {
+          ws.forEach((w) => { const l = dd.filter((r) => r.workshop_id === w.id); rows.push({ name: w.name, div: d.name, n: n(l), e: cnt(l), a: act(w.id) }); });
+        }
+        const l0 = wsLevel ? dd.filter((r) => r.workshop_id > 0 && ws.some((w) => w.id === r.workshop_id)) : dd.filter((r) => !r.workshop_id);
+        const tot = { name: `${d.name} total`, div: d.name, n: n(l0), e: cnt(l0), a: ws.reduce((s, w) => s + act(w.id), 0), tot: true };
+        rows.push(tot); G.n += tot.n; G.e += tot.e; G.a += tot.a;
+      });
+      const pc = (r) => (r.e > 0 ? (r.a / r.e) * 100 : null);
+      const cell = (p) => (p == null ? '—' : `<span style="font-weight:900;color:${p < pct ? '#c92a2a' : '#1d6b33'}">${fmt(p, 1)}%</span>`);
+      // kva-wise from per-transformer entries
+      const rf = rec.filter((r) => (!S.div || r.division_id === S.div) && (!S.ws || r.workshop_id === S.ws));
+      const kv = KVAS.map((k) => { const l = rf.filter((r) => r.kva === k); const t = l.reduce((s, r) => s + num(r.tank_l || tank[k]), 0); const a = l.reduce((s, r) => s + num(r.recd_l), 0); return { k, n: l.length, t, a }; }).filter((x) => x.n);
+      $('#rsum').innerHTML = `<div class="panel"><div class="ph">Oil recovery from damaged transformers <small>${fd(S.from)} – ${fd(S.to)} · standard ${pct}%</small></div>
+        ${A.table([{ t: 'Workshop / Division', k: 'a' }, { t: 'Damaged DTs received', k: 'n', n: 1 }, { t: 'Oil in tanks (100%)', k: 'e', n: 1 }, { t: `Standard ${pct}%`, k: 's', n: 1 }, { t: 'Actual recovered (dirty recd)', k: 'x', n: 1 }, { t: 'Recovery %', k: 'p', n: 1 }],
+          [...rows, { name: 'PuVVNL total', ...G, tot: true }].filter((r) => S.div ? r.name !== 'PuVVNL total' : true).map((r) => ({ a: r.tot ? `<b>${esc(r.name)}</b>` : esc(r.name), n: fmt(r.n), e: fmt(r.e, 0), s: fmt((r.e * pct) / 100, 0), x: fmt(r.a, 0), p: cell(pc(r)) })))}
+</div>
+        ${kv.length ? `<div class="panel"><div class="ph">KVA-wise (per transformer entries)</div>${A.table([{ t: 'Capacity', k: 'k' }, { t: 'Transformers', k: 'n', n: 1 }, { t: 'Tank capacity (L)', k: 't', n: 1 }, { t: 'Actual received (L)', k: 'a', n: 1 }, { t: 'Recovery %', k: 'p', n: 1 }],
+          kv.map((x) => ({ k: x.k + ' KVA', n: x.n, t: fmt(x.t, 0), a: fmt(x.a, 0), p: cell(x.t ? (x.a / x.t) * 100 : null) })))}</div>` : ''}`;
+      $('#rlist').innerHTML = `<div class="ph">DAILY ACTUAL OIL RECOVERY <small>${rf.length}</small></div>${A.table([{ t: 'Date of DTC', k: 'd' }, { t: 'Workshop', k: 'w' }, { t: 'KVA', k: 'k', n: 1 }, { t: 'Place of damage', k: 'pl' }, { t: 'Substation', k: 'ss' }, { t: 'Division', k: 'dv' }, { t: 'Tank (L)', k: 't', n: 1 }, { t: 'Actual (L)', k: 'a', n: 1 }, { t: 'Recovery %', k: 'p', n: 1 }, { t: 'Comment', k: 'c' }, { t: '', k: 'x' }],
+        rf.map((r) => ({ d: fd(r.date), w: esc(wsName(r.workshop_id)), k: r.kva, pl: esc(r.place || ''), ss: esc(r.substation || ''), dv: esc(A.divName(r.division_id)), t: fmt(r.tank_l), a: fmt(r.recd_l), p: cell(num(r.tank_l) ? (num(r.recd_l) / num(r.tank_l)) * 100 : null), c: esc(r.remarks || ''), x: can && !r.src_key ? `<button class="btn sm" data-rdel="${r.id}">✕</button>` : '' })), { maxh: 520 })}`;
+      $$('[data-rdel]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.del('oil_recovery', { id: Number(b.dataset.rdel) }); load(); }); });
+    }
+    if ($('#nadd')) $('#nadd').onclick = (e) => A.busy(e.target, async () => {
+      const w = A.M.workshops.find((x) => x.id === Number($('#nws').value)); if (!w) throw new Error('Select workshop');
+      const t = num($('#ntk').value), a = num($('#nrl').value); if (!t || !$('#nrl').value) throw new Error('Enter tank capacity and oil received');
+      if ((a / t) * 100 < pct && !$('#nrm').value.trim()) throw new Error(`Recovery below ${pct}% — write the reason`);
+      await DB.insert('oil_recovery', [{ date: $('#nd').value, division_id: w.division_id, workshop_id: w.id, kva: Number($('#nk').value), place: $('#npl').value.trim(), substation: $('#nss').value.trim(), tank_l: t, recd_l: a, remarks: $('#nrm').value.trim() }]);
+      ['npl', 'nss', 'nrl', 'nrm'].forEach((id) => { $('#' + id).value = ''; }); A.toast('Added'); load();
+    });
+    $('#rgo').onclick = (e) => A.busy(e.target, load);
+    await load();
   };
 })();
 
