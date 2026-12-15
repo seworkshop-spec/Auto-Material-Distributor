@@ -190,6 +190,11 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
   .bnav a.on{color:var(--brand)}
 }
 
+.di-sheet.report{font-size:13px}.di-sheet.report table{font-size:12.5px;margin-bottom:14px}.di-sheet.report th,.di-sheet.report td{padding:5px 6px}
+.rp-h{font-weight:900;font-size:15px;margin:14px 0 6px;color:#1e2a5a}
+.di-sheet.report tr{page-break-inside:avoid}
+.di-sheet.report tbody th{min-width:230px;text-align:left}
+
 </style>
 </head>
 <body>
@@ -876,6 +881,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     distribute: '<path d="M12 3v6M12 9 5 15M12 9l7 6M12 9v6"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',
     oil: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
     wsalloc: '<path d="M3 7h18M6 7v13M12 7v13M18 7v13M3 20h18"/><path d="M9 3h6v4H9z"/>',
+    audit: '<path d="M9 3h6v3H9z"/><path d="M6 5H5v16h14V5h-1"/><path d="M8 12l2.5 2.5L16 9"/>',
     wsstock: '<path d="M3 21V9l9-6 9 6v12"/><path d="M8 21v-7h8v7"/>',
     register: '<path d="M4 4h16v16H4zM4 9h16M9 4v16"/>',
     weekly: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
@@ -892,14 +898,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     nav: [
       ['dashboard', 'Dashboard'], ['ir', 'Inspection Report'], ['distribute', 'Material distribution'], ['oil', 'Oil distribution'],
       ['register', 'Allotment & DI'], ['mydi', 'DI receive register'], ['wsalloc', 'Workshop allotment'], ['wsstock', 'Workshop stock'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
-      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
+      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
-      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'letters', 'masters'],
+      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'masters'],
       semm: ['register', 'stock'],
-      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'letters'],
+      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters'],
       workshop: ['myws', 'tf', 'oildaily'],
-      viewer: ['dashboard', 'stock', 'oildaily'],
+      viewer: ['dashboard', 'stock', 'oildaily', 'audit'],
     },
     ROLE_BNAV: {
       admin: [['dashboard', 'Home'], ['ir', 'IR'], ['distribute', 'Material'], ['register', 'DI'], ['stock', 'Stock']],
@@ -1048,7 +1054,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ${left > 0 ? `<div style="font-size:13px;margin-top:8px"><b>Total qty ${fmt(qty)} KL · allotted ${fmt(tot)} KL · balance ${fmt(left)} KL kept for next tanker.</b></div>` : ''}
       <div class="sig">${esc(App.M.set.signature || '')}</div></div>`;
   };
-  App.pdf = async (html, filename) => {
+  App.pdf = async (html, filename, opt = {}) => {
+    if (opt.multi) {
+      const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;background:#fff;z-index:-1;pointer-events:none';
+      host.innerHTML = html; document.body.appendChild(host); const el = host.firstElementChild; el.style.width = '1100px'; el.style.boxSizing = 'border-box'; el.style.padding = '30px 36px'; el.style.margin = '0';
+      try { window.scrollTo(0, 0); await window.html2pdf().set({ margin: [6, 6, 8, 6], filename, image: { type: 'jpeg', quality: 0.95 }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.rp-h'] },
+        html2canvas: { scale: 2, scrollX: 0, scrollY: 0, x: 0, y: 0, width: 1100, windowWidth: 1100, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' } }).from(el).save(); } finally { host.remove(); }
+      return;
+    }
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;background:#fff;z-index:-1;pointer-events:none';
     host.innerHTML = html; document.body.appendChild(host);
@@ -1069,8 +1082,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       window.scrollTo(0, y);
     } finally { host.remove(); }
   };
-  App.print = (html) => {
+  App.print = (html, opt = {}) => {
     const pa = $('#printArea'); pa.innerHTML = html; pa.style.zoom = '';
+    if (opt.multi) { setTimeout(() => { window.print(); }, 150); return; }
     // fit on one A4 landscape page
     pa.style.width = '1123px'; const sh = pa.firstElementChild; const H = sh ? sh.scrollHeight : 0; pa.style.width = '';
     if (H > 780) pa.style.zoom = String(Math.max(0.45, 780 / H));
@@ -1086,6 +1100,27 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     });
     XLSX.writeFile(wb, filename);
   };
+  // Excel from rendered tables: [{ name, title, table: <table> element }]
+  App.tablesExcel = (filename, parts) => {
+    const wb = XLSX.utils.book_new(); const used = {};
+    parts.forEach((p) => {
+      const t = p.table.cloneNode(true);
+      t.querySelectorAll('button,input,select,.chip br').forEach((x) => { if (x.tagName === 'INPUT') x.replaceWith(document.createTextNode(x.value)); else if (x.tagName === 'SELECT') x.replaceWith(document.createTextNode(x.options[x.selectedIndex] ? x.options[x.selectedIndex].text : '')); else x.remove(); });
+      t.querySelectorAll('br').forEach((x) => x.replaceWith(document.createTextNode(' ')));
+      t.querySelectorAll('td,th').forEach((c) => { const s = c.textContent.trim(); if (/^[-+]?[\d,]+(\.\d+)?%?$/.test(s) && /\d/.test(s)) c.textContent = s.replace(/,/g, '').replace(/^\+/, ''); });
+      const ws = XLSX.utils.table_to_sheet(t, { raw: false, origin: p.title ? 'A3' : 'A1' });
+      if (p.title) XLSX.utils.sheet_add_aoa(ws, [[p.title]], { origin: 'A1' });
+      ws['!cols'] = [{ wch: 34 }, ...Array(30).fill({ wch: 13 })];
+      let n = String(p.name || 'Sheet').replace(/[\\/?*[\]:]/g, ' ').slice(0, 28); while (used[n]) n = n.slice(0, 26) + '_' + (used[n]++); used[n] = 1;
+      XLSX.utils.book_append_sheet(wb, ws, n);
+    });
+    XLSX.writeFile(wb, filename);
+  };
+  // printable sheet from rendered sections: [{ title, html }]
+  App.reportHTML = (title, sub, parts) => `<div class="di-sheet report"><h3>SE WORKSHOP PuVVNL</h3><div class="sub">${esc(CFG.ORG_TITLE || '')}</div>
+    <div class="hd"><span>${esc(title)}</span><span>${esc(sub || '')}</span></div>
+    ${parts.map((p) => `<div class="rp-h">${esc(p.title)}</div>${p.html}`).join('')}<div class="sig">${esc(App.M.set.signature || '')}</div></div>`;
+  App.cleanTable = (t) => { const c = t.cloneNode(true); c.querySelectorAll('button,input[type=checkbox]').forEach((x) => x.remove()); c.querySelectorAll('input,select').forEach((x) => x.replaceWith(document.createTextNode(x.tagName === 'SELECT' ? (x.options[x.selectedIndex] || {}).text || '' : x.value))); c.removeAttribute('class'); return c.outerHTML; };
   App.safeName = (s) => String(s || 'file').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim();
 
   /* ---------------- generic table builder ---------------- */
@@ -1225,7 +1260,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
-  const PUSH_SCRIPT = "/**\n * PuVVNL Workshop Distributor \u2014 Google Sheets \u2192 Supabase PUSH SYNC\n * Runs inside Google (no browser settings needed). Reads the latest tabs of the\n * weekly material sheet and the daily oil sheet and writes them to Supabase.\n *\n * ONE-TIME SETUP\n *   1. Fill the 3 values marked  >>>  below (password of the app admin login).\n *   2. Save (Ctrl+S).\n *   3. Select function  installTrigger  in the toolbar \u2192 Run \u2192 Authorize \u2192 Allow.\n *      This does a FULL sync once and then syncs every 15 minutes automatically.\n */\n\nvar CONFIG = {\n  SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',\n  SUPABASE_KEY: 'sb_publishable_USDsMXkiOfJOa-vNLC6pTw_-uFa6yBl',\n  EMAIL: 'se.workshop@puvvnl.in',          // >>> app admin login e-mail\n  PASSWORD: 'PUT-YOUR-APP-PASSWORD-HERE',  // >>> app admin login password\n  MATERIAL_SHEET_ID: '1RgMpYs9T3Co8erwdngf9m83AgWorIWRwRHGY1i4tqaE',  // >>> weekly material sheet\n  OIL_SHEET_ID: '125KiABVCKsrK4uQlQCCIxfgF2C689hY9jCAJwr-noig',        // daily oil sheet\n  MATERIAL_TABS: 6,   // latest tabs read on each run\n  OIL_TABS: 10,\n};\n\nvar DIVS = ['VARANASI', 'PRAYAGRAJ', 'MIRZAPUR', 'AZAMGARH', 'GORAKHPUR', 'BASTI'];\n\n/* ---------------- entry points ---------------- */\nfunction installTrigger() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(15).create();\n  fullSync();\n}\nfunction syncNow() { run_(false); }\nfunction fullSync() { run_(true); }\n\n/* ---------------- main ---------------- */\nfunction run_(all) {\n  var token = login_();\n  var materials = get_(token, 'materials?select=id,name');\n  var workshops = get_(token, 'workshops?select=id,name,division_id');\n  var m = syncKind_(token, 'material', CONFIG.MATERIAL_SHEET_ID, all ? 0 : CONFIG.MATERIAL_TABS, materials, workshops);\n  var o = syncKind_(token, 'oil', CONFIG.OIL_SHEET_ID, all ? 0 : CONFIG.OIL_TABS, materials, workshops);\n  var now = new Date().toISOString();\n  post_(token, 'settings?on_conflict=key', [\n    { key: 'gs_material_last', value: now }, { key: 'gs_oil_last', value: now },\n    { key: 'gs_push_info', value: 'Material ' + m.tabs + ' tabs / ' + m.rows + ' rows \u00b7 Oil ' + o.tabs + ' tabs / ' + o.rows + ' rows' },\n  ]);\n  Logger.log('Material: ' + JSON.stringify(m) + '\\nOil: ' + JSON.stringify(o));\n}\n\nfunction syncKind_(token, kind, sheetId, n, materials, workshops) {\n  var ss = SpreadsheetApp.openById(sheetId);\n  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })\n    .map(function (s) { return { s: s, d: dateFromName_(s.getName()) }; });\n  if (n) list = list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n);\n  var res = { tabs: 0, rows: 0, skipped: [] };\n  list.forEach(function (x) {\n    var R = kind === 'material' ? 140 : 150, C = kind === 'material' ? 52 : 46;\n    var v = x.s.getRange(1, 1, Math.min(x.s.getMaxRows(), R), Math.min(x.s.getMaxColumns(), C)).getValues();\n    var rows = kind === 'material' ? parseWeekly_(v, x.s.getName(), materials) : parseOil_(v, x.s.getName(), workshops);\n    if (kind === 'oil' && rows.length) {\n      var cn = parseCounts_(v, rows[0].date, workshops);\n      if (cn.tf.length) post_(token, 'tf_repairs?on_conflict=date,division_id,workshop_id,kva', cn.tf);\n      if (cn.dtc.length) post_(token, 'dtc_counts?on_conflict=date,division_id,workshop_id,kva', cn.dtc);\n      if (cn.rec.length) post_(token, 'oil_recovery?on_conflict=src_key', cn.rec);\n    }\n    if (!rows.length) { res.skipped.push(x.s.getName()); return; }\n    var table = kind === 'material' ? 'weekly_stock?on_conflict=week_date,division_id,material_id' : 'oil_daily?on_conflict=date,workshop_id';\n    for (var i = 0; i < rows.length; i += 500) post_(token, table, rows.slice(i, i + 500));\n    res.tabs++; res.rows += rows.length;\n  });\n  return res;\n}\n\n/* ---------------- parsers (same rules as the app) ---------------- */\nfunction num_(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }\nfunction blank_(v) { return v === '' || v === null || v === undefined; }\nfunction norm_(s) { return String(s || '').toUpperCase().replace(/[\u201c\u201d\"']/g, '').replace(/\\s+/g, ' ').trim(); }\nfunction iso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }\nfunction dateFromName_(t) {\n  if (t instanceof Date) return Utilities.formatDate(t, 'Asia/Kolkata', 'yyyy-MM-dd');\n  var m = String(t || '').match(/(\\d{1,2})\\s*[.\\/-]\\s*(\\d{1,2})\\s*[.\\/-]\\s*(\\d{2,4})/);\n  if (!m) return null;\n  var d = +m[1], mo = +m[2], y = +m[3]; if (y < 100) y += 2000;\n  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;\n  return iso_(y, mo, d);\n}\n\nfunction parseWeekly_(v, name, materials) {\n  var date = dateFromName_(name) || dateFromName_((v[0] || []).join(' ')) || dateFromName_((v[1] || []).join(' '));\n  if (!date) return [];\n  var hi = -1;\n  for (var i = 0; i < v.length; i++) { if (v[i].some(function (c) { return norm_(c) === 'VARANASI'; })) { hi = i; break; } }\n  if (hi < 0) return [];\n  var hdr = v[hi].map(norm_);\n  var nc = hdr.findIndex(function (h) { return h.indexOf('NAME OF MATERIAL') >= 0; }); if (nc < 0) nc = 1;\n  var cols = {}; DIVS.forEach(function (d) { var k = hdr.indexOf(d); if (k >= 0) cols[d] = k; });\n  var byName = {}; materials.forEach(function (m) { byName[norm_(m.name)] = m.id; });\n  var out = [];\n  for (var r = hi + 1; r < v.length; r++) {\n    var row = v[r];\n    if (typeof row[0] !== 'number' || typeof row[nc] !== 'string' || !row[nc]) continue;\n    var mid = byName[norm_(row[nc])]; if (!mid) continue;\n    Object.keys(cols).forEach(function (d) {\n      var w = row[cols[d]], s = row[cols[d] + 1];\n      if (blank_(w) && blank_(s)) return;\n      out.push({ week_date: date, division_id: d, material_id: mid, workshop_qty: num_(w), store_qty: num_(s) });\n    });\n  }\n  return out;\n}\n\nfunction parseOil_(v, name, workshops) {\n  var nameDate = /\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}/.test(name) ? dateFromName_(name) : null;\n  var cell = ((v[0] || []).join(' ').match(/Date\\s*([0-9.\\/\\-]+)/i) || [])[1];\n  var date = nameDate || dateFromName_(cell);\n  if (!date) return [];\n  var byName = {}; workshops.forEach(function (w) { byName[String(w.name).toLowerCase().trim()] = w.id; });\n  var r2 = function (x) { return Math.round(x * 1000) / 1000; };\n  var out = [];\n  v.forEach(function (r) {\n    if (typeof r[0] !== 'number' || typeof r[1] !== 'string' || !r[1]) return;\n    var wid = byName[r[1].toLowerCase().trim()]; if (!wid) return;\n    var ins = [r[2], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[12], r[13]];\n    if (ins.every(blank_)) return;\n    var of = num_(r[2]), orc = num_(r[3]), od = num_(r[4]), rw = num_(r[6]), rt = num_(r[7]), rd = num_(r[8]);\n    var uf = num_(r[10]), ur = num_(r[11]), ifr = num_(r[12]), irc = num_(r[13]);\n    var hasBal = [r[15], r[16], r[17]].some(function (x) { return typeof x === 'number'; });\n    var bf = hasBal ? num_(r[15]) : of - uf - ifr, br = hasBal ? num_(r[16]) : orc + rw + rt - ur - irc, bd = hasBal ? num_(r[17]) : od + rd;\n    out.push({ date: date, workshop_id: wid, open_fresh: of, open_reclaim: orc, open_dirty: od,\n      recd_fresh: r2(bf - (of - uf - ifr)), recd_reclaim_ws: rw, recd_reclaim_tr: rt, recd_dirty: rd,\n      used_fresh: uf, used_reclaim: ur, issue_fresh: ifr, issue_reclaim: irc,\n      reclaim_adj: r2(br - (orc + rw + rt - ur - irc)), dirty_to_reclaim: r2(od + rd - bd) });\n  });\n  return out;\n}\n\n// TF repaired / damaged received (DTC) per division & KVA, and oil recovered per damaged transformer\nfunction parseCounts_(v, date, workshops) {\n  var KV = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];\n  var out = { tf: [], dtc: [], rec: [] }; var mode = null;\n  var wsBy = {}; workshops.forEach(function (w) { wsBy[String(w.name).toLowerCase().trim()] = w; });\n  // column holding \"Name of Workshop Division\" (moves between sheets)\n  var nc = -1;\n  for (var i = 0; i < v.length && nc < 0; i++) for (var j = 15; j < Math.min(v[i].length, 34); j++) if (/NAME OF WORKSHOP DIVISION/.test(norm_(v[i][j]))) { nc = j; break; }\n  // recovery list header\n  var H = null;\n  for (var i2 = 0; i2 < v.length && !H; i2++) {\n    var row = v[i2].map(norm_); var a = row.indexOf('ACTUAL OIL RECEIVED');\n    if (a >= 0) { var f = function (re) { for (var k = 0; k < row.length; k++) if (re.test(row[k])) return k; return -1; };\n      H = { row: i2, date: f(/DATE OF DTC/), ws: f(/NAME OF WORKSHOP$/), kva: f(/CAPACITY OF TX/), place: f(/PLACE OF DAM/), ss: f(/SUBSTATION/), div: f(/^DIVISION$/), tank: f(/TANK CAPACITY/), act: a, rem: f(/COMMENT|REASON/) }; }\n  }\n  v.forEach(function (r, i) {\n    if (nc >= 0) {\n      var t = norm_(r[nc]) + ' ' + norm_(r[nc + 1]);\n      if (/TRANSFORMER REPAIRED/.test(t)) mode = 'tf';\n      else if (/NO OF DTC/.test(t)) mode = 'dtc';\n      else if (/NAME OF WORKSHOP/.test(norm_(r[nc])) && typeof r[nc + 1] === 'number') mode = null;\n      var dv = norm_(r[nc]);\n      if (mode && DIVS.indexOf(dv) >= 0) KV.forEach(function (k, j) { var c = r[nc + 1 + j]; if (typeof c === 'number') out[mode].push({ date: date, division_id: dv, workshop_id: 0, kva: k, count: Math.round(c) }); });\n    }\n    if (H && i > H.row && H.ws >= 0 && typeof r[H.act] === 'number' && String(r[H.ws] || '').trim()) {\n      var w = wsBy[String(r[H.ws]).toLowerCase().trim()]; var d = norm_(r[H.div]);\n      var dd = r[H.date]; var kd = dd instanceof Date ? iso_(dd.getFullYear(), dd.getMonth() + 1, dd.getDate()) : (dateFromName_(String(dd || '')) || date);\n      out.rec.push({ date: kd, division_id: DIVS.indexOf(d) >= 0 ? d : (w ? w.division_id : null), workshop_id: w ? w.id : null, kva: Math.round(num_(r[H.kva])) || null,\n        place: String(r[H.place] || ''), substation: String(r[H.ss] || ''), tank_l: num_(r[H.tank]), recd_l: num_(r[H.act]), remarks: H.rem >= 0 ? String(r[H.rem] || '') : '', src_key: date + '|' + (i + 1) });\n    }\n  });\n  return out;\n}\n\n/* ---------------- Supabase REST ---------------- */\nfunction login_() {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {\n    method: 'post', contentType: 'application/json', muteHttpExceptions: true,\n    headers: { apikey: CONFIG.SUPABASE_KEY },\n    payload: JSON.stringify({ email: CONFIG.EMAIL, password: CONFIG.PASSWORD }),\n  });\n  if (r.getResponseCode() !== 200) throw new Error('Supabase login failed \u2014 check EMAIL / PASSWORD in CONFIG: ' + r.getContentText());\n  return JSON.parse(r.getContentText()).access_token;\n}\nfunction headers_(token) { return { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }; }\nfunction get_(token, path) {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: headers_(token), muteHttpExceptions: true });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase read failed: ' + r.getContentText());\n  return JSON.parse(r.getContentText());\n}\nfunction post_(token, path, rows) {\n  var h = headers_(token); h.Prefer = 'resolution=merge-duplicates,return=minimal';\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, {\n    method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(rows), muteHttpExceptions: true,\n  });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase write failed (' + path + '): ' + r.getContentText());\n}\n";
+  const PUSH_SCRIPT = "/**\n * PuVVNL Workshop Distributor \u2014 Google Sheets \u2192 Supabase PUSH SYNC\n * Runs inside Google (no browser settings needed). Reads the latest tabs of the\n * weekly material sheet and the daily oil sheet and writes them to Supabase.\n *\n * ONE-TIME SETUP\n *   1. Fill the 3 values marked  >>>  below (password of the app admin login).\n *   2. Save (Ctrl+S).\n *   3. Select function  installTrigger  in the toolbar \u2192 Run \u2192 Authorize \u2192 Allow.\n *      This does a FULL sync once and then syncs every 15 minutes automatically.\n */\n\nvar CONFIG = {\n  SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',\n  SUPABASE_KEY: 'sb_publishable_USDsMXkiOfJOa-vNLC6pTw_-uFa6yBl',\n  EMAIL: 'se.workshop@puvvnl.in',          // >>> app admin login e-mail\n  PASSWORD: 'PUT-YOUR-APP-PASSWORD-HERE',  // >>> app admin login password\n  MATERIAL_SHEET_ID: '1RgMpYs9T3Co8erwdngf9m83AgWorIWRwRHGY1i4tqaE',  // >>> weekly material sheet\n  OIL_SHEET_ID: '125KiABVCKsrK4uQlQCCIxfgF2C689hY9jCAJwr-noig',        // daily oil sheet\n  MATERIAL_TABS: 6,   // latest tabs read on each run (every 15 min)\n  OIL_TABS: 35,       // latest daily tabs read on each run (covers the whole month)\n  SYNC_MONTH: '',     // for syncMonth(): '2026-11' = read all tabs of that month ('' = current month)\n};\n\nvar DIVS = ['VARANASI', 'PRAYAGRAJ', 'MIRZAPUR', 'AZAMGARH', 'GORAKHPUR', 'BASTI'];\n\n/* ---------------- entry points ---------------- */\nfunction installTrigger() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(15).create();\n  fullSync();\n}\nfunction syncNow() { run_(false); }\nfunction fullSync() { run_(true); }\n// read every tab of one month (CONFIG.SYNC_MONTH, or current month)\nfunction syncMonth() { run_(false, CONFIG.SYNC_MONTH || Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM')); }\n\n/* ---------------- main ---------------- */\nfunction run_(all, month) {\n  var token = login_();\n  var materials = get_(token, 'materials?select=id,name');\n  var workshops = get_(token, 'workshops?select=id,name,division_id');\n  var m = syncKind_(token, 'material', CONFIG.MATERIAL_SHEET_ID, all ? 0 : CONFIG.MATERIAL_TABS, materials, workshops, month);\n  var o = syncKind_(token, 'oil', CONFIG.OIL_SHEET_ID, all ? 0 : CONFIG.OIL_TABS, materials, workshops, month);\n  var now = new Date().toISOString();\n  post_(token, 'settings?on_conflict=key', [\n    { key: 'gs_material_last', value: now }, { key: 'gs_oil_last', value: now },\n    { key: 'gs_push_info', value: 'Material ' + m.tabs + ' tabs / ' + m.rows + ' rows \u00b7 Oil ' + o.tabs + ' tabs / ' + o.rows + ' rows' },\n  ]);\n  Logger.log('Material: ' + JSON.stringify(m) + '\\nOil: ' + JSON.stringify(o));\n}\n\nfunction syncKind_(token, kind, sheetId, n, materials, workshops, month) {\n  var ss = SpreadsheetApp.openById(sheetId);\n  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })\n    .map(function (s) { return { s: s, d: dateFromName_(s.getName()) }; });\n  if (month) list = list.filter(function (x) { return x.d && String(x.d).slice(0, 7) === month; });\n  else if (n) list = list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n);\n  var res = { tabs: 0, rows: 0, skipped: [] };\n  list.forEach(function (x) {\n    var R = kind === 'material' ? 140 : 150, C = kind === 'material' ? 52 : 46;\n    var v = x.s.getRange(1, 1, Math.min(x.s.getMaxRows(), R), Math.min(x.s.getMaxColumns(), C)).getValues();\n    var rows = kind === 'material' ? parseWeekly_(v, x.s.getName(), materials) : parseOil_(v, x.s.getName(), workshops);\n    if (kind === 'oil' && rows.length) {\n      var cn = parseCounts_(v, rows[0].date, workshops);\n      if (cn.tf.length) post_(token, 'tf_repairs?on_conflict=date,division_id,workshop_id,kva', cn.tf);\n      if (cn.dtc.length) post_(token, 'dtc_counts?on_conflict=date,division_id,workshop_id,kva', cn.dtc);\n      if (cn.rec.length) post_(token, 'oil_recovery?on_conflict=src_key', cn.rec);\n    }\n    if (!rows.length) { res.skipped.push(x.s.getName()); return; }\n    var table = kind === 'material' ? 'weekly_stock?on_conflict=week_date,division_id,material_id' : 'oil_daily?on_conflict=date,workshop_id';\n    for (var i = 0; i < rows.length; i += 500) post_(token, table, rows.slice(i, i + 500));\n    res.tabs++; res.rows += rows.length;\n  });\n  return res;\n}\n\n/* ---------------- parsers (same rules as the app) ---------------- */\nfunction num_(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }\nfunction blank_(v) { return v === '' || v === null || v === undefined; }\nfunction norm_(s) { return String(s || '').toUpperCase().replace(/[\u201c\u201d\"']/g, '').replace(/\\s+/g, ' ').trim(); }\nfunction iso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }\nfunction dateFromName_(t) {\n  if (t instanceof Date) return Utilities.formatDate(t, 'Asia/Kolkata', 'yyyy-MM-dd');\n  var m = String(t || '').match(/(\\d{1,2})\\s*[.\\/-]\\s*(\\d{1,2})\\s*[.\\/-]\\s*(\\d{2,4})/);\n  if (!m) return null;\n  var d = +m[1], mo = +m[2], y = +m[3]; if (y < 100) y += 2000;\n  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;\n  return iso_(y, mo, d);\n}\n\nfunction parseWeekly_(v, name, materials) {\n  var date = dateFromName_(name) || dateFromName_((v[0] || []).join(' ')) || dateFromName_((v[1] || []).join(' '));\n  if (!date) return [];\n  var hi = -1;\n  for (var i = 0; i < v.length; i++) { if (v[i].some(function (c) { return norm_(c) === 'VARANASI'; })) { hi = i; break; } }\n  if (hi < 0) return [];\n  var hdr = v[hi].map(norm_);\n  var nc = hdr.findIndex(function (h) { return h.indexOf('NAME OF MATERIAL') >= 0; }); if (nc < 0) nc = 1;\n  var cols = {}; DIVS.forEach(function (d) { var k = hdr.indexOf(d); if (k >= 0) cols[d] = k; });\n  var byName = {}; materials.forEach(function (m) { byName[norm_(m.name)] = m.id; });\n  var out = [];\n  for (var r = hi + 1; r < v.length; r++) {\n    var row = v[r];\n    if (typeof row[0] !== 'number' || typeof row[nc] !== 'string' || !row[nc]) continue;\n    var mid = byName[norm_(row[nc])]; if (!mid) continue;\n    Object.keys(cols).forEach(function (d) {\n      var w = row[cols[d]], s = row[cols[d] + 1];\n      if (blank_(w) && blank_(s)) return;\n      out.push({ week_date: date, division_id: d, material_id: mid, workshop_qty: num_(w), store_qty: num_(s) });\n    });\n  }\n  return out;\n}\n\nfunction parseOil_(v, name, workshops) {\n  var nameDate = /\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}/.test(name) ? dateFromName_(name) : null;\n  var cell = ((v[0] || []).join(' ').match(/Date\\s*([0-9.\\/\\-]+)/i) || [])[1];\n  var date = nameDate || dateFromName_(cell);\n  if (!date) return [];\n  var byName = {}; workshops.forEach(function (w) { byName[String(w.name).toLowerCase().trim()] = w.id; });\n  var r2 = function (x) { return Math.round(x * 1000) / 1000; };\n  var out = [];\n  v.forEach(function (r) {\n    if (typeof r[0] !== 'number' || typeof r[1] !== 'string' || !r[1]) return;\n    var wid = byName[r[1].toLowerCase().trim()]; if (!wid) return;\n    var ins = [r[2], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[12], r[13]];\n    if (ins.every(blank_)) return;\n    var of = num_(r[2]), orc = num_(r[3]), od = num_(r[4]), rw = num_(r[6]), rt = num_(r[7]), rd = num_(r[8]);\n    var uf = num_(r[10]), ur = num_(r[11]), ifr = num_(r[12]), irc = num_(r[13]);\n    var hasBal = [r[15], r[16], r[17]].some(function (x) { return typeof x === 'number'; });\n    var bf = hasBal ? num_(r[15]) : of - uf - ifr, br = hasBal ? num_(r[16]) : orc + rw + rt - ur - irc, bd = hasBal ? num_(r[17]) : od + rd;\n    out.push({ date: date, workshop_id: wid, open_fresh: of, open_reclaim: orc, open_dirty: od,\n      recd_fresh: r2(bf - (of - uf - ifr)), recd_reclaim_ws: rw, recd_reclaim_tr: rt, recd_dirty: rd,\n      used_fresh: uf, used_reclaim: ur, issue_fresh: ifr, issue_reclaim: irc,\n      reclaim_adj: r2(br - (orc + rw + rt - ur - irc)), dirty_to_reclaim: r2(od + rd - bd) });\n  });\n  return out;\n}\n\n// TF repaired / damaged received (DTC) per division & KVA, and oil recovered per damaged transformer\nfunction parseCounts_(v, date, workshops) {\n  var KV = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];\n  var out = { tf: [], dtc: [], rec: [] }; var mode = null;\n  var wsBy = {}; workshops.forEach(function (w) { wsBy[String(w.name).toLowerCase().trim()] = w; });\n  // column holding \"Name of Workshop Division\" (moves between sheets)\n  var nc = -1;\n  for (var i = 0; i < v.length && nc < 0; i++) for (var j = 15; j < Math.min(v[i].length, 34); j++) if (/NAME OF WORKSHOP DIVISION/.test(norm_(v[i][j]))) { nc = j; break; }\n  // recovery list header\n  var H = null;\n  for (var i2 = 0; i2 < v.length && !H; i2++) {\n    var row = v[i2].map(norm_); var a = row.indexOf('ACTUAL OIL RECEIVED');\n    if (a >= 0) { var f = function (re) { for (var k = 0; k < row.length; k++) if (re.test(row[k])) return k; return -1; };\n      H = { row: i2, date: f(/DATE OF DTC/), ws: f(/NAME OF WORKSHOP$/), kva: f(/CAPACITY OF TX/), place: f(/PLACE OF DAM/), ss: f(/SUBSTATION/), div: f(/^DIVISION$/), tank: f(/TANK CAPACITY/), act: a, rem: f(/COMMENT|REASON/) }; }\n  }\n  v.forEach(function (r, i) {\n    if (nc >= 0) {\n      var t = norm_(r[nc]) + ' ' + norm_(r[nc + 1]);\n      if (/TRANSFORMER REPAIRED/.test(t)) mode = 'tf';\n      else if (/NO OF DTC/.test(t)) mode = 'dtc';\n      else if (/NAME OF WORKSHOP/.test(norm_(r[nc])) && typeof r[nc + 1] === 'number') mode = null;\n      var dv = norm_(r[nc]);\n      if (mode && DIVS.indexOf(dv) >= 0) KV.forEach(function (k, j) { var c = r[nc + 1 + j]; if (typeof c === 'number') out[mode].push({ date: date, division_id: dv, workshop_id: 0, kva: k, count: Math.round(c) }); });\n    }\n    if (H && i > H.row && H.ws >= 0 && typeof r[H.act] === 'number' && String(r[H.ws] || '').trim()) {\n      var w = wsBy[String(r[H.ws]).toLowerCase().trim()]; var d = norm_(r[H.div]);\n      var dd = r[H.date]; var kd = dd instanceof Date ? iso_(dd.getFullYear(), dd.getMonth() + 1, dd.getDate()) : (dateFromName_(String(dd || '')) || date);\n      out.rec.push({ date: kd, division_id: DIVS.indexOf(d) >= 0 ? d : (w ? w.division_id : null), workshop_id: w ? w.id : null, kva: Math.round(num_(r[H.kva])) || null,\n        place: String(r[H.place] || ''), substation: String(r[H.ss] || ''), tank_l: num_(r[H.tank]), recd_l: num_(r[H.act]), remarks: H.rem >= 0 ? String(r[H.rem] || '') : '', src_key: date + '|' + (i + 1) });\n    }\n  });\n  return out;\n}\n\n/* ---------------- Supabase REST ---------------- */\nfunction login_() {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {\n    method: 'post', contentType: 'application/json', muteHttpExceptions: true,\n    headers: { apikey: CONFIG.SUPABASE_KEY },\n    payload: JSON.stringify({ email: CONFIG.EMAIL, password: CONFIG.PASSWORD }),\n  });\n  if (r.getResponseCode() !== 200) throw new Error('Supabase login failed \u2014 check EMAIL / PASSWORD in CONFIG: ' + r.getContentText());\n  return JSON.parse(r.getContentText()).access_token;\n}\nfunction headers_(token) { return { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }; }\nfunction get_(token, path) {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: headers_(token), muteHttpExceptions: true });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase read failed: ' + r.getContentText());\n  return JSON.parse(r.getContentText());\n}\nfunction post_(token, path, rows) {\n  var h = headers_(token); h.Prefer = 'resolution=merge-duplicates,return=minimal';\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, {\n    method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(rows), muteHttpExceptions: true,\n  });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase write failed (' + path + '): ' + r.getContentText());\n}\n";
 
   const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
   const kpi = (k, v, n, cls = '') => `<div class="kpi ${cls}"><div class="k">${k}</div><span class="v">${v}</span>${n ? `<div class="n">${n}</div>` : ''}</div>`;
@@ -2314,11 +2349,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const keyItems = () => KEY.map(([re, label]) => ({ m: A.M.materials.find((x) => re.test(x.name)), label })).filter((x) => x.m);
 
   /* -------- shared data -------- */
-  async function latestStock() {
-    const wk = await A.latestWeek();
-    const rows = wk.complete ? await DB.all('weekly_stock', { eq: { week_date: wk.complete } }) : [];
+  async function latestStock(pick) {
+    const wk = await A.latestWeek(); const week = pick || wk.complete;
+    const rows = week ? await DB.all('weekly_stock', { eq: { week_date: week } }) : [];
     const by = {}; rows.forEach((r) => { (by[r.material_id] = by[r.material_id] || {})[r.division_id] = num(r.total_qty); });
-    return { week: wk.complete, status: wk.status, by };
+    return { week, status: wk.status, by };
   }
   const stockOf = (by, mid, d) => (by[mid] ? (d ? num(by[mid][d]) : Object.values(by[mid]).reduce((a, b) => a + num(b), 0)) : 0);
   // days of stock: stock ÷ (std weight after old-material use × DTs repaired per day × division share)
@@ -2348,9 +2383,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Dashboard',
     async render(el, prm) {
       const div = A.profile.role === 'division' ? A.profile.division_id : null;
-      const mon = prm.m || today().slice(0, 7);
-      const [yy, mm] = mon.split('-').map(Number); const mEnd = `${mon}-${String(new Date(yy, mm, 0).getDate()).padStart(2, '0')}`;
-      const from = `${mon}-01`, to = mEnd < today() ? mEnd : today();
+      const from = prm.from || A.monthStart(), to = prm.to || today();
       const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30 }), DB.all('distributions', { gte: { di_date: fyStart() } })]);
       const oilRows = od.complete ? await DB.all('oil_daily', { eq: { date: od.complete } }) : [];
       const freshWs = {}; oilRows.forEach((r) => { freshWs[r.workshop_id] = num(r.bal_fresh); });
@@ -2384,8 +2417,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             [...wss.map((w) => ({ w: esc(w.name), se: fmt(gws('SE Wire', w.id), 0), st: fmt(gws('Strip', w.id), 0), dp: fmt(gws('DPC Wire', w.id), 0), fo: fmt(freshWs[w.id] || 0, 0), pr: W.filter((x) => x.workshop_id === w.id && !x.received && num(x.qty) > 0).length })),
               { w: 'Store', se: fmt(gws('SE Wire', 0), 0), st: fmt(gws('Strip', 0), 0), dp: fmt(gws('DPC Wire', 0), 0), fo: '', pr: '' }])}</div>`;
       }
-      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button><button class="btn pri" onclick="location.hash='#/ir'">Upload Inspection Report</button>`);
-      else tools(`<button class="btn" id="gsync">⟳ Refresh</button>`);
+      const ex = '<button class="btn" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button>';
+      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}<button class="btn pri" onclick="location.hash='#/ir'">Upload Inspection Report</button>`);
+      else tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}`);
 
       const head = `<tr><th>Material</th>${divs.map((d) => `<th>${esc(A.divName(d))}</th>`).join('')}${div ? '' : '<th>Total</th>'}<th>Days</th></tr>`;
       const row = (label, m) => `<tr><th>${label}</th>${divs.map((d) => `<td class="n">${fmt(stockOf(st.by, m.id, d), 0)}</td>`).join('')}${div ? '' : `<td class="n"><b>${fmt(stockOf(st.by, m.id), 0)}</b></td>`}<td class="c">${dayCell(daysOf(scopeStock(m.id), m, sh(div)))}</td></tr>`;
@@ -2394,7 +2428,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         ${totRow('SE Wire', 'Total SE Wire')}${totRow('Strip', 'Total Strip')}${totRow('DPC Wire', 'Total DPC Wire')}</tbody></table></div>`;
       const low = A.M.materials.filter((m) => GROUPS.includes(m.grp)).map((m) => ({ m, s: scopeStock(m.id), d: daysOf(scopeStock(m.id), m, sh(div)) })).filter((x) => x.d != null && x.d < 30).sort((a, b) => a.d - b.d);
       const recS = await A.recoverySummary(from, to, div || '', 0); const aud = await A.oilAudit(from, to, div || '');
-      const mName = new Date(from + 'T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+      const mName = `${fd(from)} to ${fd(to)}`;
       const oilPanel = `<div class="panel"><div class="ph">Oil recovery · ${esc(mName)} <small>${fd(from)} – ${fd(to)}</small></div>${A.recoveryTable(recS.rows)}</div>
         <div class="panel"><div class="ph">Oil used in repairing · ${esc(mName)} <small>${fd(from)} – ${fd(to)}</small></div>${A.auditTable(aud)}</div>`;
       // EE: workshop-wise availability from workshop stock
@@ -2420,7 +2454,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           ${kpi('Stock sheet', st.week ? fd(st.week) : '—', latest && latest.divisions_filled < nDiv ? `Latest ${fd(latest.week_date)}: ${latest.divisions_filled}/${nDiv} filled` : '')}
           ${kpi('Google Sheet update', lastSync, '', 'd')}
         </div></div>
-      <div class="panel"><div class="row" style="align-items:flex-end"><label class="f">Month<input class="inp" type="month" id="dm" value="${mon}"></label></div></div>
+      <div class="panel"><div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="dfr" value="${from}"></label><label class="f">To<input class="inp" type="date" id="dto" value="${to}"></label></div></div>
       ${wsAvail || wsPanel}
       <div class="panel"><div class="ph">Wire &amp; strip availability <small>stock ${st.week ? fd(st.week) : '—'} · days of stock (red &lt; 30)</small></div>${avail}</div>
       ${oilPanel}
@@ -2435,7 +2469,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if (!confirm(linked.length ? `Delete this IR and its ${linked.length} allotment(s)?` : 'Delete this Inspection Report?')) return;
         A.busy(b, async () => { if (linked.length) await DB.del('distributions', { id: linked.map((x) => x.id) }); await DB.del('inspection_reports', { id }); A.toast('Deleted'); A.route(); });
       }; });
-      if ($('#dm')) $('#dm').onchange = () => A.go('#/dashboard?m=' + $('#dm').value);
+      const go2 = () => A.go(`#/dashboard?from=${$('#dfr').value}&to=${$('#dto').value}`);
+      $('#dfr').onchange = go2; $('#dto').onchange = go2;
+      const dparts = () => $$('#page .panel').filter((p) => $('table', p)).map((p) => ({ title: ($('.ph', p) || {}).textContent ? $('.ph', p).childNodes[0].textContent.trim() + ($('.ph small', p) ? ' · ' + $('.ph small', p).textContent : '') : '', table: $('table', p) }));
+      const dname = () => A.safeName(`Dashboard ${div ? A.divName(div) : 'PuVVNL'} ${fd(from)} to ${fd(to)}`);
+      $('#dxl').onclick = () => A.tablesExcel(dname() + '.xlsx', dparts().map((x) => ({ name: x.title.split('·')[0].trim(), title: x.title, table: x.table })));
+      const drep = () => A.reportHTML(`Dashboard · ${div ? A.divName(div) + ' Division' : 'PuVVNL Workshops'}`, `${fd(from)} to ${fd(to)}`, dparts().map((x) => ({ title: x.title, html: A.cleanTable(x.table) })));
+      $('#dpr').onclick = () => A.print(drep(), { multi: true });
+      $('#dpdf').onclick = (e) => A.busy(e.target, () => A.pdf(drep(), dname() + '.pdf', { multi: true }));
       if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
     },
   };
@@ -2587,8 +2628,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Stock & availability',
     async render(el, prm) {
       const tab = prm.tab || 'stock';
-      const st = await latestStock();
-      el.innerHTML = `<div class="pills">${[['stock', 'Stock & days'], ['excess', 'Get from other division']].map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/stock?tab=${k}">${t}</a>`).join('')}</div><div class="panel" id="sb"></div>`;
+      const st = await latestStock(prm.week);
+      el.innerHTML = `<div class="pills">${[['stock', 'Stock & days'], ['excess', 'Get from other division']].map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/stock?tab=${k}">${t}</a>`).join('')}</div>
+        <div class="panel"><div class="row"><label class="f">Stock sheet<select class="sel" id="swk">${st.status.map((s) => `<option value="${s.week_date}" ${s.week_date === st.week ? 'selected' : ''}>${fd(s.week_date)} · ${s.divisions_filled}/${A.M.divisions.length} divisions</option>`).join('')}</select></label></div></div><div class="panel" id="sb"></div>`;
+      $('#swk').onchange = () => A.go(`#/stock?tab=${tab}&week=${$('#swk').value}`);
       const B = $('#sb'); const divs = A.M.divIds;
       if (tab === 'stock') {
         let body = ''; let grp = null;
@@ -3259,6 +3302,159 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     ['rf', 'rt', 'rws'].forEach((id) => { $('#' + id).onchange = () => A.busy(null, load); });
     if ($('#rdv')) $('#rdv').onchange = () => { fillWs(); A.busy(null, load); };
     await load();
+  };
+})();
+
+</script>
+<script>
+/* ===== pages4.js ===== */
+/* pages4.js — Audit (material & oil) in the circle Excel format, with Excel / Print / PDF. */
+(function () {
+  'use strict';
+  const A = window.App, E = A.E, DB = A.DB;
+  const { $, $$, esc, fmt, fd, today } = A;
+  const P = A.pages;
+  const num = E.num;
+  const tools = (html) => { $('#ptools').innerHTML = html; };
+  const KVAS = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];
+  const dcell = (v) => `<b style="color:${v > 0.5 ? '#c92a2a' : v < -0.5 ? '#1d6b33' : 'inherit'}">${v > 0.5 ? '+' : ''}${fmt(v, 0)}</b>`;
+  const n0 = (v) => fmt(v, 0);
+
+  // TF counts per kva for a division (or one workshop) in a period — workshop rows win over division total
+  function countsFor(tf, div, wsId) {
+    const dl = tf.filter((r) => r.division_id === div); const wsLevel = dl.some((r) => r.workshop_id > 0);
+    const l = wsId != null ? (wsLevel ? dl.filter((r) => r.workshop_id === wsId) : null) : (wsLevel ? dl.filter((r) => r.workshop_id > 0) : dl.filter((r) => !r.workshop_id));
+    if (!l) return null;
+    const c = {}; l.forEach((r) => { c[r.kva] = (c[r.kva] || 0) + num(r.count); }); return c;
+  }
+  const addC = (a, b) => { if (!b) return a; KVAS.forEach((k) => { a[k] = (a[k] || 0) + (b[k] || 0); }); return a; };
+  const stdMat = (mid, c) => (c ? A.M.std.filter((s) => s.material_id === mid).reduce((a, s) => a + num(s.qty) * (c[s.kva] || 0), 0) : null);
+
+  P.audit = {
+    title: 'Audit (material & oil)',
+    async render(el, prm) {
+      const fixed = A.profile.role === 'division' ? A.profile.division_id : null;
+      const S = { from: prm.from || A.monthStart(), to: prm.to || today(), div: fixed || prm.div || '', open: prm.open || '', close: prm.close || '' };
+      tools('<button class="btn" id="axl">Excel</button><button class="btn" id="apr">Print</button><button class="btn pri" id="apdf">PDF</button>');
+      const status = await A.weeklyStatus();
+      el.innerHTML = `<div class="panel"><div class="row">
+          <label class="f">From<input class="inp" type="date" id="af" value="${S.from}"></label>
+          <label class="f">To<input class="inp" type="date" id="at" value="${S.to}"></label>
+          <label class="f">Division${fixed ? `<input class="inp" value="${esc(A.divName(fixed))}" disabled>` : `<select class="sel" id="adv"><option value="">All Divisions</option>${A.M.divisions.map((d) => `<option value="${d.id}" ${d.id === S.div ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`}</label>
+          <label class="f">Opening stock sheet<select class="sel" id="aop"></select></label>
+          <label class="f">Closing stock sheet<select class="sel" id="acl"></select></label></div></div>
+        <div id="ares"></div>`;
+      const scope = () => (S.div ? [S.div] : A.M.divIds);
+      function fillSheets(auto) {
+        const ok = status.filter((s) => scope().every((d) => (s.filled || []).includes(d))).map((s) => s.week_date).sort();
+        const le = (d) => ok.filter((w) => w <= d).pop();
+        if (auto || !ok.includes(S.open)) S.open = le(S.from) || ok[0] || '';
+        if (auto || !ok.includes(S.close)) S.close = le(S.to) || ok[ok.length - 1] || '';
+        const opt = (v) => ok.slice().reverse().map((w) => `<option value="${w}" ${w === v ? 'selected' : ''}>${fd(w)}</option>`).join('') || '<option value="">—</option>';
+        $('#aop').innerHTML = opt(S.open); $('#acl').innerHTML = opt(S.close);
+      }
+      let OUT = [];
+      async function load() {
+        S.from = $('#af').value; S.to = $('#at').value; S.open = $('#aop').value; S.close = $('#acl').value;
+        const divs = scope();
+        const [w1, w2, lines, tf, oil] = await Promise.all([
+          S.open ? DB.all('weekly_stock', { eq: { week_date: S.open } }) : [], S.close ? DB.all('weekly_stock', { eq: { week_date: S.close } }) : [],
+          DB.all('distribution_lines', { eq: { received: true }, gte: { received_date: S.from }, lte: { received_date: S.to } }),
+          DB.all('tf_repairs', { gte: { date: S.from }, lte: { date: S.to } }),
+          DB.all('oil_daily', { gte: { date: S.from }, lte: { date: S.to } }),
+        ]);
+        const dids = [...new Set(lines.map((l) => l.distribution_id))];
+        const dists = dids.length ? await DB.all('distributions', { in: { id: dids } }) : [];
+        const recdMat = (mid, dv) => lines.filter((l) => dv.includes(l.division_id) && (dists.find((d) => d.id === l.distribution_id) || {}).material_id === mid).reduce((a, l) => a + num(l.recd_qty ?? l.qty), 0);
+        const stk = (rows, mid, dv) => rows.filter((r) => r.material_id === mid && dv.includes(r.division_id)).reduce((a, r) => a + num(r.total_qty), 0);
+        let cnt = {}; divs.forEach((d) => addC(cnt, countsFor(tf, d)));
+        const hasStd = divs.some((d) => Object.keys(countsFor(tf, d) || {}).length);
+        OUT = [];
+        const title = S.div ? A.divName(S.div) : 'All Divisions';
+        // ---------- material ----------
+        const matTable = (label, getO, getR, getC, getS, o1, o2) => {
+          let body = ''; let grp = null; let G = null; let sl = 0;
+          const flush = () => { if (G && G.n && G.u.size === 1) body += `<tr class="tot"><td></td><th>Total ${esc(grp)}</th><td></td><td class="n">${n0(G.o)}</td><td class="n">${n0(G.r)}</td><td class="n">${n0(G.o + G.r)}</td><td class="n">${n0(G.c)}</td><td class="n">${n0(G.o + G.r - G.c)}</td><td class="n">${G.s == null ? '—' : n0(G.s)}</td><td class="n">${G.s == null ? '—' : dcell(G.o + G.r - G.c - G.s)}</td></tr>`; };
+          A.M.materials.filter((m) => m.active !== false).forEach((m) => {
+            const o = getO(m.id), r = getR(m.id), c = getC(m.id), s = getS(m.id);
+            if (!o && !r && !c && !s) return;
+            if (m.grp !== grp) { flush(); grp = m.grp; G = { o: 0, r: 0, c: 0, s: 0, n: 0, u: new Set() }; body += `<tr class="grp"><th colspan="10">${esc(grp || '')}</th></tr>`; }
+            G.u.add(String(m.unit || '').toUpperCase()); G.o += o; G.r += r; G.c += c; G.s = s == null || G.s == null ? null : G.s + s; G.n++;
+            const h = o + r - c;
+            body += `<tr><td class="n">${++sl}</td><th>${esc(m.name)}</th><td>${esc(m.unit || '')}</td><td class="n">${n0(o)}</td><td class="n">${n0(r)}</td><td class="n">${n0(o + r)}</td><td class="n">${n0(c)}</td><td class="n">${n0(h)}</td><td class="n">${s == null ? '—' : n0(s)}</td><td class="n">${s == null ? '—' : dcell(h - s)}</td></tr>`;
+          });
+          flush();
+          return `<div class="tw"><table class="t"><thead><tr><th>Sl No</th><th>Name of Material</th><th>Unit</th><th>Opening Balance as on ${fd(o1)}</th><th>Material Received During this Period</th><th>Total</th><th>Total Balance as on ${fd(o2)} in Workshop &amp; Store</th><th>Consumed as per Weekly Balance (Opening &amp; Closing)</th><th>Consumption as per Standard</th><th>Difference (Consumed − Standard)</th></tr>
+            <tr><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6=4+5</th><th>7</th><th>8=6-7</th><th>9</th><th>10=8-9</th></tr></thead><tbody>${body || '<tr><th colspan="10">No data</th></tr>'}</tbody></table></div>`;
+        };
+        OUT.push({ key: 'Material', title: `Material availability & balance position · ${title} · ${fd(S.from)} to ${fd(S.to)}`,
+          html: matTable(title, (mid) => stk(w1, mid, divs), (mid) => recdMat(mid, divs), (mid) => stk(w2, mid, divs), (mid) => (hasStd ? stdMat(mid, cnt) : null), S.open, S.close) });
+        // workshop-wise material (division filter + workshop stock)
+        if (S.div) {
+          const weeks = (await A.wsWeeks(S.div)).slice().sort();
+          const v1 = weeks.filter((w) => w <= S.from).pop() || weeks[0]; const v2 = weeks.filter((w) => w <= S.to).pop();
+          if (v1 && v2 && v2 >= v1) {
+            const [m1, m2] = [await A.wsStockMap(S.div, v1), await A.wsStockMap(S.div, v2)];
+            const al = await DB.all('ws_allotments', { eq: { division_id: S.div, received: true }, gte: { received_date: S.from }, lte: { received_date: S.to } });
+            [...A.wsOf(S.div), { id: 0, name: 'Store' }].forEach((w) => {
+              const c = w.id ? countsFor(tf, S.div, w.id) : null;
+              OUT.push({ key: 'Material ' + w.name, title: `Material audit · ${w.name} workshop · ${fd(S.from)} to ${fd(S.to)}`,
+                html: matTable(w.name, (mid) => num((m1[mid] || {})[w.id]), (mid) => al.filter((x) => x.workshop_id === w.id && x.material_id === mid).reduce((a, x) => a + num(x.qty), 0), (mid) => num((m2[mid] || {})[w.id]), (mid) => (c ? stdMat(mid, c) : null), v1, v2) });
+            });
+          }
+        }
+        // ---------- oil ----------
+        const tank = A.oilTank(); const fstd = {}; (A.M.oil_std || []).forEach((r) => { fstd[r.kva] = num(r.litre); });
+        const oilOne = (ids) => {
+          const z = { oF: 0, oR: 0, oD: 0, rF: 0, rR: 0, rD: 0, cF: 0, cR: 0, cD: 0 };
+          ids.forEach((id) => {
+            const l = oil.filter((r) => r.workshop_id === id).sort((a, b) => (a.date < b.date ? -1 : 1)); if (!l.length) return;
+            z.oF += num(l[0].open_fresh); z.oR += num(l[0].open_reclaim); z.oD += num(l[0].open_dirty);
+            const e = l[l.length - 1]; z.cF += num(e.bal_fresh); z.cR += num(e.bal_reclaim); z.cD += num(e.bal_dirty);
+            l.forEach((r) => { z.rF += num(r.recd_fresh); z.rR += num(r.recd_reclaim_ws) + num(r.recd_reclaim_tr) + num(r.reclaim_adj); z.rD += num(r.recd_dirty); });
+          });
+          return z;
+        };
+        const oilStd = (c) => (c ? { F: KVAS.reduce((a, k) => a + (c[k] || 0) * (fstd[k] || 0), 0), T: KVAS.reduce((a, k) => a + (c[k] || 0) * (tank[k] || 0), 0) } : null);
+        const oilRow = (sl, name, z, sd, tot) => {
+          const uF = z.oF + z.rF - z.cF, uR = z.oR + z.rR - z.cR, uD = z.oD + z.rD - z.cD; const sF = sd ? sd.F : null, sT = sd ? sd.T : null, sR = sd ? sT - sF : null;
+          const q = (v) => `<td class="n">${n0(v)}</td>`; const s = (v) => `<td class="n">${v == null ? '—' : n0(v)}</td>`; const d = (u, v) => `<td class="n">${v == null ? '—' : dcell(u - v)}</td>`;
+          return `<tr class="${tot ? 'tot' : ''}"><td class="n">${sl}</td><th>${esc(name)}</th>${q(z.oF)}${q(z.oR)}${q(z.oD)}${q(z.oF + z.oR + z.oD)}${q(z.rF)}${q(z.rR)}${q(z.rD)}${q(z.rF + z.rR + z.rD)}${q(z.cF)}${q(z.cR)}${q(z.cD)}${q(z.cF + z.cR + z.cD)}${q(uF)}${q(uR)}${q(uD)}${q(uF + uR + uD)}${s(sF)}${s(sR)}<td class="n">—</td>${s(sT)}${d(uF, sF)}${d(uR, sR)}<td class="n">—</td>${d(uF + uR, sT)}</tr>`;
+        };
+        const sum = (a, b) => { Object.keys(b).forEach((k) => { a[k] = (a[k] || 0) + b[k]; }); return a; };
+        let orows = ''; const TZ = {}; let TS = { F: 0, T: 0 }; let sl = 0; let stdAll = true;
+        if (S.div) {
+          A.wsOf(S.div).forEach((w) => { const z = oilOne([w.id]); const sd = oilStd(countsFor(tf, S.div, w.id)); orows += oilRow(++sl, w.name, z, sd); });
+          const sd = oilStd(countsFor(tf, S.div)); orows += oilRow('', `${A.divName(S.div)} total`, oilOne(A.wsOf(S.div).map((w) => w.id)), sd, true);
+        } else {
+          A.M.divisions.forEach((d) => { const z = oilOne(A.wsOf(d.id).map((w) => w.id)); const sd = oilStd(countsFor(tf, d.id)); sum(TZ, z); if (sd) { TS.F += sd.F; TS.T += sd.T; } else stdAll = false; orows += oilRow(++sl, d.name, z, sd); });
+          orows += oilRow('', 'Total', TZ, TS, true);
+        }
+        const g4 = (t) => `<th colspan="4">${t}</th>`; const sub = '<th>Fresh Oil</th><th>Reclaim</th><th>Dirty</th><th>Total</th>';
+        OUT.push({ key: 'Oil', title: `Oil audit at workshops · ${title} · ${fd(S.from)} to ${fd(S.to)}`,
+          html: `<div class="tw"><table class="t"><thead><tr><th rowspan="2">S.No</th><th rowspan="2">${S.div ? 'Workshop' : 'Workshop Division'}</th>${g4('Availability ' + fd(S.from))}${g4('Received Oil')}${g4('Availability on ' + fd(S.to))}${g4('Consumption as per Opening &amp; Closing Balance')}${g4('Consumption as per Standard')}${g4('Difference Consumption &amp; Standard')}</tr><tr>${sub.repeat(6)}</tr></thead><tbody>${orows}</tbody></table></div>` });
+        void stdAll;
+        // ---------- transformer repaired ----------
+        let trows = ''; const TT = {}; sl = 0;
+        const trow = (s, name, c, tot) => `<tr class="${tot ? 'tot' : ''}"><td class="n">${s}</td><th>${esc(name)}</th>${KVAS.map((k) => `<td class="n">${c ? fmt(c[k] || 0) : '—'}</td>`).join('')}<td class="n"><b>${c ? fmt(KVAS.reduce((a, k) => a + (c[k] || 0), 0)) : '—'}</b></td></tr>`;
+        if (S.div) { A.wsOf(S.div).forEach((w) => { trows += trow(++sl, w.name, countsFor(tf, S.div, w.id)); }); trows += trow('', `${A.divName(S.div)} total`, countsFor(tf, S.div), true); }
+        else { A.M.divisions.forEach((d) => { const c = countsFor(tf, d.id); addC(TT, c); trows += trow(++sl, d.name, c); }); trows += trow('', 'TOTAL', TT, true); }
+        OUT.push({ key: 'Transformer Repaired', title: `Transformer repaired · ${title} · from ${fd(S.from)} to ${fd(S.to)}`,
+          html: `<div class="tw"><table class="t"><thead><tr><th>S. No.</th><th>Workshop Division</th>${KVAS.map((k) => `<th>${k} KVA</th>`).join('')}<th>Total</th></tr></thead><tbody>${trows}</tbody></table></div>` });
+        $('#ares').innerHTML = OUT.map((o, i) => `<div class="panel" data-sec="${i}"><div class="ph">${esc(o.title)}</div>${o.html}</div>`).join('');
+      }
+      fillSheets(!S.open);
+      $('#af').onchange = $('#at').onchange = () => { S.from = $('#af').value; S.to = $('#at').value; fillSheets(true); A.busy(null, load); };
+      if ($('#adv')) $('#adv').onchange = () => { S.div = $('#adv').value; fillSheets(true); A.busy(null, load); };
+      $('#aop').onchange = $('#acl').onchange = () => A.busy(null, load);
+      const parts = () => $$('#ares .panel').map((p) => ({ title: OUT[+p.dataset.sec].title, key: OUT[+p.dataset.sec].key, table: $('table', p) }));
+      const fname = () => A.safeName(`Audit ${S.div ? A.divName(S.div) : 'All'} ${fd(S.from)} to ${fd(S.to)}`);
+      $('#axl').onclick = () => A.tablesExcel(fname() + '.xlsx', parts().map((p) => ({ name: p.key, title: p.title, table: p.table })));
+      const rep = () => A.reportHTML('Audit of material & oil', `${fd(S.from)} to ${fd(S.to)}`, parts().map((p) => ({ title: p.title, html: A.cleanTable(p.table) })));
+      $('#apr').onclick = () => A.print(rep(), { multi: true });
+      $('#apdf').onclick = (e) => A.busy(e.target, () => A.pdf(rep(), fname() + '.pdf', { multi: true }));
+      await load();
+    },
   };
 })();
 
