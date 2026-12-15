@@ -751,7 +751,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       weekly_stock: ['week_date', 'division_id', 'material_id'], oil_daily: ['date', 'workshop_id'],
       consumption: ['id'], inspection_reports: ['id'], ir_items: ['id'], distributions: ['id'], distribution_lines: ['id'],
       group_std: ['grp', 'kva'], ws_allotments: ['id'], tf_repairs: ['date', 'division_id', 'workshop_id', 'kva'], letters: ['id'],
-      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'],
+      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'],
     };
     let S = null;
     try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
@@ -769,7 +769,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['consumption', 'inspection_reports', 'ir_items', 'distributions', 'distribution_lines'].forEach((t) => { S[t] = []; });
     }
     if (!S.group_std) S.group_std = JSON.parse(JSON.stringify(window.SEED.group_std || []));
-    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance'].forEach((t) => { S[t] = S[t] || []; });
+    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period'].forEach((t) => { S[t] = S[t] || []; });
     (S.materials || []).forEach((m) => { const sm = (window.SEED.materials || []).find((x) => x.id === m.id); if (sm && m.std_after == null) { m.std_per_dt = sm.std_per_dt; m.std_after = sm.std_after; m.dts_per_day = sm.dts_per_day; } });
     (S.workshops || []).forEach((w) => { const sw = (window.SEED.workshops || []).find((x) => x.id === w.id); if (sw && w.alloc_pct == null) w.alloc_pct = sw.alloc_pct; });
     const FILES = {};
@@ -2367,7 +2367,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   // oil vs standard for a period: recovery (damaged DTs × tank × std%) and oil used (repaired × tank)
   async function oilVsStd(from, to, divs) {
     const tank = A.oilTank(); const pct = A.recPct();
-    const [dtc, tf, oil] = await Promise.all([DB.all('dtc_counts', { gte: { date: from }, lte: { date: to } }), DB.all('tf_repairs', { gte: { date: from }, lte: { date: to } }), DB.all('oil_daily', { gte: { date: from }, lte: { date: to } })]);
+    const [dtc, tf, oil] = await Promise.all([DB.all('dtc_counts', { gte: { date: from }, lte: { date: to } }), A.tfCounts(from, to), DB.all('oil_daily', { gte: { date: from }, lte: { date: to } })]);
     const lit = (list) => list.reduce((a, r) => a + num(r.count) * (tank[r.kva] || 0), 0);
     const cnt = (list) => list.reduce((a, r) => a + num(r.count), 0);
     const pick = (list, d, wid) => { const dl = list.filter((r) => r.division_id === d); const wsl = dl.some((r) => r.workshop_id > 0); return wid == null ? (wsl ? dl.filter((r) => r.workshop_id > 0) : dl.filter((r) => !r.workshop_id)) : (wsl ? dl.filter((r) => r.workshop_id === wid) : null); };
@@ -2686,7 +2686,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const countsOf = (rows) => { const c = {}; rows.forEach((r) => { c[r.kva] = (c[r.kva] || 0) + num(r.count); }); return c; };
   const expOf = (cnt) => { const e = {}; [...GROUPS, 'Oil'].forEach((g) => { e[g] = KVAS.reduce((a, k) => a + (cnt[k] || 0) * STDQ(g, k), 0); }); return e; };
   async function periodCheck(d1, d2, onlyDiv) {
-    const tf = await DB.all('tf_repairs', { gte: { date: d1 }, lte: { date: d2 } });
+    const tf = await A.tfCounts(d1, d2);
     const status = await A.weeklyStatus();
     const weekFor = (div, date) => (status.filter((s) => s.week_date <= date && (s.filled || []).includes(div))[0] || {}).week_date;
     const grpIds = (g) => new Set(A.M.materials.filter((x) => x.grp === g).map((x) => x.id));
@@ -2758,60 +2758,50 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const B = $('#tb', el);
       if (tab === 'enter') {
         const fixedDiv = myDiv(); const fixedWs = role === 'workshop' ? A.profile.workshop_id : null;
-        // rows: SE → divisions (division total), EE → own workshops, JE → own workshop
-        const rowsDef = () => (fixedWs ? [{ div: A.profile.division_id, ws: fixedWs, name: wsName(fixedWs) }]
+        const R = fixedWs ? [{ div: A.profile.division_id, ws: fixedWs, name: wsName(fixedWs) }]
           : fixedDiv ? A.wsOf(fixedDiv).map((w) => ({ div: fixedDiv, ws: w.id, name: w.name }))
-          : A.M.divisions.map((d) => ({ div: d.id, ws: 0, name: d.name.toUpperCase() })));
-        const R = rowsDef();
+          : A.M.divisions.map((d) => ({ div: d.id, ws: 0, name: d.name.toUpperCase() }));
         const head = `<tr><th>S. No.</th><th>Workshop Division</th>${KVAS.map((k) => `<th>${k} KVA</th>`).join('')}<th>Total</th></tr>`;
-        B.innerHTML = `<div class="panel"><div class="row">
-          <label class="f">Date<input class="inp" type="date" id="td" value="${today()}"></label></div>
+        B.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">
+            <label class="f">From<input class="inp" type="date" id="pf" value="${from0}"></label><label class="f">To<input class="inp" type="date" id="pt" value="${to0}"></label>
+            <button class="btn" id="pxl">Excel</button><button class="btn" id="ppr">Print</button></div>
           <div class="ph" style="margin-top:14px" id="klabel"></div>
           <div class="tw"><table class="t" id="tgrid"><thead>${head}</thead><tbody>
             ${R.map((r, i) => `<tr data-i="${i}"><td class="n">${i + 1}</td><th>${esc(r.name)}</th>${KVAS.map((k) => `<td class="edit"><input data-k="${k}" inputmode="numeric"></td>`).join('')}<td class="n" data-rt="${i}">0</td></tr>`).join('')}
             <tr class="tot"><td></td><th>TOTAL</th>${KVAS.map((k) => `<td class="n" data-ct="${k}">0</td>`).join('')}<td class="n" id="gt">0</td></tr></tbody></table></div>
           <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="tsave">Save</button></div></div>
-          <div class="panel"><div class="row" style="align-items:flex-end">
-            <label class="f">From<input class="inp" type="date" id="pf" value="${from0}"></label><label class="f">To<input class="inp" type="date" id="pt" value="${to0}"></label>
-            <button class="btn" id="pxl">Excel</button><button class="btn" id="ppr">Print</button></div><div id="tmon" style="margin-top:10px"></div></div>`;
-        const kind = () => 'tf_repairs';
+          <div class="panel" id="plist"></div>`;
         const tot = () => {
           let g = 0; const ct = {};
           $$('#tgrid tr[data-i]').forEach((tr) => { const s = $$('input[data-k]', tr).reduce((a, i) => { const v = num(i.value); ct[i.dataset.k] = (ct[i.dataset.k] || 0) + v; return a + v; }, 0); $(`[data-rt="${tr.dataset.i}"]`).textContent = fmt(s); g += s; });
           KVAS.forEach((k) => { $(`[data-ct="${k}"]`).textContent = fmt(ct[k] || 0); }); $('#gt').textContent = fmt(g);
         };
-        async function loadDay() {
-          $('#klabel').textContent = `Transformer Repaired · Date ${fd($('#td').value)}`;
-          const rows = await DB.all(kind(), { eq: { date: $('#td').value } });
-          $$('#tgrid tr[data-i]').forEach((tr) => { const r0 = R[+tr.dataset.i]; $$('input[data-k]', tr).forEach((i) => { const x = rows.find((y) => y.division_id === r0.div && Number(y.workshop_id || 0) === r0.ws && y.kva === Number(i.dataset.k)); i.value = x ? x.count : ''; }); });
-          tot();
-        }
-        let SUM = [];
-        const sumTable = (title, list) => { let g = {}; let sl = 0;
-          const body = list.map((s) => { KVAS.forEach((k) => { g[k] = (g[k] || 0) + (s.c[k] || 0); }); return `<tr><td class="n">${++sl}</td><th>${esc(s.n)}</th>${KVAS.map((k) => `<td class="n">${fmt(s.c[k] || 0)}</td>`).join('')}<td class="n"><b>${fmt(KVAS.reduce((a, k) => a + (s.c[k] || 0), 0))}</b></td></tr>`; }).join('');
-          return `<div class="ph" style="margin-top:12px">${title}</div><div class="tw"><table class="t"><thead>${head}</thead><tbody>${body}<tr class="tot"><td></td><th>TOTAL</th>${KVAS.map((k) => `<td class="n">${fmt(g[k] || 0)}</td>`).join('')}<td class="n">${fmt(KVAS.reduce((a, k) => a + (g[k] || 0), 0))}</td></tr></tbody></table></div>`; };
-        async function loadPeriod() {
+        const mine = (r) => R.some((x) => x.div === r.division_id && x.ws === (Number(r.workshop_id) || 0));
+        async function load() {
           const d1 = $('#pf').value, d2 = $('#pt').value;
-          const rep = await DB.all('tf_repairs', { gte: { date: d1 }, lte: { date: d2 } });
-          const agg = (rows) => R.map((r0) => {
-            const dl = rows.filter((x) => x.division_id === r0.div); const wsLevel = dl.some((x) => x.workshop_id > 0);
-            const l = r0.ws ? dl.filter((x) => x.workshop_id === r0.ws) : (wsLevel ? dl.filter((x) => x.workshop_id > 0) : dl.filter((x) => !x.workshop_id));
-            const c = {}; l.forEach((x) => { c[x.kva] = (c[x.kva] || 0) + num(x.count); }); return { n: r0.name, c };
-          });
-          SUM = [{ t: 'Transformer Repaired', l: agg(rep) }];
-          $('#tmon').innerHTML = SUM.map((s) => sumTable(`${s.t} · from ${fd(d1)} to ${fd(d2)}`, s.l)).join('');
+          $('#klabel').textContent = `Transformer Repaired · from ${fd(d1)} to ${fd(d2)}`;
+          const rows = await DB.all('tf_period', { eq: { from_date: d1, to_date: d2 } });
+          $$('#tgrid tr[data-i]').forEach((tr) => { const r0 = R[+tr.dataset.i]; $$('input[data-k]', tr).forEach((i) => { const x = rows.find((y) => y.division_id === r0.div && (Number(y.workshop_id) || 0) === r0.ws && y.kva === Number(i.dataset.k)); i.value = x ? x.count : ''; }); });
+          tot();
+          // saved periods
+          const all = (await DB.all('tf_period', { order: ['to_date', false] })).filter(mine);
+          const P2 = {}; all.forEach((r) => { const k = r.from_date + '|' + r.to_date; P2[k] = (P2[k] || 0) + num(r.count); });
+          $('#plist').innerHTML = `<div class="ph">Saved periods</div>${A.table([{ t: 'S. No.', k: 's', n: 1 }, { t: 'From', k: 'f' }, { t: 'To', k: 't' }, { t: 'Total repaired', k: 'n', n: 1 }, { t: '', k: 'x' }],
+            Object.entries(P2).map(([k, n], i) => { const [f, t] = k.split('|'); return { s: i + 1, f: fd(f), t: fd(t), n: fmt(n), x: `<button class="btn sm" data-po="${k}">Open</button> <button class="btn sm" data-pd="${k}">Delete</button>` }; }))}`;
+          $$('[data-po]').forEach((b) => { b.onclick = () => { const [f, t] = b.dataset.po.split('|'); $('#pf').value = f; $('#pt').value = t; A.busy(null, load); window.scrollTo(0, 0); }; });
+          $$('[data-pd]').forEach((b) => { b.onclick = () => { const [f, t] = b.dataset.pd.split('|'); if (confirm(`Delete repairing count ${fd(f)} to ${fd(t)}?`)) A.busy(b, async () => { for (const r0 of R) await DB.del('tf_period', { from_date: f, to_date: t, division_id: r0.div, workshop_id: r0.ws }); load(); }); }; });
         }
         $$('#tgrid input[data-k]').forEach((i) => { i.oninput = tot; });
-        $('#td').onchange = () => A.busy(null, loadDay);
-        $('#pf').onchange = $('#pt').onchange = () => A.busy(null, loadPeriod);
+        $('#pf').onchange = $('#pt').onchange = () => A.busy(null, load);
         $('#tsave').onclick = (e) => A.busy(e.target, async () => {
-          const rows = []; $$('#tgrid tr[data-i]').forEach((tr) => { const r0 = R[+tr.dataset.i]; $$('input[data-k]', tr).forEach((i) => rows.push({ date: $('#td').value, division_id: r0.div, workshop_id: r0.ws, kva: Number(i.dataset.k), count: Math.round(num(i.value)) })); });
-          await DB.upsert(kind(), rows, 'date,division_id,workshop_id,kva'); A.toast('Saved'); loadPeriod();
+          const d1 = $('#pf').value, d2 = $('#pt').value; if (!d1 || !d2 || d2 < d1) throw new Error('Select From and To date');
+          const rows = []; $$('#tgrid tr[data-i]').forEach((tr) => { const r0 = R[+tr.dataset.i]; $$('input[data-k]', tr).forEach((i) => rows.push({ from_date: d1, to_date: d2, division_id: r0.div, workshop_id: r0.ws, kva: Number(i.dataset.k), count: Math.round(num(i.value)) })); });
+          await DB.upsert('tf_period', rows, 'from_date,to_date,division_id,workshop_id,kva'); A.toast('Saved'); load();
         });
         const pTitle = () => `from ${fd($('#pf').value)} to ${fd($('#pt').value)}`;
-        $('#pxl').onclick = () => A.tablesExcel(A.safeName(`TF count ${pTitle()}`) + '.xlsx', $$('#tmon table').map((t, i) => ({ name: SUM[i].t, title: `${SUM[i].t} · ${pTitle()}`, table: t })));
-        $('#ppr').onclick = () => A.print(A.reportHTML('Transformer repairing', pTitle(), $$('#tmon table').map((t, i) => ({ title: SUM[i].t, html: A.cleanTable(t) }))), { multi: true });
-        await loadDay(); await loadPeriod();
+        $('#pxl').onclick = () => A.tablesExcel(A.safeName(`TF repaired ${pTitle()}`) + '.xlsx', [{ name: 'Transformer Repaired', title: `Transformer Repaired · ${pTitle()}`, table: $('#tgrid') }]);
+        $('#ppr').onclick = () => A.print(A.reportHTML('Transformer Repaired', pTitle(), [{ title: `Transformer Repaired · ${pTitle()}`, html: A.cleanTable($('#tgrid')) }]), { multi: true });
+        await load();
       } else {
         const fixed = A.profile.role === 'division' ? A.profile.division_id : null;
         B.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="cf" value="${from0}"></label><label class="f">To<input class="inp" type="date" id="ct" value="${to0}"></label><button class="btn navy" id="cgo">Show</button></div></div><div id="cres"></div>`;
@@ -2901,6 +2891,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   A.tankerSizes = () => String(A.M.set.tanker_sizes || '11,18,29,36').split(',').map(num).filter((x) => x > 0);
 
 
+
+  /* ---------- TF repaired counts (entered for a period) ---------- */
+  // periods saved inside [d1, d2]; an exact d1–d2 entry wins for that division / workshop
+  A.tfCounts = async (d1, d2) => {
+    const rows = await DB.all('tf_period', { gte: { from_date: d1 }, lte: { to_date: d2 } });
+    const key = (r) => r.division_id + '|' + r.workshop_id;
+    const ex = (r) => r.from_date === d1 && r.to_date === d2;
+    const exact = new Set(rows.filter(ex).map(key));
+    return rows.filter((r) => !exact.has(key(r)) || ex(r)).map((r) => ({ date: r.to_date, division_id: r.division_id, workshop_id: Number(r.workshop_id) || 0, kva: r.kva, count: r.count }));
+  };
+
   /* ---------- oil recovery summary (from per-transformer entries) ---------- */
   A.diffCell = (v) => `<b style="color:${v < -0.5 ? '#c92a2a' : '#1d6b33'}">${v > 0.5 ? '+' : ''}${fmt(v, 0)}</b>`;
   A.recoverySummary = async (from, to, div, ws) => {
@@ -2938,7 +2939,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ---------- oil audit: opening + received − issued − closing vs manual use vs standard ---------- */
   A.oilAudit = async (from, to, div) => {
     const tank = A.oilTank();
-    const [oil, tf] = await Promise.all([DB.all('oil_daily', { gte: { date: from }, lte: { date: to } }), DB.all('tf_repairs', { gte: { date: from }, lte: { date: to } })]);
+    const [oil, tf] = await Promise.all([DB.all('oil_daily', { gte: { date: from }, lte: { date: to } }), A.tfCounts(from, to)]);
     const one = (ids) => {
       let o = 0, rc = 0, is = 0, cl = 0, mu = 0;
       ids.forEach((id) => {
@@ -3369,7 +3370,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const [w1, w2, lines, tf, oil] = await Promise.all([
           S.open ? DB.all('weekly_stock', { eq: { week_date: S.open } }) : [], S.close ? DB.all('weekly_stock', { eq: { week_date: S.close } }) : [],
           DB.all('distribution_lines', { eq: { received: true }, gte: { received_date: S.from }, lte: { received_date: S.to } }),
-          DB.all('tf_repairs', { gte: { date: S.from }, lte: { date: S.to } }),
+          A.tfCounts(S.from, S.to),
           DB.all('oil_daily', { gte: { date: S.from }, lte: { date: S.to } }),
         ]);
         const dids = [...new Set(lines.map((l) => l.distribution_id))];
