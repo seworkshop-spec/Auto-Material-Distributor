@@ -924,7 +924,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
-      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'masters'],
+      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'masters'],
       semm: ['register', 'stock'],
       division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters'],
       workshop: ['myws', 'tf', 'oildaily'],
@@ -1368,14 +1368,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       async function readFile(f) {
         try {
-          let text = '';
+          let text = ''; let fileHead = null;
           if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
             const pdfjs = window.pdfjsLib; pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
             const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
-            // The accepted quantity is on PAGE 1 (IR letter). Read only page 1; look further only if nothing is found there.
-            const maxPages = Math.min(pdf.numPages, 3);
+            // Use only the page that shows the ACCEPTED quantity; other pages (letters, joint report) are ignored.
+            const maxPages = Math.min(pdf.numPages, 6); const P = [];
             for (let i = 1; i <= maxPages; i++) {
-              progress(`Reading page ${i}`, 0);
+              progress(`Reading page ${i} of ${maxPages}`, 0);
               const page = await pdf.getPage(i);
               const tc = await page.getTextContent();
               let t = groupLines(tc.items);
@@ -1384,15 +1384,22 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
                 t = await ocrCanvas(c, `Page ${i}`, 0, 1);
               }
-              text += '\n' + t;
-              if (E.parseIR(text, A.M.materials).items.length) break;
+              const r = E.parseIR(t, A.M.materials);
+              const acc = /ACCEPT/i.test(t); const both = r.items.some((x) => x.offered != null && x.accepted != null);
+              P.push({ i, t, r, score: (acc ? 2 : 0) + (both ? 2 : 0) + (r.items.length ? 1 : 0) });
+              if (acc && both) break;
             }
+            const best = P.slice().sort((a, b) => b.score - a.score || a.i - b.i)[0];
+            const head = E.parseIR(P.map((x) => x.t).join('\n'), []);
+            text = best ? best.t : '';
+            fileHead = { ir_no: head.ir_no, ir_date: head.ir_date, firm: head.firm, po_no: head.po_no, page: best ? best.i : null };
           } else {
             const img = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
             text = await ocrCanvas(c, 'Image', 0, 1);
           }
-          progress('Done', 1);
+          progress(fileHead && fileHead.page ? `Done — items read from page ${fileHead.page}` : 'Done', 1);
           const ir = E.parseIR(text, A.M.materials);
+          if (fileHead) ['ir_no', 'ir_date', 'firm', 'po_no'].forEach((k) => { if (!ir[k] && fileHead[k]) ir[k] = fileHead[k]; });
           $('#form').innerHTML = formHTML(ir, text, f.name); bindForm();
           A.toast(ir.items.length ? `${ir.items.length} item(s) read — please check` : 'Items not found — add them below', !ir.items.length);
         } catch (e) { A.fail(e); }
@@ -3133,6 +3140,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       const open = () => $('#flt').value === 'open';
       const hasDI = (d) => !!(d.di_uploaded_at || d.source === 'import');
+      const wsCell = (lid) => { const ws = (X.W || []).filter((w) => lid && w.line_id === lid && num(w.qty) > 0); return ws.length ? `<span style="font-size:12px">${ws.map((w) => `${esc(wsName(w.workshop_id))} <b>${fmt(w.qty)}</b>${w.received ? ' ✓' : ''}`).join('<br>')}<br><span style="color:#7a6552">${fd(ws[0].alloc_date)}</span></span>` : '—'; };
       const diCopy = (d) => `${d.di_file ? `<a href="#" data-file="${esc(d.di_file)}">DI copy</a><br>` : ''}${d.category !== 'oil' ? `<button class="btn sm" data-dipdf="${d.id}">DI PDF</button> <button class="btn sm" data-dipr="${d.id}">Print</button>` : ''}${hasDI(d) ? '' : '<br>' + chip('Awaiting DI no. (SE MM)', 'a')}`;
       function draw() {
         const { D, L, R, W } = X; let html = '';
@@ -3145,42 +3153,42 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             return { d, ls, own, others, rc, total: ls.reduce((a, l) => a + num(l.qty), 0) };
           }).filter(Boolean).filter((x) => !open() || !x.rc || x.rc.status !== 'RECEIVED' || x.others.some((l) => !l.issued));
           html = `<div class="ph">MATERIAL RECEIVE REGISTER · ${esc(A.divName(div))} store <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
-            <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Actual receive</th><th>Allotment (${esc(A.divName(div))})</th><th>Receiving status</th><th>Receiving date</th><th>Other divisions (issue)</th><th>Remarks</th><th>DI copy</th><th></th></tr></thead><tbody>
+            <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Actual receive</th><th>Allotment (${esc(A.divName(div))})</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>Other divisions (issue)</th><th>Remarks</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map((x) => `<tr><th>${esc(x.d.firm || '')}</th><td>${esc(x.d.di_no || '')}</td><td>${fd(x.d.di_date)}</td><td>${esc(x.d.item_name)}</td><td class="n"><b>${fmt(x.total)}</b> ${esc(x.d.unit || '')}</td>
               <td class="n">${x.rc && x.rc.recd_qty != null ? fmt(x.rc.recd_qty) : ''}</td><td class="n">${fmt(x.own ? x.own.qty : 0)}</td>
-              <td>${x.rc ? chip(x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td>
+              <td>${x.rc ? chip(x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td><td>${wsCell(x.own && x.own.id)}</td>
               <td style="white-space:nowrap">${x.others.map((l) => `${esc(A.divName(l.division_id))} <b>${fmt(l.qty)}</b> <button class="btn sm ${l.issued ? '' : 'pri'}" data-iss="${l.id}" data-v="${l.issued ? 0 : 1}" ${x.rc && x.rc.status !== 'NOT RECEIVED' ? '' : 'disabled'}>${l.issued ? 'ISSUE ✓ ' + fd(l.issued_date) : 'PENDING → Issue'}</button>`).join('<br>') || '—'}</td>
               <td>${esc((x.rc && x.rc.remarks) || '')}</td><td>${diCopy(x.d)}</td>
-              <td style="white-space:nowrap">${hasDI(x.d) ? `<button class="btn sm ${x.rc ? '' : 'pri'}" data-rcv="${x.d.id}">${x.rc ? 'Edit' : 'Receive'}</button>` : ''}${x.own && x.own.received && num(x.own.qty) > 0 && !W.some((w) => w.line_id === x.own.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${x.own.id}">Allot to workshops</a>` : ''}</td></tr>
-              <tr class="hidden" id="rf${x.d.id}"><td colspan="13"><div class="row">
+              <td style="white-space:nowrap">${hasDI(x.d) ? `<button class="btn sm ${x.rc ? '' : 'pri'}" data-rcv="${x.d.id}">${x.rc ? 'Edit' : 'Receive'}</button>` : ''}${isEE() && x.own && x.own.received && num(x.own.qty) > 0 && !W.some((w) => w.line_id === x.own.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${x.own.id}">Allot to workshops</a>` : ''}</td></tr>
+              <tr class="hidden" id="rf${x.d.id}"><td colspan="14"><div class="row">
                 <label class="f">Actual receive<input class="inp" type="number" step="any" id="rq${x.d.id}" value="${x.rc && x.rc.recd_qty != null ? x.rc.recd_qty : x.total}"></label>
                 <label class="f">Status<select class="sel" id="rs${x.d.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${x.rc && x.rc.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
                 <label class="f">Receiving date<input class="inp" type="date" id="rd${x.d.id}" value="${(x.rc && x.rc.recd_date) || today()}"></label>
                 <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="rr${x.d.id}" value="${esc((x.rc && x.rc.remarks) || '')}"></label>
-                <button class="btn pri" data-rsave="${x.d.id}">Save</button></div></td></tr>`).join('') || '<tr><th colspan="13">No DI for this store</th></tr>'}</tbody></table></div>`;
+                <button class="btn pri" data-rsave="${x.d.id}">Save</button></div></td></tr>`).join('') || '<tr><th colspan="14">No DI for this store</th></tr>'}</tbody></table></div>`;
         } else if (tab === 'other') {
           const rows = L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) }))
             .filter((x) => x.d && x.d.category !== 'oil').filter((x) => !open() || !x.l.received);
           html = `<div class="ph">DI FROM OTHER STORE · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
-            <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Allotment (${esc(A.divName(div))})</th><th>Receive from</th><th>Issued by store</th><th>Receiving status</th><th>Receiving date</th><th>DI copy</th><th></th></tr></thead><tbody>
+            <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Allotment (${esc(A.divName(div))})</th><th>Receive from</th><th>Issued by store</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map(({ l, d }) => { const sd = divOfStore(l.target); const st = !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED';
               return `<tr><th>${esc(d.firm || '')}</th><td>${esc(d.di_no || '')}</td><td>${fd(d.di_date)}</td><td>${esc(d.item_name)}</td><td class="n">${fmt(d.total_qty)}</td><td class="n"><b>${fmt(l.qty)}</b></td>
                 <td><b>${esc(sd ? sd.name.toUpperCase() : l.target)}</b></td><td>${l.issued ? chip('ISSUE ' + fd(l.issued_date), 'g') : chip('PENDING', 'a')}</td>
-                <td>${chip(st, st === 'RECEIVED' ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${diCopy(d)}</td>
-                <td style="white-space:nowrap">${hasDI(d) ? `<button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>` : ''}${l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
-                <tr class="hidden" id="of${l.id}"><td colspan="12"><div class="row">
+                <td>${chip(st, st === 'RECEIVED' ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${wsCell(l.id)}</td><td>${diCopy(d)}</td>
+                <td style="white-space:nowrap">${hasDI(d) ? `<button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>` : ''}${isEE() && l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
+                <tr class="hidden" id="of${l.id}"><td colspan="13"><div class="row">
                   <label class="f">Received qty<input class="inp" type="number" step="any" id="oq${l.id}" value="${l.recd_qty ?? l.qty}"></label>
                   <label class="f">Status<select class="sel" id="os${l.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
                   <label class="f">Receiving date<input class="inp" type="date" id="od${l.id}" value="${l.received_date || today()}"></label>
                   <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="or${l.id}" value="${esc(l.recd_remarks || '')}"></label>
-                  <button class="btn pri" data-osave="${l.id}">Save</button></div></td></tr>`; }).join('') || '<tr><th colspan="12">No DI</th></tr>'}</tbody></table></div>`;
+                  <button class="btn pri" data-osave="${l.id}">Save</button></div></td></tr>`; }).join('') || '<tr><th colspan="13">No DI</th></tr>'}</tbody></table></div>`;
         } else {
           const rows = L.filter((l) => l.division_id === div && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) })).filter((x) => x.d && x.d.category === 'oil').filter((x) => !open() || !x.l.received);
           html = `<div class="ph">OIL DI · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw"><table class="t"><thead><tr><th>DI No</th><th>DI date</th><th>Store center</th><th>Allotment (KL)</th><th>Tankers / delivery plan</th><th>Status</th><th>Received (KL)</th><th>Date</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map(({ l, d }) => { const plan = ((d.calc || {}).delivery || []).filter((t) => t.target === l.target);
               return `<tr><th>${esc(d.di_no || '')}</th><td>${fd(d.di_date)}</td><td><b>${esc(l.target)}</b></td><td class="n">${fmt(l.qty)}</td>
                 <td style="font-size:12px">${plan.map((t) => `P${t.pr}: ${fmt(t.size)} KL · ${fd(t.date)}${t.done ? ' ✓' : ''}`).join('<br>') || '—'}</td>
-                <td>${l.received ? chip('RECEIVED', 'g') : chip('NOT RECEIVED', 'd')}</td><td class="n">${l.received ? fmt(l.recd_qty ?? l.qty) : ''}</td><td>${fd(l.received_date)}</td><td>${diCopy(d)}</td>
+                <td>${l.received ? chip('RECEIVED', 'g') : chip('NOT RECEIVED', 'd')}</td><td class="n">${l.received ? fmt(l.recd_qty ?? l.qty) : ''}</td><td>${fd(l.received_date)}</td><td>${wsCell(l.id)}</td><td>${diCopy(d)}</td>
                 <td><button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button></td></tr>
                 <tr class="hidden" id="of${l.id}"><td colspan="10"><div class="row">
                   <label class="f">Received (KL)<input class="inp" type="number" step="any" id="oq${l.id}" value="${l.recd_qty ?? l.qty}"></label>
@@ -3238,7 +3246,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const wss = wsOf(div);
       const bal = await A.wsBalanceMap(div); const week = bal.week; const stock = bal.map;
       tools('<button class="btn" id="xl">Excel</button>');
-      const stepSel = `<select class="sel" id="stp">${[1, 10, 50, 100].map((s) => `<option ${s === 1 ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+      const stepSel = `<select class="sel" id="stp">${[[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1, 'Manual']].map(([v, t]) => `<option value="${v}" ${v === 50 ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
       el.innerHTML = `${can ? `<div class="panel"><div class="ph">New allotment to workshops <small>current balance = workshop stock ${week ? fd(week) : '—'} + received after it</small></div><div class="row">
           <label class="f">Division${divPick('dv', div)}</label>
           <label class="f" style="flex:1 1 300px">Material<select class="sel" id="mat">${A.matOptions(dist ? dist.material_id : null)}</select></label>
@@ -3254,7 +3262,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         <div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="from" value="${fyStart()}"></label><label class="f">To<input class="inp" type="date" id="to" value="${today()}"></label>${!can && !isEE() ? `<label class="f">Division${A.divSelect('dv2', div)}</label>` : ''}</div><div id="reg" style="margin-top:12px"></div></div>`;
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/wsalloc?div=${$('#dv').value}`);
       if ($('#dv2')) $('#dv2').onchange = () => A.go(`#/wsalloc?div=${$('#dv2').value}`);
-      let SPLIT = null; let EDIT = null;
+      let SPLIT = null; let EDIT = null; let PCT = null;
       const wpt = () => { if ($('#wpt')) $('#wpt').textContent = `Total ${fmt($$('[data-wf="alloc_pct"]').reduce((a, i) => a + num(i.value), 0))}%`; };
       $$('[data-wf="alloc_pct"]').forEach((i) => { i.oninput = wpt; }); wpt();
       if ($('#wsave')) $('#wsave').onclick = (e) => A.busy(e.target, async () => {
@@ -3266,7 +3274,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       function calc() {
         const mid = Number($('#mat').value); const q = num($('#aq').value); if (!mid || !q) throw new Error('Select material and qty');
         const ex = wss.map((w) => num((stock[mid] || {})[w.id]));
-        const pct = wss.map((w) => num(w.alloc_pct) || 1);
+        if (!PCT) PCT = wss.map((w) => num(w.alloc_pct) || Math.round(100 / wss.length));
+        const pct = PCT.map((x) => num(x) || 0.0001);
         const r = E.allocate(q, ex, pct, num($('#stp').value) || 1);
         SPLIT = { mid, q, ex, pct, r, fin: r.alloc.slice() };
         if (EDIT && EDIT.keep) { SPLIT.fin = wss.map((w) => { const x = EDIT.g.rows.find((y) => y.workshop_id === w.id); return x ? num(x.qty) : 0; }); EDIT.keep = false; }
@@ -3274,10 +3283,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       function drawSplit() {
         const s = SPLIT; const tot = s.fin.reduce((a, b) => a + num(b), 0); const diff = E.r2(s.q - tot); const wt = s.ex.reduce((a, b) => a + b, 0);
-        $('#split').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Workshop</th><th>% share</th><th>Current balance</th><th>Combined total × %</th><th>Need</th><th>Auto</th><th>Final</th></tr></thead><tbody>
-          ${wss.map((w, i) => `<tr><th>${esc(w.name)}</th><td class="n">${fmt(s.r.weights[i] * 100, 1)}%</td><td class="n">${fmt(s.ex[i])}</td><td class="n">${fmt(s.r.fair[i], 0)}</td><td class="n">${fmt(s.r.gap[i], 0)}</td><td class="n">${fmt(s.r.alloc[i])}</td><td class="edit"><input data-fi="${i}" value="${s.fin[i]}"></td></tr>`).join('')}
-          </tbody><tfoot><tr><th>Total</th><td class="n">100%</td><td class="n">${fmt(wt)}</td><td class="n">${fmt(wt + s.q)}</td><td></td><td class="n">${fmt(s.q)}</td><td class="n">${fmt(tot)}</td></tr></tfoot></table></div>
-          <div class="row" style="justify-content:space-between;margin-top:10px"><div class="note ${diff === 0 ? 'ok' : 'e'}">${diff === 0 ? `CHECK = 0 · ${fmt(tot)}` : `CHECK = ${fmt(diff)}`}</div><button class="btn pri" id="asave">Save allotment</button></div>`;
+        $('#split').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Workshop</th><th>Share %</th><th>Current balance</th><th>Combined total × %</th><th>Need</th><th>Auto</th><th>Final</th></tr></thead><tbody>
+          ${wss.map((w, i) => `<tr><th>${esc(w.name)}</th><td class="edit" style="width:90px"><input data-pc="${i}" value="${PCT[i]}"></td><td class="n">${fmt(s.ex[i])}</td><td class="n">${fmt(s.r.fair[i], 0)}</td><td class="n">${fmt(s.r.gap[i], 0)}</td><td class="n">${fmt(s.r.alloc[i])}</td><td class="edit"><input data-fi="${i}" value="${s.fin[i]}"></td></tr>`).join('')}
+          </tbody><tfoot><tr><th>Total</th><td class="n">${fmt(PCT.reduce((a, b) => a + num(b), 0), 1)}%</td><td class="n">${fmt(wt)}</td><td class="n">${fmt(wt + s.q)}</td><td></td><td class="n">${fmt(s.q)}</td><td class="n">${fmt(tot)}</td></tr></tfoot></table></div>
+          <div class="row" style="justify-content:space-between;margin-top:10px"><div class="note ${diff === 0 ? 'ok' : 'e'}">${diff === 0 ? `CHECK = 0 · ${fmt(tot)}` : `CHECK = ${fmt(diff)}`}</div><span class="row"><button class="btn" id="pcsave">Save % as default</button><button class="btn pri" id="asave">Save allotment</button></span></div>`;
+        $$('#split input[data-pc]').forEach((i) => { i.onchange = () => { PCT[+i.dataset.pc] = num(i.value); calc(); }; });
+        $('#pcsave').onclick = (e) => A.busy(e.target, async () => { for (let i = 0; i < wss.length; i++) await DB.update('workshops', { alloc_pct: num(PCT[i]) }, { id: wss[i].id }); await A.loadMasters(); A.toast('Share % saved'); });
         $$('#split input[data-fi]').forEach((i) => { i.onchange = () => { SPLIT.fin[+i.dataset.fi] = num(i.value); drawSplit(); }; });
         $('#asave').onclick = (e) => A.busy(e.target, async () => {
           const tot2 = SPLIT.fin.reduce((a, b) => a + num(b), 0);
