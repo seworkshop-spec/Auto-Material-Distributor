@@ -367,7 +367,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const KW = /SWG|STRIP|WIRE|BOARD|PAPER|BUSHING|TAPE|OIL|GASKET|SLEEVE|TUBE|SHEET|ROD|BREATHER|HORN|RING|SEAL|CORK/i;
     // OCR number fixes: "8500,000" → "8500.000", "8500. 000" → "8500.000", "8,500.000" → "8500.000"
     const fixNums = (l) => l.replace(/(\d{3,}),(\d{2,3})(?![\d,])/g, '$1.$2').replace(/(\d)\.\s+(\d{3})\b/g, '$1.$2').replace(/(\d),(?=\d{3}\b)/g, '$1');
-    const qtyOf = (l) => (l.match(/\d+\.\d{2,3}\b/g) || []).map(parseFloat).filter((x) => x >= 1);
+    // quantities: decimals first; if a row has fewer than two, also take whole numbers after the item name/size
+    const qtyOf = (l) => {
+      const dec = (l.match(/\d+\.\d{2,3}\b/g) || []).map(parseFloat).filter((x) => x >= 1);
+      const um = [...l.matchAll(/SWG|\bMM\b|M\.M\.|\bKGS?\b|\bNOS\.?\b|\bKL\b|\bLTRS?\b/gi)].pop();
+      const tail = um ? l.slice(um.index + um[0].length) : l.replace(/^\s*\d+[.)]?\s+/, '').replace(/^[^0-9]*/, '');
+      const all = (tail.match(/\d+(?:\.\d+)?/g) || []).map(parseFloat).filter((x) => x >= 1);
+      if (dec.length >= 2 || all.length < 2) return dec.length ? dec : all.slice(0, 1).filter((x) => x >= 10);
+      // first two neighbours that look like offered / accepted (accepted ≤ offered, within 50 %)
+      for (let i = 0; i + 1 < all.length; i++) { const a = all[i], b = all[i + 1]; const hi = Math.max(a, b), lo = Math.min(a, b); if (lo >= hi * 0.5 && hi >= 10) return [a, b]; }
+      return dec.length ? dec : all.slice(0, 1);
+    };
     const lines = T.split('\n').map(fixNums);
     // total rows (no item name, two quantities) — used to tell Offered from Accepted when a row shows only one
     const pairs = lines.filter((l) => !KW.test(l)).map(qtyOf).filter((q) => q.length >= 2).map((q) => [Math.max(q[0], q[1]), Math.min(q[0], q[1])]);
@@ -413,6 +423,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   // common OCR mistakes on scanned IRs: "swG", "5we", "SWE", "21,0 SWG", "210 SWG"
   function cleanOCR(t) {
     return t
+      .replace(/[|_\[\]{}]+/g, ' ')
+      .replace(/\bS\s*\.\s*W\s*\.\s*G\b\.?/gi, 'SWG')
+      .replace(/\bS\s*\.?\s*E\s*\.(?=\s*[A-Za-z])/g, 'SE ').replace(/\bS\s+E\b(?=\s*A)/g, 'SE')
+      .replace(/(\d)[lI](?=\.?\d|\s*SWG)/g, '$11').replace(/\b[lI](\d)/g, '1$1')
+      .replace(/(WIRE|STRIP)(?=\d)/gi, '$1 ')
+      .replace(/(\d)\s*[s5$]\s*[wv]{1,2}\s*[gce6]\b/gi, '$1 SWG')
+      .replace(/\b[s5$]\s*[wv]{1,2}\s*[gce6]\b/gi, 'SWG')
+      .replace(/A[l1I]?u?m+[il1]?n+[il1]?u?u?m/gi, 'Aluminium')
+      .replace(/\bSE(?=Aluminium)/gi, 'SE ').replace(/Aluminium(?=Wire)/gi, 'Aluminium ')
       .replace(/\b[s5$][wv][gGcCeE6]\b/gi, 'SWG')
       .replace(/(\d{2}),(\d)\s*SWG/gi, '$1.$2 SWG')
       .replace(/\b(1[0-9]|2[0-9])0\s*SWG/gi, '$1.0 SWG')
@@ -630,7 +649,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
 
   /* ---------- division weekly sheet (workshop-wise): Name of Material | Unit | <workshops…> | Available | STORE ---------- */
+  let A_GROUPS = new Set();
   function parseDivisionSheet(XLSX, ws, sheetName, materials, workshops) {
+    A_GROUPS = new Set(materials.map((m) => String(m.grp || '').toUpperCase().replace(/[^A-Z]/g, '')).filter(Boolean));
     const rows = sheetRows(XLSX, ws);
     let date = null;
     for (let i = 0; i < Math.min(rows.length, 6) && !date; i++) { const t = (rows[i] || []).join(' '); const m = t.match(/(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/); if (m) date = parseDate(m[1]); }
@@ -646,6 +667,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     for (let i = hi + 1; i < rows.length; i++) {
       const r = rows[i]; if (!r || !r[nc] || typeof r[nc] !== 'string') continue;
       if (/total/i.test(String(r[0] || '')) || /^(fresh|reclaim|dirty)$/i.test(String(r[nc]).trim())) continue;
+      const gk = String(r[nc]).toUpperCase().replace(/[^A-Z]/g, '');
+      if (['DPCWIRE', 'SEWIRE', 'STRIP', 'DPCSTRIP', 'WIRE', 'OIL', 'INSULATINGMATERIALS', 'INSULATINGMATERIAL', 'OTHERS', 'OTHERMATERIAL', 'OTHERMATERIALS'].includes(gk) || A_GROUPS.has(gk)) continue;
       if (!Object.values(cols).some((c) => typeof r[c] === 'number')) continue;
       let m = materials.find((x) => norm(x.name) === norm(r[nc]));
       if (!m) { const k = norm(r[nc]).replace(/[^A-Z0-9]/g, ''); m = materials.find((x) => norm(x.name).replace(/[^A-Z0-9]/g, '') === k); }
@@ -1410,7 +1433,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   function bindForm() {
     const f = $('#form');
     const tb = $('#items tbody', f);
-    const bindDel = () => $$('[data-del]', tb).forEach((b) => { b.onclick = () => { b.closest('tr').remove(); }; });
+    const bindDel = () => {
+      $$('[data-del]', tb).forEach((b) => { b.onclick = () => { b.closest('tr').remove(); }; });
+      // item text edited → match the stock-sheet item again
+      $$('input[data-f="item_text"]', tb).forEach((i) => { i.onchange = () => { const sel = $('select[data-f="material_id"]', i.closest('tr')); if (!sel) return; const mm = E.matchMaterial(E.cleanOCR ? E.cleanOCR(i.value) : i.value, A.M.materials); if (mm.material) sel.value = mm.material.id; }; });
+    };
     bindDel();
     $('#addrow', f).onclick = () => { tb.insertAdjacentHTML('beforeend', itemRow({}, $('#cat').value)); bindDel(); };
     $('#cat', f).onchange = () => { const cat = $('#cat').value; $$('tr', tb).forEach((tr) => { const it = rowVal(tr); tr.outerHTML = itemRow(it, cat); }); bindDel(); };
@@ -2437,10 +2464,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       // EE: workshop-wise availability from workshop stock
       let wsAvail = '';
       if (div) {
-        const weeks = await A.wsWeeks(div); const wsm = await A.wsStockMap(div, weeks[0]); const wss = A.wsOf(div); const cols = [...wss.map((w) => w.id), 0];
+        const bal = await A.wsBalanceMap(div); const weeks = [bal.week].filter(Boolean); const wsm = bal.map; const wss = A.wsOf(div); const cols = [...wss.map((w) => w.id), 0];
         const q = (mid, c) => num((wsm[mid] || {})[c]); const qt = (mid) => cols.reduce((a, c) => a + q(mid, c), 0);
         const gq = (g, c) => A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + (c == null ? qt(m.id) : q(m.id, c)), 0);
-        if (weeks[0]) wsAvail = `<div class="panel"><div class="ph">Workshop-wise availability <small>workshop stock ${fd(weeks[0])}</small></div><div class="tw"><table class="t"><thead><tr><th>Material</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Store</th><th>Total</th><th>Days</th></tr></thead><tbody>
+        if (weeks[0]) wsAvail = `<div class="panel"><div class="ph">Workshop-wise availability <small>current balance · workshop stock ${fd(weeks[0])} + received after it</small></div><div class="tw"><table class="t"><thead><tr><th>Material</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Store</th><th>Total</th><th>Days</th></tr></thead><tbody>
           ${keyItems().map((k) => `<tr><th>${k.label}</th>${cols.map((c) => `<td class="n">${fmt(q(k.m.id, c), 0)}</td>`).join('')}<td class="n"><b>${fmt(qt(k.m.id), 0)}</b></td><td class="c">${dayCell(daysOf(qt(k.m.id), k.m, share(div)))}</td></tr>`).join('')}
           ${GROUPS.map((g) => `<tr class="tot"><th>Total ${g}</th>${cols.map((c) => `<td class="n">${fmt(gq(g, c), 0)}</td>`).join('')}<td class="n">${fmt(gq(g), 0)}</td><td></td></tr>`).join('')}
           <tr class="tot"><th>Fresh oil (L) · ${od.complete ? fd(od.complete) : ''}</th>${wss.map((w) => `<td class="n">${fmt(freshWs[w.id] || 0, 0)}</td>`).join('')}<td></td><td class="n">${fmt(wss.reduce((a, w) => a + (freshWs[w.id] || 0), 0), 0)}</td><td></td></tr></tbody></table></div></div>`;
@@ -2612,17 +2639,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ===================== JE: MY ALLOTMENTS ===================== */
   P.myws = {
     title: 'My allotments',
-    async render(el) {
-      const wsId = A.profile.workshop_id;
-      const W = await DB.all('ws_allotments', { eq: { workshop_id: wsId }, order: ['id', false] });
+    async render(el, prm) {
+      const wsId = A.profile.workshop_id; const f1 = prm.from || fyStart(), f2 = prm.to || today();
+      const W = (await DB.all('ws_allotments', { eq: { workshop_id: wsId }, gte: { alloc_date: f1 }, lte: { alloc_date: f2 }, order: ['alloc_date', false] })).filter((w) => num(w.qty) > 0);
       const lids = [...new Set(W.map((w) => w.line_id).filter(Boolean))]; const L = lids.length ? await DB.all('distribution_lines', { in: { id: lids } }) : [];
       const D = L.length ? await DB.all('distributions', { in: { id: [...new Set(L.map((l) => l.distribution_id))] } }) : [];
-      el.innerHTML = `<div class="panel"><div class="ph">${esc(wsName(wsId))} workshop</div>` + A.table(
-        [{ t: 'Material', k: 'm' }, { t: 'DI', k: 'di' }, { t: 'Qty', k: 'q', n: 1 }, { t: 'Allotted on', k: 'a' }, { t: 'Status', k: 's' }],
-        W.map((w) => { const l = L.find((x) => x.id === w.line_id) || {}; const d = D.find((x) => x.id === l.distribution_id) || {};
-          return { m: esc(w.item_name || d.item_name || ''), di: esc(w.di_no || d.di_no || ''), q: fmt(w.qty), a: fd(w.alloc_date),
+      el.innerHTML = `<div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="mf" value="${f1}"></label><label class="f">To<input class="inp" type="date" id="mt" value="${f2}"></label></div></div><div class="panel"><div class="ph">${esc(wsName(wsId))} workshop</div>` + A.table(
+        [{ t: 'Sr', k: 'sr', n: 1 }, { t: 'Material', k: 'm' }, { t: 'DI', k: 'di' }, { t: 'Qty', k: 'q', n: 1 }, { t: 'Allotted on', k: 'a' }, { t: 'Status', k: 's' }],
+        W.map((w, i) => { const l = L.find((x) => x.id === w.line_id) || {}; const d = D.find((x) => x.id === l.distribution_id) || {};
+          return { sr: i + 1, m: esc(w.item_name || d.item_name || ''), di: esc(w.di_no || d.di_no || ''), q: fmt(w.qty), a: fd(w.alloc_date),
             s: w.received ? chip('Received ' + fd(w.received_date), 'g') : `<div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" id="wd${w.id}" value="${today()}" style="min-height:34px"><button class="btn sm pri" data-wr="${w.id}">Received</button></div>` }; })) + '</div>';
-      $$('[data-wr]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.wr); await DB.update('ws_allotments', { received: true, received_date: $('#wd' + id).value }, { id }); A.toast('Receipt confirmed'); A.route(); }); });
+      $$('[data-wr]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.wr); await DB.update('ws_allotments', { received: true, received_date: $('#wd' + id).value }, { id }); A.toast('Receipt confirmed — added to workshop balance'); A.route(); }); });
+      $('#mf').onchange = $('#mt').onchange = () => A.go(`#/myws?from=${$('#mf').value}&to=${$('#mt').value}`);
     },
   };
 
@@ -2892,6 +2920,33 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
 
 
+
+  /* ---------- DI sheet rebuilt from a saved allotment (same IR + date = one DI) ---------- */
+  A.diSavedHTML = async (id) => {
+    const d = (await DB.all('distributions', { eq: { id } }))[0]; if (!d) throw new Error('Allotment not found');
+    let sib = [d];
+    if (d.ir_id) sib = (await DB.all('distributions', { eq: { ir_id: d.ir_id, category: d.category || 'material' } })).filter((x) => x.di_date === d.di_date && x.status !== 'draft');
+    const L = await DB.all('distribution_lines', { in: { distribution_id: sib.map((x) => x.id) } });
+    const items = sib.map((x) => ({ item_name: x.item_name, unit: x.unit, total_qty: x.total_qty, lines: Object.fromEntries(A.M.divIds.map((dv) => [dv, L.filter((l) => l.distribution_id === x.id && l.division_id === dv).reduce((a, l) => a + num(l.qty), 0)])) }));
+    const c = d.calc || {};
+    return A.diMaterialHTML({ firm: d.firm, date: d.di_date, items, refs: [d.di_no ? 'DI No. ' + d.di_no : '', c.refs || ''].filter(Boolean).join(' · '), note: c.note, rev: d.rev || 0 });
+  };
+  /* ---------- workshop current balance = latest workshop stock + received after it ---------- */
+  A.wsBalanceMap = async (div) => {
+    const weeks = await A.wsWeeks(div); const wk = weeks[0];
+    const m = await A.wsStockMap(div, wk); if (!wk) return { week: null, map: m };
+    const al = await DB.all('ws_allotments', { eq: { division_id: div } });
+    al.forEach((x) => {
+      if (!x.material_id) return; const r = (m[x.material_id] = m[x.material_id] || {});
+      if (x.received && x.received_date > wk) r[x.workshop_id] = num(r[x.workshop_id]) + num(x.qty);
+      if (x.alloc_date > wk) r[0] = num(r[0]) - num(x.qty);           // issued out of division store
+    });
+    const lines = await DB.all('distribution_lines', { eq: { division_id: div, received: true }, gt: { received_date: wk } });
+    const ds = lines.length ? await DB.all('distributions', { in: { id: [...new Set(lines.map((l) => l.distribution_id))] } }) : [];
+    lines.forEach((l) => { const d = ds.find((x) => x.id === l.distribution_id); if (!d || !d.material_id) return; const r = (m[d.material_id] = m[d.material_id] || {}); r[0] = num(r[0]) + num(l.recd_qty ?? l.qty); });
+    return { week: wk, map: m };
+  };
+
   /* ---------- TF repaired counts (entered for a period) ---------- */
   // periods saved inside [d1, d2]; an exact d1–d2 entry wins for that division / workshop
   A.tfCounts = async (d1, d2) => {
@@ -2981,6 +3036,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       el.innerHTML = `<div class="panel"><div class="row">
           <label class="f">Division${divPick('dv', div)}</label>
           <label class="f">Week date<input class="inp" type="date" id="wk" value="${S.week}"></label>
+          <label class="f">Show<select class="sel" id="wmode"><option value="wk">Weekly stock</option><option value="bal">Current balance (stock + received)</option></select></label>
           <label class="f">Saved weeks<select class="sel" id="wks"><option value="">—</option>${weeks.slice(0, 40).map((w) => `<option value="${w}" ${w === S.week ? 'selected' : ''}>${fd(w)}</option>`).join('')}</select></label>
           ${can ? '<button class="btn pri" id="save" style="align-self:flex-end">Save week</button>' : ''}</div>
         ${can ? `<div class="row" style="margin-top:12px">
@@ -2988,9 +3044,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <button class="btn" id="lsave" style="align-self:flex-end">Save link</button><button class="btn navy" id="lfetch" style="align-self:flex-end">Fetch from link</button></div>` : ''}
         </div><div class="panel" id="grid"></div>`;
       async function load() {
-        S.week = $('#wk').value; S.data = await A.wsStockMap(div, S.week); draw();
+        S.week = $('#wk').value; S.mode = $('#wmode').value;
+        if (S.mode === 'bal') { const b = await A.wsBalanceMap(div); S.data = b.map; S.balWeek = b.week; } else S.data = await A.wsStockMap(div, S.week);
+        draw();
       }
       function draw() {
+        const ed = can && S.mode !== 'bal';
         let body = ''; let grp = null; const GT = {}; const TT = {};
         const flush = () => { if (grp == null) return; body += `<tr class="tot"><th>${esc(grp)} total</th><td></td>${cols.map((c) => `<td class="n">${fmt(GT[c] || 0)}</td>`).join('')}<td class="n">${fmt(wss.reduce((a, w) => a + (GT[w.id] || 0), 0))}</td><td class="n">${fmt(cols.reduce((a, c) => a + (GT[c] || 0), 0))}</td></tr>`; };
         A.M.materials.filter((m) => m.active !== false).forEach((m) => {
@@ -2998,15 +3057,16 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const r = S.data[m.id] || {};
           cols.forEach((c) => { GT[c] = (GT[c] || 0) + num(r[c]); TT[c] = (TT[c] || 0) + num(r[c]); });
           const avail = wss.reduce((a, w) => a + num(r[w.id]), 0);
-          body += `<tr><th>${esc(m.name)}</th><td class="c">${esc(m.unit || '')}</td>${cols.map((c) => `<td class="${can ? 'edit' : 'n'}">${can ? `<input data-m="${m.id}" data-w="${c}" value="${r[c] ?? ''}">` : fmt(r[c] || 0)}</td>`).join('')}<td class="n" data-av="${m.id}">${fmt(avail)}</td><td class="n" data-tt="${m.id}"><b>${fmt(avail + num(r[0]))}</b></td></tr>`;
+          body += `<tr><th>${esc(m.name)}</th><td class="c">${esc(m.unit || '')}</td>${cols.map((c) => `<td class="${ed ? 'edit' : 'n'}">${ed ? `<input data-m="${m.id}" data-w="${c}" value="${r[c] ?? ''}">` : fmt(r[c] || 0)}</td>`).join('')}<td class="n" data-av="${m.id}">${fmt(avail)}</td><td class="n" data-tt="${m.id}"><b>${fmt(avail + num(r[0]))}</b></td></tr>`;
         });
         flush();
-        $('#grid').innerHTML = `<div class="ph">${esc(A.divName(div))} · workshop-wise stock <span class="chip b" style="font-size:15px">Stock date ${fd(S.week)}</span></div>
+        $('#grid').innerHTML = `<div class="ph">${esc(A.divName(div))} · workshop-wise stock <span class="chip b" style="font-size:15px">${S.mode === 'bal' ? `Current balance · stock ${fd(S.balWeek)} + received after it` : `Stock date ${fd(S.week)}`}</span></div>
           ${S.unknown && S.unknown.length ? `<div class="note w" style="margin-bottom:8px">Not matched with circle material list: ${S.unknown.map(esc).join(', ')}</div>` : ''}
           <div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th style="min-width:240px">Name of Material</th><th>Unit</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Store</th><th>Available in workshops</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`;
         $$('#grid input[data-m]').forEach((i) => { i.oninput = () => { const m = +i.dataset.m; (S.data[m] = S.data[m] || {})[+i.dataset.w] = i.value === '' ? null : num(i.value); const r = S.data[m]; const av = wss.reduce((a, w) => a + num(r[w.id]), 0); $(`[data-av="${m}"]`).textContent = fmt(av); $(`[data-tt="${m}"]`).innerHTML = `<b>${fmt(av + num(r[0]))}</b>`; }; });
       }
       async function saveWeek() {
+        if (S.mode === 'bal') throw new Error('Select "Weekly stock" to enter and save stock');
         const wk = $('#wk').value; if (!wk) throw new Error('Select week date');
         const rows = []; const wkRows = [];
         Object.entries(S.data).forEach(([m, r]) => {
@@ -3029,7 +3089,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         await saveWeek(); S.unknown = best.unknown; draw();
         A.toast(`${name}: ${new Set(best.rows.map((r) => r.material_id)).size} materials saved for ${fd(S.week)}${best.unknown.length ? ` · not matched: ${best.unknown.length}` : ''}`);
       }
-      $('#wk').onchange = load; $('#wks').onchange = () => { if ($('#wks').value) { $('#wk').value = $('#wks').value; load(); } };
+      $('#wk').onchange = load; $('#wmode').onchange = () => A.busy(null, load); $('#wks').onchange = () => { if ($('#wks').value) { $('#wk').value = $('#wks').value; load(); } };
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/wsstock?div=${$('#dv').value}`);
       if ($('#save')) $('#save').onclick = (e) => A.busy(e.target, saveWeek);
       if ($('#imp')) { $('#imp').onclick = () => $('#impf').click(); $('#impf').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; await applySheet(XLSX.read(await f.arrayBuffer(), { type: 'array' }), f.name); e.target.value = ''; }); }
@@ -3059,12 +3119,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const tab = prm.tab || 'store';
       tools('<button class="btn" id="xl">Excel</button>');
       el.innerHTML = `<div class="pills">${[['store', `Receive at store (${esc(A.divName(div))})`], ['other', 'From other store'], ['oil', 'Oil']].map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/mydi?tab=${k}${isEE() ? '' : '&div=' + div}">${t}</a>`).join('')}</div>
-        <div class="panel"><div class="row"><label class="f">Division${divPick('dv', div)}</label><label class="f">From<input class="inp" type="date" id="from" value="${prm.from || fyStart()}"></label>
+        <div class="panel"><div class="row"><label class="f">Division${divPick('dv', div)}</label><label class="f">From<input class="inp" type="date" id="from" value="${prm.from || fyStart()}"></label><label class="f">To<input class="inp" type="date" id="to" value="${prm.to || today()}"></label>
         <label class="f">Show<select class="sel" id="flt"><option value="open">Pending</option><option value="all" ${prm.all ? 'selected' : ''}>All</option></select></label></div></div><div class="panel" id="list"></div>`;
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/mydi?tab=${tab}&div=${$('#dv').value}`);
       let X = null;
       async function load() {
-        const D = (await DB.all('distributions', { gte: { di_date: $('#from').value }, order: ['di_date', false] })).filter((d) => (d.di_uploaded_at || d.source === 'import') && d.status !== 'cancelled');
+        const D = (await DB.all('distributions', { gte: { di_date: $('#from').value }, lte: { di_date: $('#to').value }, order: ['di_date', false] })).filter((d) => d.status === 'issued' || d.source === 'import');
         const ids = D.map((d) => d.id);
         const L = ids.length ? await DB.all('distribution_lines', { in: { distribution_id: ids } }) : [];
         const R = ids.length ? await DB.all('store_receipts', { in: { distribution_id: ids } }) : [];
@@ -3072,7 +3132,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         X = { D, L, R, W }; draw();
       }
       const open = () => $('#flt').value === 'open';
-      const diCopy = (d) => (d.di_file ? `<a href="#" data-file="${esc(d.di_file)}">DI copy</a>` : '');
+      const hasDI = (d) => !!(d.di_uploaded_at || d.source === 'import');
+      const diCopy = (d) => `${d.di_file ? `<a href="#" data-file="${esc(d.di_file)}">DI copy</a><br>` : ''}${d.category !== 'oil' ? `<button class="btn sm" data-dipdf="${d.id}">DI PDF</button> <button class="btn sm" data-dipr="${d.id}">Print</button>` : ''}${hasDI(d) ? '' : '<br>' + chip('Awaiting DI no. (SE MM)', 'a')}`;
       function draw() {
         const { D, L, R, W } = X; let html = '';
         if (tab === 'store') {
@@ -3090,7 +3151,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               <td>${x.rc ? chip(x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td>
               <td style="white-space:nowrap">${x.others.map((l) => `${esc(A.divName(l.division_id))} <b>${fmt(l.qty)}</b> <button class="btn sm ${l.issued ? '' : 'pri'}" data-iss="${l.id}" data-v="${l.issued ? 0 : 1}" ${x.rc && x.rc.status !== 'NOT RECEIVED' ? '' : 'disabled'}>${l.issued ? 'ISSUE ✓ ' + fd(l.issued_date) : 'PENDING → Issue'}</button>`).join('<br>') || '—'}</td>
               <td>${esc((x.rc && x.rc.remarks) || '')}</td><td>${diCopy(x.d)}</td>
-              <td style="white-space:nowrap"><button class="btn sm ${x.rc ? '' : 'pri'}" data-rcv="${x.d.id}">${x.rc ? 'Edit' : 'Receive'}</button>${x.own && x.own.received && num(x.own.qty) > 0 && !W.some((w) => w.line_id === x.own.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${x.own.id}">Allot to workshops</a>` : ''}</td></tr>
+              <td style="white-space:nowrap">${hasDI(x.d) ? `<button class="btn sm ${x.rc ? '' : 'pri'}" data-rcv="${x.d.id}">${x.rc ? 'Edit' : 'Receive'}</button>` : ''}${x.own && x.own.received && num(x.own.qty) > 0 && !W.some((w) => w.line_id === x.own.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${x.own.id}">Allot to workshops</a>` : ''}</td></tr>
               <tr class="hidden" id="rf${x.d.id}"><td colspan="13"><div class="row">
                 <label class="f">Actual receive<input class="inp" type="number" step="any" id="rq${x.d.id}" value="${x.rc && x.rc.recd_qty != null ? x.rc.recd_qty : x.total}"></label>
                 <label class="f">Status<select class="sel" id="rs${x.d.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${x.rc && x.rc.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -3106,7 +3167,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               return `<tr><th>${esc(d.firm || '')}</th><td>${esc(d.di_no || '')}</td><td>${fd(d.di_date)}</td><td>${esc(d.item_name)}</td><td class="n">${fmt(d.total_qty)}</td><td class="n"><b>${fmt(l.qty)}</b></td>
                 <td><b>${esc(sd ? sd.name.toUpperCase() : l.target)}</b></td><td>${l.issued ? chip('ISSUE ' + fd(l.issued_date), 'g') : chip('PENDING', 'a')}</td>
                 <td>${chip(st, st === 'RECEIVED' ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${diCopy(d)}</td>
-                <td style="white-space:nowrap"><button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>${l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
+                <td style="white-space:nowrap">${hasDI(d) ? `<button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>` : ''}${l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
                 <tr class="hidden" id="of${l.id}"><td colspan="12"><div class="row">
                   <label class="f">Received qty<input class="inp" type="number" step="any" id="oq${l.id}" value="${l.recd_qty ?? l.qty}"></label>
                   <label class="f">Status<select class="sel" id="os${l.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -3130,6 +3191,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }
         $('#list').innerHTML = html;
         $$('[data-file]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); openFile(a.dataset.file); }; });
+        $$('[data-dipdf]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const h = await A.diSavedHTML(Number(b.dataset.dipdf)); await A.pdf(h, A.safeName('DI ' + (X.D.find((d) => d.id === Number(b.dataset.dipdf)) || {}).item_name) + '.pdf'); }); });
+        $$('[data-dipr]').forEach((b) => { b.onclick = () => A.busy(b, async () => A.print(await A.diSavedHTML(Number(b.dataset.dipr)))); });
         $$('[data-rcv]').forEach((b) => { b.onclick = () => $('#rf' + b.dataset.rcv).classList.toggle('hidden'); });
         $$('[data-orcv]').forEach((b) => { b.onclick = () => $('#of' + b.dataset.orcv).classList.toggle('hidden'); });
         $$('[data-rsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
@@ -3146,7 +3209,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }); });
         $$('[data-iss]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.rpc('ee_issue_line', { p_line: Number(b.dataset.iss), p_issued: b.dataset.v === '1', p_date: today(), p_remarks: null }); load(); }); });
       }
-      $('#from').onchange = load; $('#flt').onchange = draw;
+      $('#from').onchange = load; $('#to').onchange = load; $('#flt').onchange = draw;
       $('#xl').onclick = () => {
         const { D, L, R } = X; const others = A.M.divisions.filter((d) => d.id !== div);
         const aoa = [['MATERIAL RECEIVE REGISTER — ' + A.divName(div).toUpperCase()], ['NAME OF FIRM', 'DI NO', 'DI DATE', 'MATERIAL KA NAAM (Name of Material)', 'TOTAL DI', 'ACTUAL RECEIVE', 'ALLOTMENT', 'RECEIVING STATUS', 'RECEIVING DATE', ...others.flatMap((o) => [o.name.toUpperCase(), 'STATUS']), 'REMARKS']];
@@ -3173,10 +3236,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (prm.line) { line = (await DB.all('distribution_lines', { eq: { id: Number(prm.line) } }))[0] || null; if (line) { dist = (await DB.all('distributions', { eq: { id: line.distribution_id } }))[0]; if (!isEE()) div = line.division_id; } }
       const can = A.isAdmin() || (isEE() && A.profile.division_id === div);
       const wss = wsOf(div);
-      const weeks = await A.wsWeeks(div); const week = weeks[0] || null; const stock = await A.wsStockMap(div, week);
+      const bal = await A.wsBalanceMap(div); const week = bal.week; const stock = bal.map;
       tools('<button class="btn" id="xl">Excel</button>');
       const stepSel = `<select class="sel" id="stp">${[1, 10, 50, 100].map((s) => `<option ${s === 1 ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
-      el.innerHTML = `${can ? `<div class="panel"><div class="ph">New allotment to workshops <small>workshop stock ${week ? fd(week) : '—'}</small></div><div class="row">
+      el.innerHTML = `${can ? `<div class="panel"><div class="ph">New allotment to workshops <small>current balance = workshop stock ${week ? fd(week) : '—'} + received after it</small></div><div class="row">
           <label class="f">Division${divPick('dv', div)}</label>
           <label class="f" style="flex:1 1 300px">Material<select class="sel" id="mat">${A.matOptions(dist ? dist.material_id : null)}</select></label>
           <label class="f">DI No. / Ref<input class="inp" id="ref" value="${esc(dist ? dist.di_no || '' : '')}" list="refl"><datalist id="refl"><option>WORKORDER</option>${A.M.divisions.filter((d) => d.id !== div).map((d) => `<option>FROM ${d.name.toUpperCase()}</option>`).join('')}</datalist></label>
@@ -3188,7 +3251,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           ${wss.map((w) => `<tr data-wid="${w.id}"><th><input class="inp" data-wf="name" value="${esc(w.name)}"></th><td class="edit"><input data-wf="alloc_pct" value="${w.alloc_pct ?? ''}"></td><td><select class="sel" data-wf="oil_center_id">${A.M.oil_centers.filter((c) => c.division_id === div).map((c) => `<option value="${c.id}" ${c.id === w.oil_center_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></td><td><button class="btn sm" data-wdel="${w.id}">Delete</button></td></tr>`).join('')}
           <tr data-wid=""><th><input class="inp" data-wf="name" placeholder="New workshop"></th><td class="edit"><input data-wf="alloc_pct"></td><td><select class="sel" data-wf="oil_center_id">${A.M.oil_centers.filter((c) => c.division_id === div).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></td><td></td></tr>
           </tbody></table></div><div class="row" style="justify-content:space-between;margin-top:10px"><b id="wpt"></b><button class="btn pri" id="wsave">Save workshops</button></div></details></div>` : ''}
-        <div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="from" value="${fyStart()}"></label>${!can && !isEE() ? `<label class="f">Division${A.divSelect('dv2', div)}</label>` : ''}</div><div id="reg" style="margin-top:12px"></div></div>`;
+        <div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="from" value="${fyStart()}"></label><label class="f">To<input class="inp" type="date" id="to" value="${today()}"></label>${!can && !isEE() ? `<label class="f">Division${A.divSelect('dv2', div)}</label>` : ''}</div><div id="reg" style="margin-top:12px"></div></div>`;
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/wsalloc?div=${$('#dv').value}`);
       if ($('#dv2')) $('#dv2').onchange = () => A.go(`#/wsalloc?div=${$('#dv2').value}`);
       let SPLIT = null; let EDIT = null;
@@ -3211,7 +3274,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       function drawSplit() {
         const s = SPLIT; const tot = s.fin.reduce((a, b) => a + num(b), 0); const diff = E.r2(s.q - tot); const wt = s.ex.reduce((a, b) => a + b, 0);
-        $('#split').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Workshop</th><th>% share</th><th>Existing (weekly)</th><th>Combined total × %</th><th>Need</th><th>Auto</th><th>Final</th></tr></thead><tbody>
+        $('#split').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Workshop</th><th>% share</th><th>Current balance</th><th>Combined total × %</th><th>Need</th><th>Auto</th><th>Final</th></tr></thead><tbody>
           ${wss.map((w, i) => `<tr><th>${esc(w.name)}</th><td class="n">${fmt(s.r.weights[i] * 100, 1)}%</td><td class="n">${fmt(s.ex[i])}</td><td class="n">${fmt(s.r.fair[i], 0)}</td><td class="n">${fmt(s.r.gap[i], 0)}</td><td class="n">${fmt(s.r.alloc[i])}</td><td class="edit"><input data-fi="${i}" value="${s.fin[i]}"></td></tr>`).join('')}
           </tbody><tfoot><tr><th>Total</th><td class="n">100%</td><td class="n">${fmt(wt)}</td><td class="n">${fmt(wt + s.q)}</td><td></td><td class="n">${fmt(s.q)}</td><td class="n">${fmt(tot)}</td></tr></tfoot></table></div>
           <div class="row" style="justify-content:space-between;margin-top:10px"><div class="note ${diff === 0 ? 'ok' : 'e'}">${diff === 0 ? `CHECK = 0 · ${fmt(tot)}` : `CHECK = ${fmt(diff)}`}</div><button class="btn pri" id="asave">Save allotment</button></div>`;
@@ -3227,7 +3290,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       let REG = [];
       async function loadReg() {
-        const W = (await DB.all('ws_allotments', { eq: { division_id: div }, gte: { alloc_date: $('#from').value } }));
+        const W = (await DB.all('ws_allotments', { eq: { division_id: div }, gte: { alloc_date: $('#from').value }, lte: { alloc_date: $('#to').value } }));
         const lines = [...new Set(W.map((w) => w.line_id).filter(Boolean))];
         const L = lines.length ? await DB.all('distribution_lines', { in: { id: lines } }) : [];
         const D = L.length ? await DB.all('distributions', { in: { id: [...new Set(L.map((l) => l.distribution_id))] } }) : [];
@@ -3237,10 +3300,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const f = rows[0]; const l = L.find((x) => x.id === f.line_id); const d = l ? D.find((x) => x.id === l.distribution_id) : null;
           return { k, rows, item: f.item_name || (d && d.item_name) || ((A.M.materials.find((m) => m.id === f.material_id) || {}).name) || '', di: f.di_no || (d && d.di_no) || '', total: f.total_qty != null ? num(f.total_qty) : rows.reduce((a, r) => a + num(r.qty), 0), date: f.alloc_date };
         }).sort((a, b) => (a.date < b.date ? 1 : -1));
-        $('#reg').innerHTML = `<div class="ph">MATERIAL DISTRIBUTION SHEET · ${esc(A.divName(div))} <small>${REG.length}</small></div><div class="tw" style="max-height:70vh"><table class="t"><thead><tr><th>Name of Material</th><th>DI No.</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)} (Qty)</th>`).join('')}<th>Date of allotment</th>${wss.map((w) => `<th>${esc(w.name)} ✓ / Receiving date</th>`).join('')}<th></th></tr></thead><tbody>
+        $('#reg').innerHTML = `<div class="ph">MATERIAL DISTRIBUTION SHEET · ${esc(A.divName(div))} <span class="row"><small>${REG.length}</small><button class="btn sm" id="gall">Print all</button></span></div><div class="tw" style="max-height:70vh"><table class="t"><thead><tr><th>Name of Material</th><th>DI No.</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)} (Qty)</th>`).join('')}<th>Date of allotment</th>${wss.map((w) => `<th>${esc(w.name)} ✓ / Receiving date</th>`).join('')}<th></th></tr></thead><tbody>
           ${REG.map((g) => `<tr><th>${esc(g.item)}</th><td>${esc(g.di)}</td><td class="n"><b>${fmt(g.total)}</b></td>${wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return `<td class="n">${fmt(r ? r.qty : 0)}</td>`; }).join('')}<td>${fd(g.date)}</td>
             ${wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return `<td>${!r || !num(r.qty) ? '' : r.received ? chip('✓ ' + fd(r.received_date), 'g') : chip('Pending', 'a')}</td>`; }).join('')}
-            <td style="white-space:nowrap">${can && !g.rows.some((r) => r.received) ? `<button class="btn sm" data-gedit="${esc(g.k)}">Edit</button> <button class="btn sm" data-gdel="${esc(g.k)}">✕</button>` : ''}</td></tr>`).join('') || `<tr><th colspan="${wss.length * 2 + 5}">No allotments</th></tr>`}</tbody></table></div>`;
+            <td style="white-space:nowrap"><button class="btn sm" data-gpdf="${esc(g.k)}">PDF</button> <button class="btn sm" data-gpr="${esc(g.k)}">Print</button> ${can && !g.rows.some((r) => r.received) ? `<button class="btn sm" data-gedit="${esc(g.k)}">Edit</button> <button class="btn sm" data-gdel="${esc(g.k)}">✕</button>` : ''}</td></tr>`).join('') || `<tr><th colspan="${wss.length * 2 + 5}">No allotments</th></tr>`}</tbody></table></div>`;
+        const allotHTML = (gs) => A.reportHTML(`Office of the Executive Engineer, Electricity Workshop Division ${A.divName(div)}`, fd(today()),
+          [{ title: 'Material allotment to workshops — please collect from division store and confirm receipt', html: `<table><thead><tr><th>Sl</th><th>Name of Material</th><th>Unit</th><th>DI No. / Ref</th><th>Date of allotment</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}</tr></thead><tbody>
+            ${gs.map((g, i) => `<tr><td class="n">${i + 1}</td><td>${esc(g.item)}</td><td>${esc(g.rows[0].unit || '')}</td><td>${esc(g.di)}</td><td>${fd(g.date)}</td><td class="n"><b>${fmt(g.total)}</b></td>${wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return `<td class="n">${fmt(r ? r.qty : 0)}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` }])
+          .replace(/<div class="sig">[\s\S]*?<\/div>/, `<div class="sig">Executive Engineer<br>Electricity Workshop Division, ${esc(A.divName(div))}</div>`).replace(/<h3>SE WORKSHOP PuVVNL<\/h3>/, `<h3>ELECTRICITY WORKSHOP DIVISION, ${esc(A.divName(div).toUpperCase())}</h3>`);
+        $$('[data-gpdf]').forEach((b) => { b.onclick = () => A.busy(b, () => A.pdf(allotHTML([REG.find((x) => x.k === b.dataset.gpdf)]), A.safeName(`Allotment ${A.divName(div)} ${REG.find((x) => x.k === b.dataset.gpdf).item}`) + '.pdf')); });
+        $$('[data-gpr]').forEach((b) => { b.onclick = () => A.print(allotHTML([REG.find((x) => x.k === b.dataset.gpr)])); });
+        if ($('#gall')) $('#gall').onclick = () => A.print(allotHTML(REG), { multi: true });
         $$('[data-gedit]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const g = REG.find((x) => x.k === b.dataset.gedit); const f = g.rows[0];
           EDIT = { g, keep: true }; $('#mat').value = f.material_id || ''; $('#ref').value = g.di; $('#aq').value = g.total; $('#ad').value = f.alloc_date || today();
@@ -3249,7 +3319,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         $$('[data-gdel]').forEach((b) => { b.onclick = () => { if (confirm('Delete this allotment?')) A.busy(b, async () => { const g = REG.find((x) => x.k === b.dataset.gdel); await DB.del('ws_allotments', { id: g.rows.map((r) => r.id) }); loadReg(); }); }; });
       }
       if ($('#calc')) { $('#calc').onclick = (e) => A.busy(e.target, async () => calc()); $('#stp').onchange = () => { if (SPLIT) calc(); }; }
-      $('#from').onchange = loadReg;
+      $('#from').onchange = loadReg; $('#to').onchange = loadReg;
       $('#xl').onclick = () => {
         const aoa = [['MATERIAL DISTRIBUTION SHEET — ' + A.divName(div).toUpperCase()], ['MATERIAL KA NAAM (Name of Material)', 'DI NO.', 'Alloted qty', ...wss.map((w) => `${w.name.toUpperCase()} (Qty)`), 'DATE OF ALLOTMENT', ...wss.flatMap((w) => [`${w.name.toUpperCase()} TICK ✓`, `${w.name.toUpperCase()} Receiving Date`])]];
         REG.forEach((g) => aoa.push([g.item, g.di, g.total, ...wss.map((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return r ? num(r.qty) : 0; }), fd(g.date), ...wss.flatMap((w) => { const r = g.rows.find((x) => x.workshop_id === w.id); return r && r.received ? ['✓', fd(r.received_date)] : ['', '']; })]));
