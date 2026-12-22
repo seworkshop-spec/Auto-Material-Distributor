@@ -1443,7 +1443,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const bindDel = () => {
       $$('[data-del]', tb).forEach((b) => { b.onclick = () => { b.closest('tr').remove(); }; });
       // item text edited → match the stock-sheet item again
-      $$('input[data-f="item_text"]', tb).forEach((i) => { i.onchange = () => { const sel = $('select[data-f="material_id"]', i.closest('tr')); if (!sel) return; const mm = E.matchMaterial(E.cleanOCR ? E.cleanOCR(i.value) : i.value, A.M.materials); if (mm.material) sel.value = mm.material.id; }; });
+      $$('select[data-f="material_id"]', tb).forEach((s) => { s.addEventListener('change', () => { s.dataset.manual = '1'; }); });
+      $$('input[data-f="item_text"]', tb).forEach((i) => { i.onchange = () => { const sel = $('select[data-f="material_id"]', i.closest('tr')); if (!sel || sel.dataset.manual) return; const mm = E.matchMaterial(E.cleanOCR ? E.cleanOCR(i.value) : i.value, A.M.materials); if (mm.material) sel.value = mm.material.id; }; });
     };
     bindDel();
     $('#addrow', f).onclick = () => { tb.insertAdjacentHTML('beforeend', itemRow({}, $('#cat').value)); bindDel(); };
@@ -1474,8 +1475,20 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     if (cat === 'material' && items.some((x) => !x.material_id)) throw new Error('Select the stock-sheet item for every row');
     if (items.some((x) => x.offered != null && x.accepted > x.offered + 1e-6)) throw new Error('Accepted cannot be more than Offered');
     const irNo = $('#ir_no').value.trim();
-    if (irNo) { const dup = await DB.all('inspection_reports', { eq: { ir_no: irNo } }); if (dup.length && !confirm(`IR ${irNo} is already saved. Save again as a new IR?`)) return; }
-    const [ir] = await DB.insert('inspection_reports', [{ ir_no: irNo, ir_date: $('#ir_date').value || null, firm: $('#firm').value.trim(), po_no: $('#po_no').value.trim(), category: cat, raw_text: ($('#raw') || {}).value || '' }]);
+    const rec = { ir_no: irNo, ir_date: $('#ir_date').value || null, firm: $('#firm').value.trim(), po_no: $('#po_no').value.trim(), category: cat, raw_text: ($('#raw') || {}).value || '' };
+    let ir = null;
+    if (irNo) {
+      const dup = await DB.all('inspection_reports', { eq: { ir_no: irNo }, order: ['id', false] });
+      if (dup.length) {
+        const old = dup[0]; const ds = await DB.all('distributions', { eq: { ir_id: old.id } });
+        if (ds.some((d) => d.status === 'issued')) { if (!confirm(`IR ${irNo} is already distributed (DI issued). Save as a new IR?`)) return; }
+        else if (confirm(`IR ${irNo} is already saved. Replace it with these items?\n\nOK = replace the old IR · Cancel = keep both`)) {
+          if (ds.length) await DB.del('distributions', { id: ds.map((d) => d.id) });
+          await DB.del('ir_items', { ir_id: old.id }); await DB.update('inspection_reports', rec, { id: old.id }); ir = old;
+        }
+      }
+    }
+    if (!ir) [ir] = await DB.insert('inspection_reports', [rec]);
     await DB.insert('ir_items', items.map((x) => ({ ...x, ir_id: ir.id, unit: x.unit || (cat === 'oil' ? 'KL' : 'KG') })));
     A.toast('IR saved');
     if (go) A.go(`#/${cat === 'oil' ? 'oil' : 'distribute'}?ir=${ir.id}`); else A.route();
@@ -1599,7 +1612,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const { it, r, fin } = x; const per = r.w.perTf;
           const sumF = fin.reduce((a, b) => a + num(b), 0); const diff = E.r2(it.qty - sumF);
           const rows = r.divs.map((d, i) => `<tr><th>${esc(A.divName(d))}</th><td class="n">${(r.weights[i] * 100).toFixed(2)}%</td><td class="n">${fmt(r.stock[i])}</td><td class="n">${fmt(r.pipe[i])}</td>${per ? `<td class="n">${fmt((r.stock[i] + r.pipe[i]) / per, 0)}</td>` : ''}<td class="n">${fmt(r.fair[i], 0)}</td><td class="n">${r.gap[i] > 0 ? fmt(r.gap[i], 0) : chip('above share', 'g')}</td><td class="n">${fmt(r.alloc[i])}</td><td class="edit"><input data-i="${ix}" data-d="${i}" value="${fin[i]}"></td>${per ? `<td class="n">${fmt((r.stock[i] + r.pipe[i] + num(fin[i])) / per, 0)}</td>` : ''}</tr>`).join('');
-          return `<div class="panel"><div class="ph"><span>${esc(it.item_name)} ${it.mentions > 1 ? chip(it.mentions + ' mentions merged', 'a') : ''}</span><small>${esc(r.w.basis)}</small></div>
+          return `<div class="panel"><div class="ph"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="sel" data-mat="${ix}" style="min-width:300px;font-weight:800">${A.matOptions(it.material_id)}</select> ${it.mentions > 1 ? chip(it.mentions + ' mentions merged', 'a') : ''}</span><small>${esc(r.w.basis)}</small></div>
             <div class="row" style="margin-bottom:10px">
               <label class="f">Total qty (${esc(it.unit || '')})<input class="inp" type="number" step="any" data-q="${ix}" value="${it.qty}" style="width:150px"></label>
               <label class="f">Round to${roundSel(it.step, `data-s="${ix}"`)}</label>
@@ -1611,6 +1624,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             <div class="note ${diff === 0 ? 'ok' : 'e'}" style="margin-top:10px">${diff === 0 ? `CHECK = 0 · Distributed ${fmt(sumF)} = Total ${fmt(it.qty)}` : `CHECK = ${fmt(diff)} — final total must equal total qty`}</div></div>`;
         }).join('') || '';
         $$('input[data-i]').forEach((inp) => { inp.onchange = () => { const x = results[+inp.dataset.i]; const v = num(inp.value); x.fin[+inp.dataset.d] = x.it.step === 'manual' ? v : Math.round(v / 50) * 50; draw(); }; });
+        $$('select[data-mat]').forEach((s) => { s.onchange = () => A.busy(null, async () => { const x = results[+s.dataset.mat]; const m = A.M.mat.get(Number(s.value)) || {}; x.it.material_id = m.id; x.it.item_name = m.name; x.it.unit = m.unit || x.it.unit; results[+s.dataset.mat] = await calcItem(x.it, false); draw(); }); });
         $$('input[data-q]').forEach((inp) => { inp.onchange = () => A.busy(null, async () => { const x = results[+inp.dataset.q]; x.it.qty = num(inp.value); results[+inp.dataset.q] = await calcItem(x.it, false); draw(); }); });
         $$('select[data-s]').forEach((sel) => { sel.onchange = () => A.busy(null, async () => { const x = results[+sel.dataset.s]; x.it.step = sel.value; results[+sel.dataset.s] = await calcItem(x.it, false); draw(); }); });
         $$('[data-auto]').forEach((b) => { b.onclick = () => { const x = results[+b.dataset.auto]; x.fin = x.r.alloc.slice(); draw(); }; });
