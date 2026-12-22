@@ -194,6 +194,8 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .rp-h{font-weight:900;font-size:15px;margin:14px 0 6px;color:#1e2a5a}
 .di-sheet.report tr{page-break-inside:avoid}
 .di-sheet.report tbody th{min-width:230px;text-align:left}
+.di-sheet.mindi table{font-size:12px}.di-sheet.mindi th,.di-sheet.mindi td{padding:7px 5px}.di-sheet.mindi .hd{font-size:16px}
+.di-sheet.mindi tbody th{min-width:0;text-align:center}.di-sheet.mindi table{table-layout:fixed;width:100%;font-size:13px}.di-sheet.mindi td,.di-sheet.mindi th{word-wrap:break-word}
 
 </style>
 </head>
@@ -723,7 +725,82 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv${g ? '&gid=' + g[1] : ''}`;
   }
 
-  const api = { DIVS, tankerPlan, tankerComp, parseDivisionSheet, sheetCsvUrl, mergeGroups, cleanOCR, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR,
+
+  /* ---------- fewest delivery places for the same items from several firms ----------
+     groups: [{ key, items: { [mid]: { qty, cur: { [div]: q } } } }]   divs: division ids
+     Each firm keeps its own quantity of every item; division totals stay nearly the same;
+     every firm is given a block of divisions (north-west rule on totals, best order tried). */
+  function perms(a) { if (a.length <= 1) return [a.slice()]; const out = []; a.forEach((x, i) => perms(a.slice(0, i).concat(a.slice(i + 1))).forEach((p) => out.push([x, ...p]))); return out; }
+  function minDI(groups, divs, step) {
+    step = num(step) || 50;
+    const F = groups.length; const mats = [...new Set(groups.flatMap((g) => Object.keys(g.items)))];
+    const S = groups.map((g) => Object.values(g.items).reduce((a, it) => a + num(it.qty), 0));
+    const orig = groups.map((g) => divs.map((d) => Object.values(g.items).reduce((a, it) => a + num((it.cur || {})[d]), 0)));
+    const D = divs.map((d, j) => orig.reduce((a, r) => a + r[j], 0));
+    const nw = (fo, dord) => {
+      const A = groups.map(() => divs.map(() => 0)); const s = fo.map((f) => S[f]); const dd = dord.map((j) => D[j]);
+      let i = 0, k = 0;
+      while (i < fo.length && k < dord.length) { const q = Math.min(s[i], dd[k]); A[fo[i]][dord[k]] += q; s[i] -= q; dd[k] -= q; if (s[i] <= 1e-9) i++; else k++; }
+      return A;
+    };
+    const fPerms = F <= 6 ? perms(groups.map((_, i) => i)) : [groups.map((_, i) => i)];
+    const dPerms = divs.length <= 7 ? perms(divs.map((_, j) => j)) : [divs.map((_, j) => j)];
+    const cand = []; const seen = new Set();
+    for (const fo of fPerms) for (const dp of dPerms) {
+      const A = nw(fo, dp); const k = A.map((r) => r.map((v) => Math.round(v)).join(',')).join(';'); if (seen.has(k)) continue; seen.add(k);
+      let c = 0; let pairs = 0;
+      for (let f = 0; f < F; f++) for (let j = 0; j < divs.length; j++) { c += Math.abs(A[f][j] - orig[f][j]); if (A[f][j] > 0) pairs++; }
+      cand.push({ c, A, pairs });
+    }
+    cand.sort((a, b) => a.pairs - b.pairs || a.c - b.c);
+    const minPairs = cand[0].pairs;
+    // among the orders with the fewest delivery places, keep the one that moves the least quantity
+    // score = quantity moved + a price for every extra delivery place; try the best orders with up to 2 extra places
+    let best = null; const PRICE = 500;
+    for (const p of [minPairs, minPairs + 1, minPairs + 2]) for (const cd of cand.filter((x) => x.pairs === p).slice(0, 80)) {
+      const r = place(cd.A); r.pairs = cd.pairs; r.A = cd.A; r.score = r.moved + PRICE * cd.pairs; if (!best || r.score < best.score) best = r;
+    }
+    // let a firm deliver to one more division when that saves a lot of shifting (up to 3 extra places)
+    for (let add = 0; add < 3; add++) {
+      let imp = null;
+      for (let f = 0; f < F; f++) for (let j = 0; j < divs.length; j++) {
+        if (best.A[f][j] > 0 || !D[j]) continue;
+        const A2 = best.A.map((r) => r.slice()); A2[f][j] = Math.max(1, 0.2 * D[j]);
+        const r = place(A2); r.A = A2; r.pairs = best.pairs + 1; r.score = r.moved + PRICE * r.pairs;
+        if (r.score < (imp ? imp.score : best.score)) imp = r;
+      }
+      if (!imp) break; best = imp;
+    }
+    return { X: best.X, A: best.A, orig, D, S, moved: best.moved, pairs: best.pairs };
+    function place(A) {
+    const X = {}; let moved = 0;
+    groups.forEach((_, f) => { X[f] = {}; });
+    for (const m of mats) {
+      const s = groups.map((g) => num((g.items[m] || {}).qty));
+      const T = divs.map((d) => groups.reduce((a, g) => a + num(((g.items[m] || {}).cur || {})[d]), 0));
+      const x = groups.map((g, f) => divs.map((d, j) => (s[f] > 0 && A[f][j] > 0 ? (D[j] ? (T[j] * A[f][j]) / D[j] : 0) : 0)));
+      groups.forEach((g, f) => { if (s[f] > 0 && x[f].reduce((a, b) => a + b, 0) <= 1e-9) divs.forEach((d, j) => { if (A[f][j] > 0) x[f][j] = A[f][j]; }); });
+      for (let it = 0; it < 80; it++) {
+        groups.forEach((g, f) => { const r = x[f].reduce((a, b) => a + b, 0); if (r > 0) x[f] = x[f].map((v) => (v * s[f]) / r); });
+        divs.forEach((d, j) => { const c = x.reduce((a, row) => a + row[j], 0); if (c > 0 && T[j] > 0) x.forEach((row) => { row[j] = (row[j] * T[j]) / c; }); });
+      }
+      groups.forEach((g, f) => { const r = x[f].reduce((a, b) => a + b, 0); if (r > 0) x[f] = x[f].map((v) => (v * s[f]) / r); });
+      groups.forEach((g, f) => {
+        if (!g.items[m]) return;
+        const row = x[f]; const fl = row.map((v) => Math.floor(v / step) * step);
+        let left = Math.round((s[f] - fl.reduce((a, b) => a + b, 0)) * 1000) / 1000;
+        const order = row.map((v, j) => [v - fl[j], j]).filter(([, j]) => row[j] > 0).sort((a, b) => b[0] - a[0]);
+        for (const [, j] of order) { if (left < step - 1e-9) break; fl[j] += step; left -= step; }
+        if (left > 1e-9) { const jm = row.indexOf(Math.max(...row)); fl[jm] = r2(fl[jm] + left); }
+        X[f][m] = {}; divs.forEach((d, j) => { X[f][m][d] = r2(fl[j]); });
+      });
+      divs.forEach((d, j) => { const now = groups.reduce((a, g, f) => a + num((X[f][m] || {})[d]), 0); moved += Math.abs(now - T[j]) / 2; });
+    }
+    return { X, moved };
+    }
+  }
+
+  const api = { minDI, DIVS, tankerPlan, tankerComp, parseDivisionSheet, sheetCsvUrl, mergeGroups, cleanOCR, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR,
     parseWeeklySheet, parseOilSheet, parseAllotmentSheet, norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1445,16 +1522,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Inspection Report upload',
     async render(el) {
       if (!A.isAdmin()) { el.innerHTML = '<div class="note w">Only SE Workshop (admin) can upload Inspection Reports.</div>'; return; }
-      const irs = await DB.all('inspection_reports', { order: ['id', false], limit: 20 });
       el.innerHTML = `
       <div class="panel"><div class="drop" id="drop">
         <div style="font-weight:900;font-size:17px;color:#b8401a">Inspection Report (PDF / photo)</div>
         <div class="row"><input type="file" id="file" accept=".pdf,image/*" class="hidden"><button class="btn pri" id="pick">Choose file</button></div></div>
         <div id="prog" class="hidden" style="margin-top:12px"><div style="font-weight:800;margin-bottom:6px" id="progt">Reading…</div><div class="progress"><div id="progb"></div></div></div>
       </div>
-      <div class="panel" id="form">${formHTML({ ir_no: '', ir_date: today(), firm: '', po_no: '', category: 'material', items: [] }, '')}</div>
-      <div class="panel"><div class="ph">Recent Inspection Reports</div>${A.table([{ t: 'IR No.', k: 'a' }, { t: 'Date', k: 'b' }, { t: 'Firm', k: 'c' }, { t: 'Type', k: 'd' }, { t: 'Open', k: 'e' }],
-        irs.map((r) => ({ a: esc(r.ir_no || '#' + r.id), b: fd(r.ir_date), c: esc(r.firm), d: esc(r.category), e: `<a href="#/${r.category === 'oil' ? 'oil' : 'distribute'}?ir=${r.id}">Open</a>` })))}</div>`;
+      <div class="panel" id="form">${formHTML({ ir_no: '', ir_date: today(), firm: '', po_no: '', category: 'material', items: [] }, '')}</div>`;
       const file = $('#file', el);
       $('#pick', el).onclick = () => file.click();
       file.onchange = () => file.files[0] && readFile(file.files[0]);
@@ -2636,14 +2710,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       <div class="panel"><div class="ph">Below 30 days</div>${A.table([{ t: 'Material', k: 'a' }, { t: 'Group', k: 'g' }, { t: 'Stock (kg)', k: 's', n: 1 }, { t: 'Days', k: 'd', n: 1 }],
         low.map((x) => ({ a: esc(x.m.name), g: esc(x.m.grp), s: fmt(x.s, 0), d: dayCell(x.d) })))}</div>
       ${div ? '' : `<div class="panel"><div class="ph">Division snapshot</div>${A.table([{ t: 'Division', k: 'd' }, { t: 'Damage share', k: 's', n: 1 }, { t: `Weekly sheet ${latest ? fd(latest.week_date) : ''}`, k: 'w' }, { t: 'Fresh oil KL', k: 'o', n: 1 }],
-        A.M.divisions.map((d) => ({ d: esc(d.name), s: (share(d.id) * 100).toFixed(2) + '%', w: latest ? ((latest.filled || []).includes(d.id) ? chip('Filled', 'g') : chip('Pending', 'a')) : '', o: `<span class="v">${fmt((freshDiv[d.id] || 0) / 1000, 1)}</span>` })))}</div>
-      <div class="panel"><div class="ph">Inspection Reports</div>${A.table([{ t: 'IR No.', k: 'a' }, { t: 'Date', k: 'b' }, { t: 'Firm', k: 'c' }, { t: 'Type', k: 'd' }, { t: 'Status', k: 'e' }, { t: '', k: 'f' }],
-        irs.map((r) => ({ a: esc(r.ir_no || '#' + r.id), b: fd(r.ir_date), c: esc(r.firm), d: esc(r.category), e: dists.some((x) => x.ir_id === r.id) ? chip('Allotted', 'g') : chip('Pending', 'a'), f: `<a href="#/${r.category === 'oil' ? 'oil' : 'distribute'}?ir=${r.id}">Open</a> <button class="btn sm" data-irdel="${r.id}">Delete</button>` })))}</div>`}`;
-      $$('[data-irdel]').forEach((b) => { b.onclick = () => {
-        const id = Number(b.dataset.irdel); const linked = dists.filter((x) => x.ir_id === id);
-        if (!confirm(linked.length ? `Delete this IR and its ${linked.length} allotment(s)?` : 'Delete this Inspection Report?')) return;
-        A.busy(b, async () => { if (linked.length) await DB.del('distributions', { id: linked.map((x) => x.id) }); await DB.del('inspection_reports', { id }); A.toast('Deleted'); A.route(); });
-      }; });
+        A.M.divisions.map((d) => ({ d: esc(d.name), s: (share(d.id) * 100).toFixed(2) + '%', w: latest ? ((latest.filled || []).includes(d.id) ? chip('Filled', 'g') : chip('Pending', 'a')) : '', o: `<span class="v">${fmt((freshDiv[d.id] || 0) / 1000, 1)}</span>` })))}</div>`}`;
       const go2 = () => A.go(`#/dashboard?from=${$('#dfr').value}&to=${$('#dto').value}`);
       $('#dfr').onchange = go2; $('#dto').onchange = go2;
       const dparts = () => $$('#page .panel').filter((p) => $('table', p)).map((p) => ({ title: ($('.ph', p) || {}).textContent ? $('.ph', p).childNodes[0].textContent.trim() + ($('.ph small', p) ? ' · ' + $('.ph small', p).textContent : '') : '', table: $('table', p) }));
@@ -3686,6 +3753,257 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       await load();
     },
   };
+})();
+
+</script>
+<script>
+/* ===== pages5.js ===== */
+/* pages5.js — Material distribution → "Min DI similar items" (fewest delivery places per firm)
+   and Inspection Report → "Previous inspection reports". */
+(function () {
+  'use strict';
+  const A = window.App, E = A.E, DB = A.DB;
+  const { $, $$, esc, fmt, fd, today } = A;
+  const P = A.pages;
+  const num = E.num;
+  const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
+  const tools = (html) => { $('#ptools').innerHTML = html; };
+  const monthsBack = (n) => { const d = new Date(); d.setMonth(d.getMonth() - n); return d.toISOString().slice(0, 10); };
+  const shortFirm = (f) => String(f || '').replace(/^\s*M\s*\/\s*s\.?\s*/i, '').trim();
+  const pills = (cur, list, base) => `<div class="pills" style="margin-bottom:12px">${list.map(([k, t]) => `<a class="pill ${k === cur ? 'on' : ''}" style="text-decoration:none" href="#/${base}${k ? '?tab=' + k : ''}">${t}</a>`).join('')}</div>`;
+
+  /* ============================ tabs ============================ */
+  const DIST_TABS = [['', 'Distribution'], ['min', 'Min DI similar items']];
+  const distRender = P.distribute.render;
+  P.distribute.render = async function (el, prm) {
+    if (!A.isAdmin()) return distRender.call(this, el, prm);
+    if (prm.tab === 'min') return minDI(el, prm);
+    await distRender.call(this, el, prm);
+    if (!prm.ir && !prm.di) el.insertAdjacentHTML('afterbegin', pills('', DIST_TABS, 'distribute'));
+  };
+  const IR_TABS = [['', 'Upload'], ['prev', 'Previous inspection reports']];
+  const irRender = P.ir.render;
+  P.ir.render = async function (el, prm) {
+    if (!A.isAdmin()) return irRender.call(this, el, prm);
+    if (prm.tab === 'prev') return prevIR(el, prm);
+    await irRender.call(this, el, prm);
+    el.insertAdjacentHTML('afterbegin', pills('', IR_TABS, 'ir'));
+  };
+
+  /* ===================== Previous inspection reports ===================== */
+  async function prevIR(el, prm) {
+    tools('<button class="btn" id="xl">Excel</button>');
+    const f = { from: prm.from || monthsBack(6), to: prm.to || today(), q: prm.q || '', st: prm.st || '' };
+    el.innerHTML = `${pills('prev', IR_TABS, 'ir')}
+      <div class="panel"><div class="row" style="align-items:flex-end">
+        <label class="f">From<input class="inp" type="date" id="from" value="${f.from}"></label>
+        <label class="f">To<input class="inp" type="date" id="to" value="${f.to}"></label>
+        <label class="f">Type<select class="sel" id="cat"><option value="">All</option><option value="material">Material</option><option value="oil">Oil</option></select></label>
+        <label class="f">Status<select class="sel" id="st"><option value="">All</option><option value="p">Pending</option><option value="d">Distributed</option></select></label>
+        <label class="f" style="flex:1 1 240px">Search<input class="inp" id="q" value="${esc(f.q)}"></label></div></div>
+      <div class="panel" id="list"></div>`;
+    let rows = [];
+    async function load() {
+      const from = $('#from').value, to = $('#to').value;
+      const [irs, items] = await Promise.all([DB.all('inspection_reports', { gte: { ir_date: from }, lte: { ir_date: to }, order: ['ir_date', false] }), Promise.resolve(null)]);
+      void items;
+      const ids = irs.map((r) => r.id);
+      const dists = ids.length ? await DB.all('distributions', { in: { ir_id: ids } }) : [];
+      const its = ids.length ? await DB.all('ir_items', { in: { ir_id: ids } }) : [];
+      const q = $('#q').value.trim().toLowerCase(), cat = $('#cat').value, st = $('#st').value;
+      rows = irs.map((r) => ({ r, d: dists.filter((x) => x.ir_id === r.id), n: its.filter((x) => x.ir_id === r.id).length }))
+        .filter((x) => !cat || x.r.category === cat)
+        .filter((x) => !st || (st === 'd' ? x.d.length : !x.d.length))
+        .filter((x) => !q || [x.r.ir_no, x.r.firm, x.r.po_no].join(' ').toLowerCase().includes(q));
+      $('#list').innerHTML = `<div class="ph">Previous inspection reports <small>${rows.length}</small></div>` + A.table([
+        { t: 'Sr', k: 's' }, { t: 'IR No.', k: 'a' }, { t: 'Date', k: 'b' }, { t: 'Firm', k: 'c' }, { t: 'PO', k: 'p' }, { t: 'Type', k: 'd' }, { t: 'Items', k: 'n', n: 1 }, { t: 'Status', k: 'e' }, { t: 'Action', k: 'f' }],
+      rows.map((x, i) => ({ s: i + 1, a: esc(x.r.ir_no || '#' + x.r.id), b: fd(x.r.ir_date), c: esc(x.r.firm), p: esc(x.r.po_no || ''), d: esc(x.r.category), n: x.n,
+        e: x.d.length ? chip(x.d.some((d) => d.status === 'issued') ? 'Distributed' : 'Draft', 'g') : chip('Pending', 'a'),
+        f: `<a class="btn sm" style="text-decoration:none" href="#/${x.r.category === 'oil' ? 'oil' : 'distribute'}?ir=${x.r.id}">Open</a> <button class="btn sm" data-irdel="${x.r.id}">Delete</button>` })), { maxh: 640 });
+      $$('[data-irdel]').forEach((b) => { b.onclick = () => {
+        const x = rows.find((y) => y.r.id === Number(b.dataset.irdel)); if (!x) return;
+        if (!confirm(x.d.length ? `Delete IR ${x.r.ir_no || ''} and its ${x.d.length} allotment(s)?` : `Delete IR ${x.r.ir_no || ''}?`)) return;
+        A.busy(b, async () => {
+          if (x.d.length) await DB.del('distributions', { id: x.d.map((d) => d.id) });
+          await DB.del('inspection_reports', { id: x.r.id }); A.toast('Deleted'); await load();
+        });
+      }; });
+    }
+    ['from', 'to', 'cat', 'st'].forEach((id) => { $('#' + id).onchange = () => A.busy(null, load); });
+    $('#q').oninput = () => { clearTimeout(prevIR.t); prevIR.t = setTimeout(() => A.busy(null, load), 250); };
+    $('#xl').onclick = () => A.excel(A.safeName(`Inspection reports ${fd($('#from').value)} to ${fd($('#to').value)}`) + '.xlsx', [{ name: 'IR', aoa: [['Sr', 'IR No.', 'Date', 'Firm', 'PO', 'Type', 'Items', 'Status'], ...rows.map((x, i) => [i + 1, x.r.ir_no, fd(x.r.ir_date), x.r.firm, x.r.po_no, x.r.category, x.n, x.d.length ? 'Distributed' : 'Pending'])], widths: [6, 16, 12, 36, 24, 10, 8, 12] }]);
+    await load();
+  }
+
+  /* ===================== Min DI similar items ===================== */
+  async function minDI(el, prm) {
+    tools('');
+    const divs = A.M.divIds;
+    const f = { from: prm.from || monthsBack(2), to: prm.to || today() };
+    el.innerHTML = `${pills('min', DIST_TABS, 'distribute')}
+      <div class="panel"><div class="row" style="align-items:flex-end">
+        <label class="f">From<input class="inp" type="date" id="from" value="${f.from}"></label>
+        <label class="f">To<input class="inp" type="date" id="to" value="${f.to}"></label>
+        <label class="f" style="flex:1 1 220px">Search<input class="inp" id="q"></label>
+        <label class="f">Rounding<select class="sel" id="step"><option value="1">1</option><option value="10">10</option><option value="50" selected>50</option><option value="100">100</option></select></label>
+        <button class="btn pri" id="run">Minimise DI</button></div></div>
+      <div class="panel" id="list"></div>
+      <div id="res"></div>`;
+    let G = [];   // DI groups: { key, firm, date, refs, dists:[], lines:[], places, status, rev, recd }
+    let R = null; // last result
+
+    async function load() {
+      const D = (await DB.all('distributions', { eq: { category: 'material' }, gte: { di_date: $('#from').value }, lte: { di_date: $('#to').value }, order: ['di_date', false] })).filter((d) => d.source !== 'import');
+      const L = D.length ? await DB.all('distribution_lines', { in: { distribution_id: D.map((d) => d.id) } }) : [];
+      const by = new Map();
+      D.forEach((d) => {
+        const k = d.ir_id ? 'ir' + d.ir_id : 'f' + (d.firm || '') + '|' + d.di_date + '|' + (d.di_no || '');
+        if (!by.has(k)) by.set(k, { key: k, firm: d.firm, date: d.di_date, di_no: d.di_no, refs: (d.calc || {}).refs || '', places: { ...A.defaultPlaces(), ...((d.calc || {}).di_places || {}) }, dists: [], lines: [] });
+        const g = by.get(k); g.dists.push(d); g.lines.push(...L.filter((l) => l.distribution_id === d.id));
+      });
+      G = [...by.values()].map((g) => ({ ...g, status: g.dists.some((d) => d.status === 'issued') ? 'issued' : 'draft', rev: Math.max(...g.dists.map((d) => d.rev || 0)), recd: g.lines.some((l) => l.received || num(l.recd_qty) > 0),
+        total: g.dists.reduce((a, d) => a + num(d.total_qty), 0), served: divs.filter((dv) => g.lines.some((l) => l.division_id === dv && num(l.qty) > 0)).length }));
+      drawList();
+    }
+    function drawList() {
+      const q = $('#q').value.trim().toLowerCase();
+      const sel = new Set($$('[data-g]:checked').map((c) => c.dataset.g));
+      const list = G.filter((g) => !q || [g.firm, g.refs, g.di_no, ...g.dists.map((d) => d.item_name)].join(' ').toLowerCase().includes(q));
+      $('#list').innerHTML = `<div class="ph">Distributions <small>${G.length}</small></div><div class="tw" style="max-height:460px"><table class="t"><thead><tr><th><input type="checkbox" id="all"></th><th>Date</th><th>Firm</th><th>IR / PO</th><th>Items</th><th>Total</th><th>Places</th><th>Status</th></tr></thead><tbody>
+        ${list.map((g) => `<tr><td class="c"><input type="checkbox" data-g="${esc(g.key)}" ${sel.has(g.key) ? 'checked' : ''} ${g.recd ? 'disabled' : ''}></td><td>${fd(g.date)}</td><th>${esc(shortFirm(g.firm))}</th><td>${esc(g.refs)}</td>
+          <td style="text-align:left">${[...new Set(g.dists.map((d) => { const m = A.M.mat.get(Number(d.material_id)); return A.shortMat(m ? m.name : d.item_name, m ? m.grp : '') + (/strip/i.test(d.item_name) ? ' ' + ((d.item_name.match(/\d+(?:\.\d+)?\s*[xX×]\s*\d+(?:\.\d+)?/) || [''])[0]) : ''); }))].map(esc).join(', ')}</td>
+          <td class="n">${fmt(g.total)}</td><td class="n">${g.served}</td><td>${g.recd ? chip('Received', 'd') : g.status === 'issued' ? chip('Issued' + (g.rev ? ' R' + g.rev : ''), 'g') : chip('Draft', 'a')}</td></tr>`).join('') || '<tr><th colspan="8" style="text-align:center">No data</th></tr>'}</tbody></table></div>`;
+      $('#all').onchange = (e) => { $$('[data-g]').forEach((c) => { if (!c.disabled) c.checked = e.target.checked; }); };
+    }
+
+    const mkey = (d) => (d.material_id ? 'm' + d.material_id : 'n' + String(d.item_name || '').toUpperCase().replace(/\s+/g, ' ').trim());
+    function run() {
+      const keys = $$('[data-g]:checked').map((c) => c.dataset.g);
+      const S = G.filter((g) => keys.includes(g.key));
+      if (S.length < 2) throw new Error('Select at least 2 distributions');
+      const step = Number($('#step').value) || 50;
+      const groups = S.map((g) => {
+        const items = {};
+        g.dists.forEach((d) => {
+          const k = mkey(d); const it = items[k] || (items[k] = { qty: 0, cur: {} });
+          it.qty += num(d.total_qty);
+          g.lines.filter((l) => l.distribution_id === d.id).forEach((l) => { it.cur[l.division_id] = (it.cur[l.division_id] || 0) + num(l.qty); });
+        });
+        return { key: g.key, items };
+      });
+      const r = E.minDI(groups, divs, step);
+      // material rows (union) for tables
+      const mats = []; S.forEach((g) => g.dists.forEach((d) => { const k = mkey(d); if (!mats.find((x) => x.k === k)) mats.push({ k, name: d.item_name, unit: d.unit, material_id: d.material_id }); }));
+      // per distribution new lines: split a firm's material qty across its own rows (normally one row per material)
+      const plan = S.map((g, fi) => {
+        const rows = g.dists.map((d) => ({ d, lines: {} }));
+        const byK = {};
+        rows.forEach((x) => { (byK[mkey(x.d)] = byK[mkey(x.d)] || []).push(x); });
+        Object.entries(byK).forEach(([k, xs]) => {
+          const tot = xs.reduce((a, x) => a + num(x.d.total_qty), 0); const nw = r.X[fi][k] || {};
+          if (xs.length === 1) { xs[0].lines = { ...nw }; return; }
+          const left = { ...nw };
+          xs.forEach((x, i) => {
+            divs.forEach((dv) => {
+              const q = i === xs.length - 1 ? left[dv] || 0 : Math.round(((nw[dv] || 0) * num(x.d.total_qty)) / (tot || 1));
+              x.lines[dv] = q; left[dv] = (left[dv] || 0) - q;
+            });
+          });
+        });
+        const served = divs.filter((dv) => rows.some((x) => num(x.lines[dv]) > 0));
+        return { g, rows, served, note: A.buildNote(g.places, served) };
+      });
+      R = { S, groups, r, mats, plan, step, applied: false, at: today() };
+      drawRes();
+    }
+
+    const cell = (o, n) => {
+      const d = Math.round((n - o) * 100) / 100;
+      return Math.abs(d) < 0.005 ? `<td class="n">${fmt(n)}</td>` : `<td class="n" style="background:#fff3a3;font-weight:700">${fmt(o)} → ${fmt(n)} (${d > 0 ? '+' : ''}${fmt(d)})</td>`;
+    };
+    function changesHTML() {
+      const { S, groups, r, mats, plan } = R;
+      const units = [...new Set(mats.map((m) => String(m.unit || '').toUpperCase()))];
+      const U = units.length === 1 && units[0] ? units[0] : '';
+      const n = S.length;
+      const oldM = (k, dv) => groups.reduce((a, g) => a + num(((g.items[k] || {}).cur || {})[dv]), 0);
+      const newM = (k, dv) => S.reduce((a, g, fi) => a + num((r.X[fi][k] || {})[dv]), 0);
+      let moved = 0; mats.forEach((m) => divs.forEach((dv) => { moved += Math.max(0, newM(m.k, dv) - oldM(m.k, dv)); }));
+      moved = Math.round(moved * 100) / 100;
+      const tot = (k) => groups.reduce((a, g) => a + num((g.items[k] || {}).qty), 0);
+      const t1 = `<table><thead><tr><th>Name of Material</th><th>Total Qty</th>${divs.map((d) => `<th>${esc(d)}</th>`).join('')}</tr></thead><tbody>
+        ${mats.map((m) => `<tr><td style="text-align:left">${esc(m.name)}</td><td class="n">${fmt(tot(m.k))}</td>${divs.map((dv) => cell(oldM(m.k, dv), newM(m.k, dv))).join('')}</tr>`).join('')}
+        <tr class="tot"><th>TOTAL</th><th>${fmt(mats.reduce((a, m) => a + tot(m.k), 0))}</th>${divs.map((dv) => cell(mats.reduce((a, m) => a + oldM(m.k, dv), 0), mats.reduce((a, m) => a + newM(m.k, dv), 0))).join('')}</tr></tbody></table>`;
+      const oldF = (fi, dv) => Object.values(groups[fi].items).reduce((a, it) => a + num((it.cur || {})[dv]), 0);
+      const newF = (fi, dv) => Object.values(r.X[fi]).reduce((a, x) => a + num(x[dv]), 0);
+      const t2 = `<table><thead><tr><th>Division</th>${S.map((g) => `<th>${esc(shortFirm(g.firm))}</th>`).join('')}<th>All ${n} DI</th></tr></thead><tbody>
+        ${divs.map((dv) => `<tr><td style="text-align:left;font-weight:700">${esc(dv)}</td>${S.map((g, fi) => cell(oldF(fi, dv), newF(fi, dv))).join('')}${cell(S.reduce((a, g, fi) => a + oldF(fi, dv), 0), S.reduce((a, g, fi) => a + newF(fi, dv), 0))}</tr>`).join('')}
+        <tr class="tot"><th>TOTAL</th>${S.map((g, fi) => `<th>${fmt(divs.reduce((a, dv) => a + newF(fi, dv), 0))}</th>`).join('')}<th>${fmt(S.reduce((a, g, fi) => a + divs.reduce((b, dv) => b + newF(fi, dv), 0), 0))}</th></tr></tbody></table>`;
+      const head = `<h3>SE WORKSHOP PuVVNL</h3><div class="sub">${esc((window.APP_CONFIG || {}).ORG_TITLE || '')}</div>`;
+      const firms = plan.map((p) => `${esc(shortFirm(p.g.firm))} → ${p.served.map(esc).join(', ')}`).join(' · ');
+      return `<div class="di-sheet report mindi">${head}
+        <div class="hd"><span>1. Material-wise changes in allotment — all ${n} DI${U ? ' (' + esc(U) + ')' : ''}</span><span>${fd(R.at)}</span></div>
+        <div class="refs" lang="hi">पीले खाने = बदलाव (पहले → अब)। कुल मात्रा समान है; कुल ${fmt(moved)}${U ? ' ' + esc(U) : ''} का स्थान बदला है।</div>${t1}
+        <div style="page-break-before:always;break-before:page;height:1px"></div>
+        <div class="hd" style="margin-top:26px"><span>2. Firm-wise changes — division total${U ? ' (' + esc(U) + ')' : ''}</span><span>${fd(R.at)}</span></div>
+        <div class="refs" lang="hi">हर फर्म की कुल DI मात्रा समान है।</div>${t2}
+        <div class="refs" style="margin-top:14px">${firms}</div>
+        <div class="sig">${esc(A.M.set.signature || '')}</div></div>`;
+    }
+    function diHTML(p) {
+      const rev = p.g.status === 'issued' ? (R.applied ? p.g.rev : p.g.rev + 1) : 0;
+      return A.diMaterialHTML({ firm: p.g.firm, date: p.g.date, refs: p.g.refs, note: p.note, rev,
+        items: p.rows.map((x) => ({ item_name: x.d.item_name, unit: x.d.unit, total_qty: num(x.d.total_qty), lines: x.lines })) });
+    }
+    const diName = (p) => A.diFileName(p.g.firm, p.rows.map((x) => x.d), p.g.date);
+
+    function drawRes() {
+      const { plan, r } = R;
+      $('#res').innerHTML = `<div class="panel"><div class="ph">Result <small>${plan.reduce((a, p) => a + p.g.served, 0)} → ${plan.reduce((a, p) => a + p.served.length, 0)} delivery places · ${fmt(r.moved)} moved</small></div>
+        ${A.table([{ t: 'Firm', k: 'a' }, { t: 'Places before', k: 'b', n: 1 }, { t: 'Places after', k: 'c', n: 1 }, { t: 'Divisions', k: 'd' }, { t: '', k: 'e' }],
+          plan.map((p, i) => ({ a: esc(shortFirm(p.g.firm)), b: p.g.served, c: `<b>${p.served.length}</b>`, d: p.served.map((d) => esc(A.divName(d))).join(', '), e: `<button class="btn sm" data-dip="${i}">DI PDF</button> <button class="btn sm" data-dipr="${i}">Print</button>` })))}
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="chpdf">Changes PDF</button><button class="btn" id="chpr">Print changes</button><button class="btn" id="alldi">All DI PDFs</button>
+          <button class="btn pri" id="apply" ${R.applied ? 'disabled' : ''}>${R.applied ? 'Applied' : 'Apply to allotments'}</button></div></div>
+      <div class="panel"><div class="ph">Changes</div><div class="tw" style="background:#fff;padding:10px;border-radius:8px">${changesHTML()}</div></div>
+      ${plan.map((p) => `<div class="panel"><div class="ph">DI · ${esc(shortFirm(p.g.firm))}</div><div class="tw" style="background:#fff;padding:10px;border-radius:8px">${diHTML(p)}</div></div>`).join('')}`;
+      $$('[data-dip]').forEach((b) => { b.onclick = () => A.busy(b, () => A.pdf(diHTML(plan[b.dataset.dip]), diName(plan[b.dataset.dip]) + '.pdf')); });
+      $$('[data-dipr]').forEach((b) => { b.onclick = () => A.print(diHTML(plan[b.dataset.dipr])); });
+      $('#chpdf').onclick = (e) => A.busy(e.target, () => A.pdf(changesHTML(), A.safeName(`DI Allotment Changes ${plan.map((p) => shortFirm(p.g.firm).split(/\s+/)[0]).join(' ')} ${fd(R.at)}`) + '.pdf', { multi: true }));
+      $('#chpr').onclick = () => A.print(changesHTML(), { multi: true });
+      $('#alldi').onclick = (e) => A.busy(e.target, async () => { for (const p of plan) await A.pdf(diHTML(p), diName(p) + '.pdf'); });
+      $('#apply').onclick = (e) => {
+        const iss = plan.filter((p) => p.g.status === 'issued').length;
+        if (!confirm(`Update ${plan.length} allotment(s)${iss ? ` — ${iss} issued DI will be saved as a new revision` : ''}?`)) return;
+        A.busy(e.target, apply);
+      };
+    }
+
+    async function apply() {
+      const now = new Date().toISOString();
+      for (const p of R.plan) {
+        const bump = p.g.status === 'issued'; const newRev = bump ? p.g.rev + 1 : p.g.rev;
+        for (const x of p.rows) {
+          const d = x.d; const old = p.g.lines.filter((l) => l.distribution_id === d.id);
+          const calc = { ...(d.calc || {}) }; const history = (calc.history || []).slice();
+          history.push({ rev: d.rev || 0, at: now, total_qty: num(d.total_qty), di_date: d.di_date, lines: old.map((l) => ({ division_id: l.division_id, qty: num(l.qty) })), places: calc.di_places, reason: 'Min DI similar items' });
+          Object.assign(calc, { history, note: p.note, note_custom: false, di_places: p.g.places, min_di: { at: now, with: R.S.map((g) => g.key) } });
+          const rec = { calc, rev: newRev }; if (bump) rec.revised_at = now;
+          await DB.update('distributions', rec, { id: d.id });
+          await DB.del('distribution_lines', { distribution_id: d.id });
+          await DB.insert('distribution_lines', divs.map((dv) => { const o = old.find((l) => l.division_id === dv); return { distribution_id: d.id, division_id: dv, target: p.g.places[dv] || dv, auto_qty: o ? o.auto_qty : 0, qty: num(x.lines[dv]), received: false }; }));
+        }
+        p.g.rev = newRev;
+      }
+      R.applied = true; A.toast('Allotments updated'); drawRes();
+      const keep = R; await load(); R = keep;
+    }
+
+    ['from', 'to'].forEach((id) => { $('#' + id).onchange = () => A.busy(null, load); });
+    $('#q').oninput = drawList;
+    $('#run').onclick = (e) => A.busy(e.target, async () => run());
+    await load();
+  }
 })();
 
 </script>
