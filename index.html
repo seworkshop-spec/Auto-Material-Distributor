@@ -1412,7 +1412,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   };
   function itemRow(it, cat) {
     return `<tr><td class="edit"><input data-f="item_text" value="${esc(it.item_text || '')}" style="text-align:left;min-width:180px"></td>
-      <td class="edit">${cat === 'oil' ? '<input value="Transformer Oil" disabled style="text-align:left">' : `<select data-f="material_id" class="sel" style="min-width:260px"><option value="">— select —</option>${A.matOptions(it.material_id)}</select>`}</td>
+      <td class="edit">${cat === 'oil' ? '<input value="Transformer Oil" disabled style="text-align:left">' : `<select data-f="material_id" class="sel" style="min-width:260px"><option value="">— select —</option>${A.matOptions(it.material_id)}<option value="__new">+ Add new material…</option></select>`}</td>
       <td class="c">${it.confidence ? chip(it.confidence + '%', it.confidence > 80 ? 'g' : 'a') : ''}</td>
       <td class="edit"><input data-f="unit" value="${esc(it.unit || (cat === 'oil' ? 'KL' : 'KG'))}" style="width:60px;min-width:60px"></td>
       <td class="edit"><input data-f="offered" value="${it.offered ?? ''}"></td>
@@ -1443,7 +1443,24 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const bindDel = () => {
       $$('[data-del]', tb).forEach((b) => { b.onclick = () => { b.closest('tr').remove(); }; });
       // item text edited → match the stock-sheet item again
-      $$('select[data-f="material_id"]', tb).forEach((s) => { s.addEventListener('change', () => { s.dataset.manual = '1'; }); });
+      $$('select[data-f="material_id"]', tb).forEach((s) => { s.addEventListener('change', () => {
+        s.dataset.manual = '1';
+        if (s.value !== '__new') return;
+        const txt = $('input[data-f="item_text"]', s.closest('tr')).value;
+        const name = (prompt('Name of new material (write it exactly as in the weekly Google Sheet):', E.cleanOCR(txt).replace(/\s+/g, ' ').trim()) || '').trim();
+        if (!name) { s.value = ''; return; }
+        const grp = /STRIP/i.test(name) ? 'Strip' : /(SE\b|ENAMEL)/i.test(name) && /WIRE/i.test(name) ? 'SE Wire' : /WIRE/i.test(name) ? 'DPC Wire' : 'Others';
+        A.busy(null, async () => {
+          const ex = A.M.materials.find((m) => m.name.toUpperCase() === name.toUpperCase());
+          let id = ex && ex.id;
+          if (!id) {
+            const sort = Math.max(0, ...A.M.materials.filter((m) => m.grp === grp).map((m) => num(m.sort))) + 1;
+            const [m] = await DB.insert('materials', [{ name, grp, unit: 'KG', sort, active: true }]); id = m.id;
+            await A.loadMasters(); A.toast(`Added: ${name} (${grp}) — standards can be set in Masters`);
+          }
+          $$('select[data-f="material_id"]', tb).forEach((x) => { const v = x === s ? String(id) : x.value; x.innerHTML = `<option value="">— select —</option>${A.matOptions(v)}<option value="__new">+ Add new material…</option>`; });
+        });
+      }); });
       $$('input[data-f="item_text"]', tb).forEach((i) => { i.onchange = () => { const sel = $('select[data-f="material_id"]', i.closest('tr')); if (!sel || sel.dataset.manual) return; const mm = E.matchMaterial(E.cleanOCR ? E.cleanOCR(i.value) : i.value, A.M.materials); if (mm.material) sel.value = mm.material.id; }; });
     };
     bindDel();
@@ -1455,7 +1472,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
   function rowVal(tr) {
     const g = (k) => { const x = tr.querySelector(`[data-f="${k}"]`); return x ? x.value : ''; };
-    return { item_text: g('item_text'), material_id: g('material_id') ? Number(g('material_id')) : null, unit: g('unit'), offered: g('offered') === '' ? null : num(g('offered')), accepted: num(g('accepted')) };
+    return { item_text: g('item_text'), material_id: g('material_id') && g('material_id') !== '__new' ? Number(g('material_id')) : null, unit: g('unit'), offered: g('offered') === '' ? null : num(g('offered')), accepted: num(g('accepted')) };
   }
   const OILRE = /TRANSFORMER\s*OIL|INSULATING\s*OIL|T\/?F\s*OIL|\bOIL\b|\bKL\b|KILO\s*LIT/i;
   async function saveIR(go) {
