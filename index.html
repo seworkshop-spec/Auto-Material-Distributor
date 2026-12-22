@@ -342,11 +342,25 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (a.se && b.se) s += 3; if (a.se !== b.se && (a.wire || b.wire)) s -= 3;
       if (a.dpc && b.dpc) s += 2;
       if (a.cu !== b.cu) s -= 3;
+      const ht = (t) => (/\bHT\b/i.test(t) ? 'HT' : /\bLT\b/i.test(t) ? 'LT' : '');
+      const h1 = ht(String(text).replace(/\b(HT|LT)(?=\d)/gi, '$1 ')), h2 = ht(m.name.replace(/\b(HT|LT)(?=\d)/gi, '$1 '));
+      if (h1 && h2) s += h1 === h2 ? 3 : -4;
+      // KVA ranges / sizes written as plain numbers, e.g. "(250 to 400 KVA)", "500gm", "900x600x8mm"
+      const nums = (t) => new Set((String(t).match(/\d+(?:\.\d+)?/g) || []).filter((x) => Number(x) >= 2));
+      const n1 = nums(text), n2 = nums(m.name);
+      if (n1.size && n2.size) { let c = 0; n2.forEach((x) => { if (n1.has(x)) c++; }); s += c ? c * 1.5 : -2; }
       let common = 0; a.words.forEach((w) => { if (b.words.has(w)) common++; });
       s += common * 0.7;
       if (!best || s > best.score) best = { material: m, score: s };
     }
-    if (!best || best.score < 3) return { material: null, score: best ? best.score : 0, confidence: 0 };
+    if (!best || best.score < 3) {
+      // weak text: closest name by letter groups (trigrams) — filled for checking, shown with low %
+      const tg = (s) => { const t = ' ' + String(s).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim() + ' '; const set = new Set(); for (let i = 0; i < t.length - 2; i++) set.add(t.slice(i, i + 3)); return set; };
+      const A0 = tg(text); let fb = null;
+      if (A0.size >= 3) for (const m of materials) { const fm = features(m.name); if ((a.swg != null && fm.swg != null && a.swg !== fm.swg) || (a.dim && fm.dim && a.dim !== fm.dim)) continue; const B0 = tg(m.name); let c = 0; A0.forEach((x) => { if (B0.has(x)) c++; }); const sim = (2 * c) / (A0.size + B0.size); if (!fb || sim > fb.sim) fb = { m, sim }; }
+      if (fb && fb.sim >= 0.3) return { material: fb.m, score: 0, confidence: Math.max(30, Math.min(70, Math.round(fb.sim * 100))) };
+      return { material: null, score: best ? best.score : 0, confidence: 0 };
+    }
     return { material: best.material, score: best.score, confidence: Math.min(99, Math.round(40 + best.score * 5)) };
   }
 
@@ -364,12 +378,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
     // the same item appears on several pages (IR letter, PDIL letter, joint report) — collect, then merge
     const groups = new Map();
-    const KW = /SWG|STRIP|WIRE|BOARD|PAPER|BUSHING|TAPE|OIL|GASKET|SLEEVE|TUBE|SHEET|ROD|BREATHER|HORN|RING|SEAL|CORK/i;
+    const KW = /SWG|STRIP|WIRE|BOARD|PAPER|BUSHING|TAPE|OIL|GASKET|SLEEVE|TUBE|SHEET|ROD|BREATHER|HORN|RING|SEAL|CORK|CLAMP|MEMBER|CASTING|NUT|BOLT|WASHER|VALVE|GAUGE|INDICATOR|TERMINAL|CABLE|LUG|VARNISH|PAINT|SILICA|STUD/i;
     // OCR number fixes: "8500,000" → "8500.000", "8500. 000" → "8500.000", "8,500.000" → "8500.000"
-    const fixNums = (l) => l.replace(/(\d{3,}),(\d{2,3})(?![\d,])/g, '$1.$2').replace(/(\d)\.\s+(\d{3})\b/g, '$1.$2').replace(/(\d),(?=\d{3}\b)/g, '$1');
+    const digitFix = (l) => l.replace(/(^|[\s|:])([\dOoSlI]{2,}(?:[.,][\dOo]{1,3})?)(?=$|[\s|])/g, (m, pre, tok) => ((tok.match(/\d/g) || []).length >= 2 && /[OoSlI]/.test(tok) ? pre + tok.replace(/[Oo]/g, '0').replace(/S/g, '5').replace(/[lI]/g, '1') : m));
+    const fixNums = (l) => digitFix(l).replace(/(\d{3,}),(\d{2,3})(?![\d,])/g, '$1.$2').replace(/(\d)\.\s+(\d{3})\b/g, '$1.$2').replace(/(\d),(?=\d{3}\b)/g, '$1');
     // quantities: decimals first; if a row has fewer than two, also take whole numbers after the item name/size
     const qtyOf = (l) => {
-      const dec = (l.match(/\d+\.\d{2,3}\b/g) || []).map(parseFloat).filter((x) => x >= 1);
+      const dec = [...l.matchAll(/\d+\.\d{2,3}\b/g)].filter((m) => !/[xX×*]\s*$/.test(l.slice(0, m.index))).map((m) => parseFloat(m[0])).filter((x) => x >= 1);
       const um = [...l.matchAll(/SWG|\bMM\b|M\.M\.|\bKGS?\b|\bNOS\.?\b|\bKL\b|\bLTRS?\b/gi)].pop();
       const tail = um ? l.slice(um.index + um[0].length) : l.replace(/^\s*\d+[.)]?\s+/, '').replace(/^[^0-9]*/, '');
       const all = (tail.match(/\d+(?:\.\d+)?/g) || []).map(parseFloat).filter((x) => x >= 1);
@@ -379,21 +394,44 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       return dec.length ? dec : all.slice(0, 1);
     };
     const lines = T.split('\n').map(fixNums);
+    // column order from the table heading (e.g. PO qty | Offered | Accepted | Rejected) → pick the ACCEPTED column exactly
+    let COLS = null;
+    const hi = lines.findIndex((l) => /ACCEPT|PASSED/i.test(l));
+    if (hi >= 0) {
+      const H = lines.slice(Math.max(0, hi - 2), hi + 3).join(' ');
+      const re = /(P\.?\s*O\.?\s*QTY|QTY\.?\s*(?:AS\s*)?(?:PER|IN)\s*P\.?\s*O|ORDER(?:ED)?\s*QTY|OFFER\w*|ACCEPT\w*|PASSED|REJECT\w*|BALANCE\s*QTY|SUPPLIED\s*QTY|INSPECTED\s*QTY)/gi;
+      const typ = (s) => (/ACCEPT|PASSED/i.test(s) ? 'acc' : /OFFER|INSPECTED/i.test(s) ? 'off' : /REJECT/i.test(s) ? 'rej' : 'oth');
+      const seq = []; let m; while ((m = re.exec(H))) { const t = typ(m[1]); if (seq[seq.length - 1] !== t) seq.push(t); }
+      if (seq.includes('acc') && seq.length >= 2) COLS = seq;
+    }
+    const byCols = (l) => {
+      if (!COLS) return null;
+      const um = [...l.matchAll(/SWG|\bMM\b|M\.M\.|\bKGS?\b|\bNOS\.?\b|\bKL\b|\bLTRS?\b|\bMTRS?\b|\bSETS?\b/gi)].pop();
+      const tail = um ? l.slice(um.index + um[0].length) : l.replace(/^\s*\d+[.)]?\s+/, '').replace(/^[^0-9]*/, '');
+      const all = (tail.match(/\d+(?:\.\d+)?/g) || []).map(parseFloat);
+      if (all.length < COLS.length) return null;
+      const acc = all[COLS.indexOf('acc')]; const off = COLS.includes('off') ? all[COLS.indexOf('off')] : null;
+      if (!(acc >= 0) || (off != null && acc > off + 1e-6)) return null;
+      return { offered: off, accepted: acc };
+    };
     // total rows (no item name, two quantities) — used to tell Offered from Accepted when a row shows only one
     const pairs = lines.filter((l) => !KW.test(l)).map(qtyOf).filter((q) => q.length >= 2).map((q) => [Math.max(q[0], q[1]), Math.min(q[0], q[1])]);
     const near = (a, b) => Math.abs(a - b) < 0.0005;
     lines.forEach((L, i) => {
       if (!KW.test(L)) return;
+      if (/\bDATED?\b|\bM\/S\b|P\.?\s*O\.?\s*NO|REF\.?\s*NO|\bNO\s*[:.]\s*\d/i.test(L)) return;   // letter heading, not an item row
       let qtys = qtyOf(L);
       if (!qtys.length && lines[i + 1] && !KW.test(lines[i + 1])) qtys = qtyOf(lines[i + 1]);
       if (!qtys.length) return;
       let offered = null, accepted;
-      if (qtys.length >= 2) { offered = Math.max(qtys[0], qtys[1]); accepted = Math.min(qtys[0], qtys[1]); }
+      const bc = byCols(L) || (lines[i + 1] && !KW.test(lines[i + 1]) ? byCols(lines[i + 1]) : null);
+      if (bc && bc.accepted > 0) { offered = bc.offered; accepted = bc.accepted; }
+      else if (qtys.length >= 2) { offered = Math.max(qtys[0], qtys[1]); accepted = Math.min(qtys[0], qtys[1]); }
       else {
         const q = qtys[0]; const pr = pairs.find((p) => near(p[0], q) || near(p[1], q));
         if (pr) { offered = pr[0]; accepted = pr[1]; } else accepted = q;
       }
-      const label = L.replace(/^\s*\d+[.)]?\s+/, '').replace(/\d+\.\d{2,3}\b.*$/, '').trim();
+      const label = L.replace(/^\s*\d+[.)]?\s+/, '').replace(/(?<![xX×*.\d])\d+\.\d{2,3}\b.*$/, '').trim();
       const mm = materials && materials.length ? matchMaterial(label, materials) : { material: null, confidence: 0 };
       const f = features(label);
       const key = mm.material ? 'm' + mm.material.id : (f.swg != null ? 'swg' + f.swg : f.dim ? 'dim' + f.dim : label.toUpperCase());
@@ -427,7 +465,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       .replace(/\bS\s*\.\s*W\s*\.\s*G\b\.?/gi, 'SWG')
       .replace(/\bS\s*\.?\s*E\s*\.(?=\s*[A-Za-z])/g, 'SE ').replace(/\bS\s+E\b(?=\s*A)/g, 'SE')
       .replace(/(\d)[lI](?=\.?\d|\s*SWG)/g, '$11').replace(/\b[lI](\d)/g, '1$1')
-      .replace(/(WIRE|STRIP)(?=\d)/gi, '$1 ')
+      .replace(/(WIRE|STRIP)(?=\d)/gi, '$1 ').replace(/\b(HT|LT)(?=\d)/g, '$1 ')
       .replace(/(\d)\s*[s5$]\s*[wv]{1,2}\s*[gce6]\b/gi, '$1 SWG')
       .replace(/\b[s5$]\s*[wv]{1,2}\s*[gce6]\b/gi, 'SWG')
       .replace(/A[l1I]?u?m+[il1]?n+[il1]?u?u?m/gi, 'Aluminium')
@@ -1392,8 +1430,23 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       function progress(t, p) { $('#prog').classList.remove('hidden'); $('#progt').textContent = t; $('#progb').style.width = Math.round(p * 100) + '%'; }
       async function ocrCanvas(canvas, label, base, span) {
         if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
-        const r = await window.Tesseract.recognize(canvas, 'eng', { logger: (m) => { if (m.status === 'recognizing text') progress(label + ' — OCR ' + Math.round(m.progress * 100) + '%', base + span * m.progress); } });
-        return r.data.text;
+        // clean the scan first: grey → strong black/white (Otsu threshold) — fewer broken letters and digits
+        try {
+          const cx = canvas.getContext('2d'); const im = cx.getImageData(0, 0, canvas.width, canvas.height); const d = im.data; const hist = new Array(256).fill(0);
+          for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = g; hist[g]++; }
+          const tot = d.length / 4; let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+          let sB = 0, wB = 0, best = 0, th = 160; for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF; const v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
+          for (let i = 0; i < d.length; i += 4) { const v = d[i] > th ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = v; }
+          cx.putImageData(im, 0, 0);
+        } catch (e) { /* keep original */ }
+        const logger = (m) => { if (m.status === 'recognizing text') progress(label + ' — OCR ' + Math.round(m.progress * 100) + '%', base + span * m.progress); };
+        let text = '';
+        try {
+          const w = await window.Tesseract.createWorker('eng', 1, { logger });
+          await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });   // table rows stay on one line
+          text = (await w.recognize(canvas)).data.text; await w.terminate();
+        } catch (e) { text = (await window.Tesseract.recognize(canvas, 'eng', { logger })).data.text; }
+        return text;
       }
       async function readFile(f) {
         try {
