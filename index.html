@@ -1160,6 +1160,35 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   App.divSelect = (id, val, all) => `<select class="sel" id="${id}">${all ? '<option value="">All divisions</option>' : ''}${App.M.divisions.map((d) => `<option value="${d.id}" ${d.id === val ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`;
   App.matOptions = (val) => App.M.materials.map((m) => `<option value="${m.id}" ${m.id === Number(val) ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
 
+  // add a material that is not in the list (any material dropdown has "+ Add new material…")
+  App.NEWMAT = '<option value="__new">+ Add new material…</option>';
+  App.addMaterial = async (suggest) => {
+    const name = (prompt('Name of new material (write it exactly as in the weekly Google Sheet):', suggest || '') || '').replace(/\s+/g, ' ').trim();
+    if (!name) return null;
+    const ex = App.M.materials.find((m) => m.name.toUpperCase() === name.toUpperCase()); if (ex) return ex.id;
+    const g0 = /STRIP/i.test(name) ? 'Strip' : /(SE\b|ENAMEL)/i.test(name) && /WIRE/i.test(name) ? 'SE Wire' : /WIRE/i.test(name) ? 'DPC Wire' : 'Others';
+    const grps = [...new Set(App.M.materials.map((m) => m.grp).filter(Boolean))];
+    const grp = (prompt(`Group (${grps.join(' / ')}):`, g0) || g0).trim();
+    const unit = (prompt('Unit (KG / NOS / SET / MTR / LTR):', /BUSH|HORN|BREATHER|GASKET|RING/i.test(name) ? 'NOS' : 'KG') || 'KG').trim().toUpperCase();
+    const sort = Math.max(0, ...App.M.materials.filter((m) => m.grp === grp).map((m) => Number(m.sort) || 0)) + 1;
+    const [m] = await App.DB.insert('materials', [{ name, grp, unit, sort, active: true }]);
+    await App.loadMasters(); App.toast(`Added: ${name} (${grp}, ${unit})`);
+    return m.id;
+  };
+  // wire a <select> so that choosing "+ Add new material…" adds it and selects it
+  App.bindNewMat = (sel, suggest, after) => {
+    if (!sel) return;
+    sel.addEventListener('change', () => {
+      if (sel.value !== '__new') return;
+      App.busy(null, async () => {
+        const id = await App.addMaterial(typeof suggest === 'function' ? suggest() : suggest);
+        const keep = id ? String(id) : '';
+        sel.innerHTML = `<option value="">— select —</option>${App.matOptions(keep)}${App.NEWMAT}`; sel.value = keep;
+        if (after) after(id);
+      });
+    });
+  };
+
   /* ---------------- shell + router ---------------- */
   function shell() {
     const r = App.role();
@@ -1443,24 +1472,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const bindDel = () => {
       $$('[data-del]', tb).forEach((b) => { b.onclick = () => { b.closest('tr').remove(); }; });
       // item text edited → match the stock-sheet item again
-      $$('select[data-f="material_id"]', tb).forEach((s) => { s.addEventListener('change', () => {
-        s.dataset.manual = '1';
-        if (s.value !== '__new') return;
-        const txt = $('input[data-f="item_text"]', s.closest('tr')).value;
-        const name = (prompt('Name of new material (write it exactly as in the weekly Google Sheet):', E.cleanOCR(txt).replace(/\s+/g, ' ').trim()) || '').trim();
-        if (!name) { s.value = ''; return; }
-        const grp = /STRIP/i.test(name) ? 'Strip' : /(SE\b|ENAMEL)/i.test(name) && /WIRE/i.test(name) ? 'SE Wire' : /WIRE/i.test(name) ? 'DPC Wire' : 'Others';
-        A.busy(null, async () => {
-          const ex = A.M.materials.find((m) => m.name.toUpperCase() === name.toUpperCase());
-          let id = ex && ex.id;
-          if (!id) {
-            const sort = Math.max(0, ...A.M.materials.filter((m) => m.grp === grp).map((m) => num(m.sort))) + 1;
-            const [m] = await DB.insert('materials', [{ name, grp, unit: 'KG', sort, active: true }]); id = m.id;
-            await A.loadMasters(); A.toast(`Added: ${name} (${grp}) — standards can be set in Masters`);
-          }
-          $$('select[data-f="material_id"]', tb).forEach((x) => { const v = x === s ? String(id) : x.value; x.innerHTML = `<option value="">— select —</option>${A.matOptions(v)}<option value="__new">+ Add new material…</option>`; });
-        });
-      }); });
+      $$('select[data-f="material_id"]', tb).forEach((s) => {
+        if (s.dataset.bound) return; s.dataset.bound = '1';
+        s.addEventListener('change', () => { s.dataset.manual = '1'; });
+        A.bindNewMat(s, () => E.cleanOCR($('input[data-f="item_text"]', s.closest('tr')).value).replace(/\s+/g, ' ').trim());
+      });
       $$('input[data-f="item_text"]', tb).forEach((i) => { i.onchange = () => { const sel = $('select[data-f="material_id"]', i.closest('tr')); if (!sel || sel.dataset.manual) return; const mm = E.matchMaterial(E.cleanOCR ? E.cleanOCR(i.value) : i.value, A.M.materials); if (mm.material) sel.value = mm.material.id; }; });
     };
     bindDel();
@@ -1585,7 +1601,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         <label class="f">DI no. (optional)<input class="inp" id="di_no" value="${esc(S.di_no)}"></label>
         <label class="f" style="flex:1 1 300px">Reference line<input class="inp" id="refs" value="${esc(S.refs)}"></label></div></div>
       <div class="panel"><div class="ph">Items </div>
-        <div class="row"><label class="f">Add material<select class="sel" id="mm" style="min-width:320px"><option value="">— select —</option>${A.matOptions()}</select></label><label class="f">Qty<input class="inp" id="mq" type="number" step="any" style="width:140px"></label><button class="btn navy" id="madd">+ Add item</button></div></div>
+        <div class="row"><label class="f">Add material<select class="sel" id="mm" style="min-width:320px"><option value="">— select —</option>${A.matOptions()}${A.NEWMAT}</select></label><label class="f">Qty<input class="inp" id="mq" type="number" step="any" style="width:140px"></label><button class="btn navy" id="madd">+ Add item</button></div></div>
       <div id="calc"></div>
       <div class="panel"><div class="ph">DI place (भंडार केंद्र)</div>
         <div class="tw"><table class="t"><thead><tr><th>Division</th><th>Qty in this DI</th><th>DI at (store)</th></tr></thead><tbody id="places"></tbody></table></div>
@@ -1629,7 +1645,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const { it, r, fin } = x; const per = r.w.perTf;
           const sumF = fin.reduce((a, b) => a + num(b), 0); const diff = E.r2(it.qty - sumF);
           const rows = r.divs.map((d, i) => `<tr><th>${esc(A.divName(d))}</th><td class="n">${(r.weights[i] * 100).toFixed(2)}%</td><td class="n">${fmt(r.stock[i])}</td><td class="n">${fmt(r.pipe[i])}</td>${per ? `<td class="n">${fmt((r.stock[i] + r.pipe[i]) / per, 0)}</td>` : ''}<td class="n">${fmt(r.fair[i], 0)}</td><td class="n">${r.gap[i] > 0 ? fmt(r.gap[i], 0) : chip('above share', 'g')}</td><td class="n">${fmt(r.alloc[i])}</td><td class="edit"><input data-i="${ix}" data-d="${i}" value="${fin[i]}"></td>${per ? `<td class="n">${fmt((r.stock[i] + r.pipe[i] + num(fin[i])) / per, 0)}</td>` : ''}</tr>`).join('');
-          return `<div class="panel"><div class="ph"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="sel" data-mat="${ix}" style="min-width:300px;font-weight:800">${A.matOptions(it.material_id)}</select> ${it.mentions > 1 ? chip(it.mentions + ' mentions merged', 'a') : ''}</span><small>${esc(r.w.basis)}</small></div>
+          return `<div class="panel"><div class="ph"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="sel" data-mat="${ix}" style="min-width:300px;font-weight:800">${A.matOptions(it.material_id)}${A.NEWMAT}</select> ${it.mentions > 1 ? chip(it.mentions + ' mentions merged', 'a') : ''}</span><small>${esc(r.w.basis)}</small></div>
             <div class="row" style="margin-bottom:10px">
               <label class="f">Total qty (${esc(it.unit || '')})<input class="inp" type="number" step="any" data-q="${ix}" value="${it.qty}" style="width:150px"></label>
               <label class="f">Round to${roundSel(it.step, `data-s="${ix}"`)}</label>
@@ -1641,7 +1657,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             <div class="note ${diff === 0 ? 'ok' : 'e'}" style="margin-top:10px">${diff === 0 ? `CHECK = 0 · Distributed ${fmt(sumF)} = Total ${fmt(it.qty)}` : `CHECK = ${fmt(diff)} — final total must equal total qty`}</div></div>`;
         }).join('') || '';
         $$('input[data-i]').forEach((inp) => { inp.onchange = () => { const x = results[+inp.dataset.i]; const v = num(inp.value); x.fin[+inp.dataset.d] = x.it.step === 'manual' ? v : Math.round(v / 50) * 50; draw(); }; });
-        $$('select[data-mat]').forEach((s) => { s.onchange = () => A.busy(null, async () => { const x = results[+s.dataset.mat]; const m = A.M.mat.get(Number(s.value)) || {}; x.it.material_id = m.id; x.it.item_name = m.name; x.it.unit = m.unit || x.it.unit; results[+s.dataset.mat] = await calcItem(x.it, false); draw(); }); });
+        $$('select[data-mat]').forEach((s) => { s.onchange = () => A.busy(null, async () => { const x = results[+s.dataset.mat]; if (s.value === '__new') { const nid = await A.addMaterial(x.it.item_name); if (!nid) { s.value = x.it.material_id || ''; return; } s.innerHTML = A.matOptions(nid) + A.NEWMAT; s.value = String(nid); } const m = A.M.mat.get(Number(s.value)) || {}; x.it.material_id = m.id; x.it.item_name = m.name; x.it.unit = m.unit || x.it.unit; results[+s.dataset.mat] = await calcItem(x.it, false); draw(); }); });
         $$('input[data-q]').forEach((inp) => { inp.onchange = () => A.busy(null, async () => { const x = results[+inp.dataset.q]; x.it.qty = num(inp.value); results[+inp.dataset.q] = await calcItem(x.it, false); draw(); }); });
         $$('select[data-s]').forEach((sel) => { sel.onchange = () => A.busy(null, async () => { const x = results[+sel.dataset.s]; x.it.step = sel.value; results[+sel.dataset.s] = await calcItem(x.it, false); draw(); }); });
         $$('[data-auto]').forEach((b) => { b.onclick = () => { const x = results[+b.dataset.auto]; x.fin = x.r.alloc.slice(); draw(); }; });
@@ -1680,6 +1696,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $('#note').oninput = () => { S.note = $('#note').value; $('#notestate').textContent = 'Custom note (edited)'; PV.draw(); };
       $('#noteauto').onclick = () => { S.note = null; syncNote(); PV.draw(true); };
       $('#addstore').onclick = () => { const v = $('#nstore').value.trim(); if (!v) return; if (!stores.includes(v)) stores.push(v); $('#nstore').value = ''; drawPlaces(); A.toast('Store added (add it permanently in Masters → Divisions & DI places)'); };
+      A.bindNewMat($('#mm'), '');
       $('#madd').onclick = (e) => A.busy(e.target, async () => {
         const m = A.M.mat.get(Number($('#mm').value)); const q = num($('#mq').value); if (!m || !q) throw new Error('Select a material and enter the quantity');
         const it = { material_id: m.id, qty: q, item_name: m.name, unit: m.unit, step: defStep }; items.push(it); results.push(await calcItem(it, false)); $('#mq').value = ''; draw();
@@ -3280,7 +3297,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const stepSel = `<select class="sel" id="stp">${[[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1, 'Manual']].map(([v, t]) => `<option value="${v}" ${v === 50 ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
       el.innerHTML = `${can ? `<div class="panel"><div class="ph">New allotment to workshops <small>current balance = workshop stock ${week ? fd(week) : '—'} + received after it</small></div><div class="row">
           <label class="f">Division${divPick('dv', div)}</label>
-          <label class="f" style="flex:1 1 300px">Material<select class="sel" id="mat">${A.matOptions(dist ? dist.material_id : null)}</select></label>
+          <label class="f" style="flex:1 1 300px">Material<select class="sel" id="mat"><option value="">— select —</option>${A.matOptions(dist ? dist.material_id : null)}${A.NEWMAT}</select></label>
           <label class="f">DI No. / Ref<input class="inp" id="ref" value="${esc(dist ? dist.di_no || '' : '')}" list="refl"><datalist id="refl"><option>WORKORDER</option>${A.M.divisions.filter((d) => d.id !== div).map((d) => `<option>FROM ${d.name.toUpperCase()}</option>`).join('')}</datalist></label>
           <label class="f">Alloted qty<input class="inp" type="number" step="any" id="aq" value="${line ? num(line.recd_qty ?? line.qty) : ''}"></label>
           <label class="f">Round to${stepSel}</label>
@@ -3360,6 +3377,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }); });
         $$('[data-gdel]').forEach((b) => { b.onclick = () => { if (confirm('Delete this allotment?')) A.busy(b, async () => { const g = REG.find((x) => x.k === b.dataset.gdel); await DB.del('ws_allotments', { id: g.rows.map((r) => r.id) }); loadReg(); }); }; });
       }
+      A.bindNewMat($('#mat'), '');
       if ($('#calc')) { $('#calc').onclick = (e) => A.busy(e.target, async () => calc()); $('#stp').onchange = () => { if (SPLIT) calc(); }; }
       $('#from').onchange = loadReg; $('#to').onchange = loadReg;
       $('#xl').onclick = () => {
