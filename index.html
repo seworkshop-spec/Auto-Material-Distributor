@@ -1055,14 +1055,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
-      admin: ['dashboard', 'ir', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'masters'],
+      admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'masters'],
       semm: ['register', 'stock'],
       division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters'],
       workshop: ['myws', 'tf', 'oildaily'],
       viewer: ['dashboard', 'stock', 'oildaily', 'audit'],
     },
     ROLE_BNAV: {
-      admin: [['dashboard', 'Home'], ['ir', 'IR'], ['distribute', 'Material'], ['register', 'DI'], ['stock', 'Stock']],
+      admin: [['dashboard', 'Home'], ['distribute', 'Material'], ['oil', 'Oil'], ['register', 'DI'], ['stock', 'Stock']],
       semm: [['register', 'DI'], ['stock', 'Stock']],
       division: [['dashboard', 'Home'], ['mydi', 'DIs'], ['wsalloc', 'Allot'], ['wsstock', 'WS stock'], ['tf', 'TF']],
       workshop: [['myws', 'Allotments'], ['tf', 'TF'], ['oildaily', 'Oil']],
@@ -1403,6 +1403,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   async function route() {
     const my = ++App.gen;
     let key = (location.hash.replace(/^#\//, '').split('?')[0]) || App.ROLE_NAV[App.role()][0];
+    if (key === 'ir' && App.allowed('distribute')) { location.replace('#/distribute?tab=ir' + (location.hash.includes('tab=prev') ? 'prev' : '')); return; }
     if (!App.allowed(key) || !App.pages[key]) key = App.ROLE_NAV[App.role()][0];
     const p = App.pages[key];
     $$('.nav a, .bnav a').forEach((a) => a.classList.toggle('on', a.dataset.k === key));
@@ -1502,7 +1503,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const nDiv = A.M.divisions.length;
       const share = (d) => (A.M.damage.find((x) => x.fy === A.M.fy && x.division_id === d && x.kva === 0) || {}).share || 0;
 
-      tools(`${A.isAdmin() ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn pri" onclick="location.hash='#/ir'">Upload Inspection Report</button>`);
+      tools(`${A.isAdmin() ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn pri" onclick="location.hash='#/distribute?tab=ir'">Upload Inspection Report</button>`);
       const lastSync = A.M.set.gs_material_last ? new Date(A.M.set.gs_material_last).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : 'not yet';
       el.innerHTML = `
       <div class="panel"><div class="ph">PUVVNL WORKSHOPS <small>${fd(today())}</small></div>
@@ -2678,7 +2679,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               { w: 'Store', se: fmt(gws('SE Wire', 0), 0), st: fmt(gws('Strip', 0), 0), dp: fmt(gws('DPC Wire', 0), 0), fo: '', pr: '' }])}</div>`;
       }
       const ex = '<button class="btn" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button>';
-      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}<button class="btn pri" onclick="location.hash='#/ir'">Upload Inspection Report</button>`);
+      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}<button class="btn pri" onclick="location.hash='#/distribute?tab=ir'">Upload Inspection Report</button>`);
       else tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}`);
 
       const head = `<tr><th>Material</th>${divs.map((d) => `<th>${esc(A.divName(d))}</th>`).join('')}${div ? '' : '<th>Total</th>'}<th>Days</th></tr>`;
@@ -2760,10 +2761,28 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         draw();
       }
       function draw() {
-        const divs = A.M.divIds; let lastM = ''; let sr = 0;
+        const divs = A.M.divIds; let lastM = ''; let sr = 0; let lastG = '';
+        // keep the items of one firm's allotment together, so the DI can be entered once for all of them
+        const gk = (d) => (d.ir_id ? 'ir' + d.ir_id : 'f' + (d.firm || '') + '|' + (d.di_date || ''));
+        const order = []; const byG = new Map(); D.forEach((d) => { const k = gk(d); if (!byG.has(k)) { byG.set(k, []); order.push(k); } byG.get(k).push(d); });
+        D = order.flatMap((k) => byG.get(k));
+        const elig = (d) => semm && d.status === 'issued' && d.source !== 'import';
         const rows = D.map((d) => {
           const mk = (d.di_date || '').slice(0, 7); let mh = '';
           if (mk !== lastM) { lastM = mk; mh = `<tr class="grp"><th colspan="${divs.length + 6}">${mk ? new Date(mk + '-01T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' }) : ''}</th></tr>`; }
+          const k = gk(d);
+          if (k !== lastG) {
+            lastG = k; const g = byG.get(k).filter(elig);
+            if (g.length > 1) {
+              const all = g.every((x) => x.di_uploaded_at); const f0 = g.find((x) => x.di_uploaded_at) || {};
+              mh += `<tr class="fg"><td colspan="${divs.length + 6}" style="text-align:left;background:#fdf1e4"><b>${esc(d.firm || '')}</b> · ${g.length} items · ${fd(d.di_date)} <button class="btn sm ${all ? '' : 'pri'}" data-gdi="${esc(k)}" style="margin-left:10px">${all ? 'Edit DI for all items' : 'Enter DI for all items'}</button></td></tr>
+              <tr class="hidden" id="gdf_${esc(k)}"><td colspan="${divs.length + 6}"><div class="row">
+                <label class="f">DI number<input class="inp" data-gno="${esc(k)}" value="${esc(f0.di_no || '')}"></label>
+                <label class="f">DI date<input class="inp" type="date" data-gdt="${esc(k)}" value="${f0.di_uploaded_at ? f0.di_date || today() : today()}"></label>
+                <label class="f">DI copy (PDF)<input type="file" accept=".pdf,image/*" data-gfl="${esc(k)}"></label>
+                <button class="btn pri" data-gsave="${esc(k)}">Save DI for ${g.length} items</button></div></td></tr>`;
+            }
+          }
           sr++;
           const ls = L.filter((l) => l.distribution_id === d.id);
           const cell = (dv) => { const xs = ls.filter((l) => l.division_id === dv && num(l.qty) > 0); const q = xs.reduce((a, l) => a + num(l.qty), 0); if (!q) return '<td class="n">0</td>'; const r = xs.every((l) => l.received); const rd = xs.map((l) => l.received_date).filter(Boolean).sort().pop(); return `<td class="n">${fmt(q)}<br>${r ? chip('Recd ' + fd(rd), 'g') : chip('Not recd', 'd')}</td>`; };
@@ -2783,6 +2802,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }).join('');
         $('#list').innerHTML = `<div class="ph">${cat === 'oil' ? 'Oil allotments' : 'Material allotments'} <small>${D.length}</small></div><div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th>Sr</th><th>${cat === 'oil' ? 'Item' : 'Material'} / Firm</th><th>Total</th>${A.M.divisions.map((d) => `<th>${esc(d.name)}</th>`).join('')}${cat === 'oil' ? '<th>Tankers</th>' : ''}<th>DI</th><th></th></tr></thead><tbody>${rows || '<tr><th colspan="12">No data</th></tr>'}</tbody></table></div>`;
         $$('[data-di]').forEach((b) => { b.onclick = () => $('#dif' + b.dataset.di).classList.toggle('hidden'); });
+        $$('[data-gdi]').forEach((b) => { b.onclick = () => document.getElementById('gdf_' + b.dataset.gdi).classList.toggle('hidden'); });
+        $$('[data-gsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
+          const k = b.dataset.gsave; const q = (a) => $$(`[${a}]`).find((x) => x.getAttribute(a) === k);
+          const no = q('data-gno').value.trim(); if (!no) throw new Error('Enter DI number');
+          const ids = (byG.get(k) || []).filter(elig).map((x) => x.id);
+          const patch = { di_no: no, di_date: q('data-gdt').value, di_uploaded_at: new Date().toISOString() };
+          const file = q('data-gfl').files[0];
+          if (file) patch.di_file = await DB.upload(`di/${ids[0]}-${Date.now()}.${(file.name.split('.').pop() || 'pdf').toLowerCase()}`, file);
+          for (const id of ids) await DB.update('distributions', patch, { id });
+          A.toast(`DI saved for ${ids.length} items — visible to divisions`); load();
+        }); });
         $$('[data-disave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const id = Number(b.dataset.disave); const no = $('#dino' + id).value.trim(); if (!no) throw new Error('Enter DI number');
           const patch = { di_no: no, di_date: $('#did' + id).value, di_uploaded_at: new Date().toISOString() };
@@ -3784,28 +3814,23 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const pills = (cur, list, base) => `<div class="pills" style="margin-bottom:12px">${list.map(([k, t]) => `<a class="pill ${k === cur ? 'on' : ''}" style="text-decoration:none" href="#/${base}${k ? '?tab=' + k : ''}">${t}</a>`).join('')}</div>`;
 
   /* ============================ tabs ============================ */
-  const DIST_TABS = [['', 'Distribution'], ['min', 'Min DI similar items']];
+  const DIST_TABS = [['ir', 'Upload inspection report'], ['irprev', 'Previous inspection reports'], ['', 'Distribution'], ['min', 'Min DI similar items']];
   const distRender = P.distribute.render;
+  const irRender = P.ir.render;
   P.distribute.render = async function (el, prm) {
     if (!A.isAdmin()) return distRender.call(this, el, prm);
     if (prm.tab === 'min') return minDI(el, prm);
+    if (prm.tab === 'irprev') return prevIR(el, prm);
+    if (prm.tab === 'ir') { await irRender.call(P.ir, el, prm); el.insertAdjacentHTML('afterbegin', pills('ir', DIST_TABS, 'distribute')); return; }
     await distRender.call(this, el, prm);
     if (!prm.ir && !prm.di) el.insertAdjacentHTML('afterbegin', pills('', DIST_TABS, 'distribute'));
-  };
-  const IR_TABS = [['', 'Upload'], ['prev', 'Previous inspection reports']];
-  const irRender = P.ir.render;
-  P.ir.render = async function (el, prm) {
-    if (!A.isAdmin()) return irRender.call(this, el, prm);
-    if (prm.tab === 'prev') return prevIR(el, prm);
-    await irRender.call(this, el, prm);
-    el.insertAdjacentHTML('afterbegin', pills('', IR_TABS, 'ir'));
   };
 
   /* ===================== Previous inspection reports ===================== */
   async function prevIR(el, prm) {
     tools('<button class="btn" id="xl">Excel</button>');
     const f = { from: prm.from || monthsBack(6), to: prm.to || today(), q: prm.q || '', st: prm.st || '' };
-    el.innerHTML = `${pills('prev', IR_TABS, 'ir')}
+    el.innerHTML = `${pills('irprev', DIST_TABS, 'distribute')}
       <div class="panel"><div class="row" style="align-items:flex-end">
         <label class="f">From<input class="inp" type="date" id="from" value="${f.from}"></label>
         <label class="f">To<input class="inp" type="date" id="to" value="${f.to}"></label>
