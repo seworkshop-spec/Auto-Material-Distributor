@@ -751,6 +751,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ------------------------- SUPABASE ------------------------- */
   function supabaseDB(url, key) {
     const sb = window.supabase.createClient(url, key);
+    // before saving: make sure the login is still valid (an app left open for days loses it)
+    const ensure = async () => {
+      let { data } = await sb.auth.getSession(); let s = data.session;
+      if (!s || (s.expires_at && s.expires_at * 1000 < Date.now() + 60000)) { const r = await sb.auth.refreshSession(); s = r.data && r.data.session; }
+      if (!s) { setTimeout(() => location.reload(), 2500); throw new Error('Login expired — please login again'); }
+    };
+    const rls = (e) => {
+      if (!e || !/row-level security/i.test(e.message || '')) return e;
+      const p = (window.App && window.App.profile) || {};
+      return new Error(`This login (${p.full_name || p.email || ''} · role: ${p.role || 'unknown'}) is not allowed to save this. Logout and login again with the correct ID.`);
+    };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sb.auth.getSession().then(({ data }) => { if (data.session && data.session.expires_at * 1000 < Date.now() + 120000) sb.auth.refreshSession(); }); });
     const apply = (r, q) => {
       for (const [op, obj] of Object.entries(q || {})) {
         if (!['eq', 'gte', 'lte', 'gt', 'lt', 'in', 'neq'].includes(op)) continue;
@@ -775,29 +787,29 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         return out;
       },
       async upsert(table, rows, onConflict) {
-        rows = strip(table, rows);
+        await ensure(); rows = strip(table, rows);
         for (let i = 0; i < rows.length; i += 500) {
           const { error } = await sb.from(table).upsert(rows.slice(i, i + 500), { onConflict });
-          if (error) throw error;
+          if (error) throw rls(error);
         }
       },
       async insert(table, rows) {
-        const { data, error } = await sb.from(table).insert(strip(table, rows)).select(); if (error) throw error; return data;
+        await ensure(); const { data, error } = await sb.from(table).insert(strip(table, rows)).select(); if (error) throw rls(error); return data;
       },
       async update(table, patch, eq) {
-        let r = sb.from(table).update(patch); for (const [c, v] of Object.entries(eq)) r = r.eq(c, v);
-        const { error } = await r; if (error) throw error;
+        await ensure(); let r = sb.from(table).update(patch); for (const [c, v] of Object.entries(eq)) r = r.eq(c, v);
+        const { error } = await r; if (error) throw rls(error);
       },
       async del(table, eq) {
-        let r = sb.from(table).delete(); for (const [c, v] of Object.entries(eq)) r = Array.isArray(v) ? r.in(c, v) : r.eq(c, v);
-        const { error } = await r; if (error) throw error;
+        await ensure(); let r = sb.from(table).delete(); for (const [c, v] of Object.entries(eq)) r = Array.isArray(v) ? r.in(c, v) : r.eq(c, v);
+        const { error } = await r; if (error) throw rls(error);
       },
       async session() { const { data } = await sb.auth.getSession(); return data.session; },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.session; },
       async signOut() { await sb.auth.signOut(); },
       async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }); if (error) throw error; },
       async profile(uid) { const r = await this.all('profiles', { eq: { user_id: uid } }); return r[0] || { role: 'viewer' }; },
-      async rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); return data; },
+      async rpc(fn, args) { await ensure(); const { data, error } = await sb.rpc(fn, args); if (error) throw rls(new Error(error.message)); return data; },
       async upload(path, file) { const { error } = await sb.storage.from('di-files').upload(path, file, { upsert: true, contentType: file.type || 'application/pdf' }); if (error) throw error; return path; },
       async fileUrl(path) { const { data, error } = await sb.storage.from('di-files').createSignedUrl(path, 3600); if (error) throw error; return data.signedUrl; },
     };
