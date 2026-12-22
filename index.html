@@ -1203,6 +1203,23 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     <div class="hd"><span>${esc(title)}</span><span>${esc(sub || '')}</span></div>
     ${parts.map((p) => `<div class="rp-h">${esc(p.title)}</div>${p.html}`).join('')}<div class="sig">${esc(App.M.set.signature || '')}</div></div>`;
   App.cleanTable = (t) => { const c = t.cloneNode(true); c.querySelectorAll('button,input[type=checkbox]').forEach((x) => x.remove()); c.querySelectorAll('input,select').forEach((x) => x.replaceWith(document.createTextNode(x.tagName === 'SELECT' ? (x.options[x.selectedIndex] || {}).text || '' : x.value))); c.removeAttribute('class'); return c.outerHTML; };
+  // short material name for file names: SE 21 · DPC 21 · DPC Cu 13 · Strip · Press Board · Craft Paper …
+  App.shortMat = (name, grp) => {
+    const n = String(name || ''); const g = String(grp || '');
+    const swg = (n.match(/(\d+(?:\.\d+)?)\s*SWG/i) || [])[1];
+    if (/SE\s*Wire/i.test(g) || (/(\bSE\b|ENAMEL)/i.test(n) && /WIRE/i.test(n))) return 'SE ' + (swg || '');
+    if (/DPC\s*Wire/i.test(g) || (/D\.?P\.?C/i.test(n) && /WIRE/i.test(n))) return 'DPC ' + (/COPPER/i.test(n) ? 'Cu ' : '') + (swg || '');
+    if (/Strip/i.test(g) || /STRIP/i.test(n)) return 'Strip';
+    const known = [[/PRESS\s*BOARD/i, 'Press Board'], [/CRAFT\s*PAPER|KRAFT/i, 'Craft Paper'], [/BUSHING\s*ROD/i, 'Bushing Rod'], [/PRO?CE?LAIN/i, 'Porcelain Bushing'], [/GASKET/i, 'Gasket'], [/CORK/i, 'Cork Sheet'], [/BREATHER/i, 'Breather'], [/ARCING\s*HORN/i, 'Arcing Horn'], [/CLAMPING\s*RING/i, 'Clamping Ring'], [/CLAMPING\s*MEMBER/i, 'Clamping Member'], [/OIL\s*SEAL/i, 'Oil Seal'], [/TRANSFORMER\s*OIL|\bOIL\b/i, 'Transformer Oil']];
+    const k = known.find(([re]) => re.test(n)); if (k) return k[1];
+    return n.replace(/\(.*?\)/g, ' ').replace(/[\d.]+\s*(MM|M\.M\.|KVA|GM)?/gi, ' ').replace(/[^A-Za-z ]+/g, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
+  };
+  // DI file name: "Firm, SE 21, DPC 21, Strip, 15.12.2026"
+  App.diFileName = (firm, items, date) => {
+    const f = String(firm || '').replace(/^\s*M\s*\/\s*s\.?\s*/i, '').replace(/&/g, ' and ').replace(/[^A-Za-z0-9 .,-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const names = []; (items || []).forEach((it) => { const m = it.material_id ? App.M.mat.get(Number(it.material_id)) : null; const s = App.shortMat(m ? m.name : it.item_name, m ? m.grp : ''); if (s && !names.includes(s)) names.push(s); });
+    return [f || 'DI', ...names, fd(date)].join(', ').replace(/\s+,/g, ',');
+  };
   App.safeName = (s) => String(s || 'file').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim();
 
   /* ---------------- generic table builder ---------------- */
@@ -1778,7 +1795,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $('#sissue').onclick = (e) => A.busy(e.target, () => save('issued'));
       $('#pedit').onclick = () => PV.toggle();
       $('#preset').onclick = () => PV.draw(true);
-      $('#pdf').onclick = (e) => A.busy(e.target, async () => { ok(); await A.pdf(PV.html(), A.safeName(`DI ${results.map((x) => x.it.item_name).join(' ')} ${fd($('#di_date').value)}`) + '.pdf'); });
+      $('#pdf').onclick = (e) => A.busy(e.target, async () => { ok(); await A.pdf(PV.html(), A.diFileName($('#firm').value, results.map((x) => x.it), $('#di_date').value) + '.pdf'); });
       $('#pr').onclick = () => { try { ok(); A.print(PV.html()); } catch (e) { A.fail(e); } };
       if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
       $('#xl').onclick = () => {
@@ -1791,7 +1808,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const calc = [['Item', 'Division', 'Weight', `Stock ${fd(S.week)}`, 'DI not received', 'Fair share', 'Gap', 'Auto', 'Final', 'DI at']];
           results.forEach((x) => x.r.divs.forEach((dv, i) => calc.push([x.it.item_name, dv, E.r2(x.r.weights[i] * 100) + '%', x.r.stock[i], x.r.pipe[i], E.r2(x.r.fair[i]), E.r2(x.r.gap[i]), x.r.alloc[i], num(x.fin[i]), S.places[dv]])));
           const src = [['Field', 'Value'], ['IR', ir ? ir.ir_no : ''], ['IR date', ir ? fd(ir.ir_date) : ''], ['Firm', d.firm], ['PO', ir ? ir.po_no : ''], ['Weekly stock sheet', fd(S.week)], ['Damage year', S.fy], ['Pipeline counted', S.pipeline ? 'Yes' : 'No'], ['Revision', d.rev ? 'R' + d.rev : '—'], ...results.map((x) => ['Weight basis / rounding — ' + x.it.item_name, x.r.w.basis + ' · ' + (x.it.step === 'manual' ? 'Manual' : 'round ' + x.it.step)])];
-          A.excel(A.safeName(`DI ${fd(d.date)}`) + '.xlsx', [{ name: 'DI', aoa, widths: [36, 8, 14, 12, 12, 12, 12, 12, 12] }, { name: 'Calculation', aoa: calc, widths: [34, 14, 10, 14, 14, 12, 12, 10, 10, 14] }, { name: 'Source', aoa: src, widths: [36, 60] }]);
+          A.excel(A.diFileName($('#firm').value, results.map((x) => x.it), d.date) + '.xlsx', [{ name: 'DI', aoa, widths: [36, 8, 14, 12, 12, 12, 12, 12, 12] }, { name: 'Calculation', aoa: calc, widths: [34, 14, 10, 14, 14, 12, 12, 10, 10, 14] }, { name: 'Source', aoa: src, widths: [36, 60] }]);
         } catch (e) { A.fail(e); }
       };
       await runAll(true);
@@ -3320,7 +3337,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }
         $('#list').innerHTML = html;
         $$('[data-file]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); openFile(a.dataset.file); }; });
-        $$('[data-dipdf]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const h = await A.diSavedHTML(Number(b.dataset.dipdf)); await A.pdf(h, A.safeName('DI ' + (X.D.find((d) => d.id === Number(b.dataset.dipdf)) || {}).item_name) + '.pdf'); }); });
+        $$('[data-dipdf]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const h = await A.diSavedHTML(Number(b.dataset.dipdf)); const d0 = X.D.find((d) => d.id === Number(b.dataset.dipdf)) || {}; const sib = X.D.filter((d) => d0.ir_id ? d.ir_id === d0.ir_id && d.di_date === d0.di_date : d.id === d0.id); await A.pdf(h, A.diFileName(d0.firm, sib, d0.di_date) + '.pdf'); }); });
         $$('[data-dipr]').forEach((b) => { b.onclick = () => A.busy(b, async () => A.print(await A.diSavedHTML(Number(b.dataset.dipr)))); });
         $$('[data-rcv]').forEach((b) => { b.onclick = () => $('#rf' + b.dataset.rcv).classList.toggle('hidden'); });
         $$('[data-orcv]').forEach((b) => { b.onclick = () => $('#of' + b.dataset.orcv).classList.toggle('hidden'); });
