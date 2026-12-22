@@ -196,6 +196,10 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .di-sheet.report tbody th{min-width:230px;text-align:left}
 .di-sheet.mindi table{font-size:12px}.di-sheet.mindi th,.di-sheet.mindi td{padding:7px 5px}.di-sheet.mindi .hd{font-size:16px}
 .di-sheet.mindi tbody th{min-width:0;text-align:center}.di-sheet.mindi table{table-layout:fixed;width:100%;font-size:13px}.di-sheet.mindi td,.di-sheet.mindi th{word-wrap:break-word}
+.di-sheet .hn{font-size:19px;font-weight:600;line-height:1.75}
+.di-sheet.pdfc1 .sub{margin-bottom:16px}.di-sheet.pdfc1 .refs{margin-bottom:12px}.di-sheet.pdfc1 th,.di-sheet.pdfc1 td{padding:8px 8px}.di-sheet.pdfc1 .hn{margin-top:18px}.di-sheet.pdfc1 .sig{margin-top:48px}
+.di-sheet.pdfc2 .sub{margin-bottom:10px}.di-sheet.pdfc2 .refs{margin-bottom:8px}.di-sheet.pdfc2 th,.di-sheet.pdfc2 td{padding:5px 6px;line-height:1.2}.di-sheet.pdfc2 .hn{margin-top:12px}.di-sheet.pdfc2 .sig{margin-top:28px}.di-sheet.pdfc2 h3{font-size:24px}
+.di-sheet.pdfc3 .sub{margin-bottom:6px}.di-sheet.pdfc3 .refs{margin-bottom:6px}.di-sheet.pdfc3 th,.di-sheet.pdfc3 td{padding:3px 5px;line-height:1.15}.di-sheet.pdfc3 table{font-size:14.5px}.di-sheet.pdfc3 .hn{margin-top:8px;line-height:1.5}.di-sheet.pdfc3 .sig{margin-top:18px}.di-sheet.pdfc3 h3{font-size:22px;margin-bottom:2px}
 
 </style>
 </head>
@@ -1216,7 +1220,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;background:#fff;z-index:-1;pointer-events:none';
     host.innerHTML = html; document.body.appendChild(host);
-    const el = host.firstElementChild; el.style.boxSizing = 'border-box'; el.style.padding = '28px 34px'; el.style.margin = '0';
+    const el = host.firstElementChild; el.style.boxSizing = 'border-box'; el.style.padding = '18px 20px'; el.style.margin = '0';
     // landscape A4 with a small margin: choose the drawing width so the sheet has the page's shape → it fills the page
     const M = 8, PW = 297 - 2 * M, PH = 210 - 2 * M, ratio = PW / PH;
     let W = 1100;
@@ -1224,6 +1228,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       host.style.width = W + 'px'; el.style.width = W + 'px';
       const h = el.scrollHeight; const want = Math.round(Math.min(1120, Math.max(620, h * ratio)));
       if (Math.abs(want - W) < 15) break; W = want;
+    }
+    // still taller than the page at the widest drawing → tighten spacing step by step so the sheet fills the page width
+    for (let c = 1; c <= 3; c++) {
+      host.style.width = W + 'px'; el.style.width = W + 'px';
+      if (el.scrollHeight * ratio <= 1120 + 20) break;
+      el.classList.remove('pdfc' + (c - 1)); el.classList.add('pdfc' + c); W = 1120;
+      for (let k = 0; k < 4; k++) { host.style.width = W + 'px'; el.style.width = W + 'px'; const want = Math.round(Math.min(1120, Math.max(620, el.scrollHeight * ratio))); if (Math.abs(want - W) < 15) break; W = want; }
     }
     host.style.width = W + 'px'; el.style.width = W + 'px';
     try {
@@ -3851,6 +3862,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       <div id="res"></div>`;
     let G = [];   // DI groups: { key, firm, date, refs, dists:[], lines:[], places, status, rev, recd }
     let R = null; // last result
+    const stores = A.stores();
 
     async function load() {
       const D = (await DB.all('distributions', { eq: { category: 'material' }, gte: { di_date: $('#from').value }, lte: { di_date: $('#to').value }, order: ['di_date', false] })).filter((d) => d.source !== 'import');
@@ -3965,8 +3977,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         <div class="row" style="margin-top:12px">
           <button class="btn" id="chpdf">Changes PDF</button><button class="btn" id="chpr">Print changes</button><button class="btn" id="alldi">All DI PDFs</button>
           <button class="btn pri" id="apply" ${R.applied ? 'disabled' : ''}>${R.applied ? 'Applied' : 'Apply to allotments'}</button></div></div>
+      <div class="panel"><div class="ph">DI places</div><div class="tw"><table class="t"><thead><tr><th>Firm</th>${divs.map((d) => `<th>${esc(A.divName(d))}</th>`).join('')}</tr></thead><tbody>
+        ${plan.map((p, i) => `<tr><th>${esc(shortFirm(p.g.firm))}</th>${divs.map((d) => `<td>${p.served.includes(d) ? `<select class="sel" data-pf="${i}" data-pd="${esc(d)}" style="min-width:130px">${[...new Set([...stores, p.g.places[d]].filter(Boolean))].map((s) => `<option ${s === p.g.places[d] ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        ${R.applied ? '<div class="row" style="margin-top:10px"><button class="btn pri" id="savepl" disabled>Save DI places</button></div>' : ''}</div>
       <div class="panel"><div class="ph">Changes</div><div class="tw" style="background:#fff;padding:10px;border-radius:8px">${changesHTML()}</div></div>
-      ${plan.map((p) => `<div class="panel"><div class="ph">DI · ${esc(shortFirm(p.g.firm))}</div><div class="tw" style="background:#fff;padding:10px;border-radius:8px">${diHTML(p)}</div></div>`).join('')}`;
+      ${plan.map((p) => `<div class="panel"><div class="ph">DI · ${esc(shortFirm(p.g.firm))}</div><div class="tw mdi-di" style="background:#fff;padding:10px;border-radius:8px">${diHTML(p)}</div></div>`).join('')}`;
+      $$('[data-pf]').forEach((s) => { s.onchange = () => {
+        const p = plan[s.dataset.pf]; p.g.places = { ...p.g.places, [s.dataset.pd]: s.value }; p.note = A.buildNote(p.g.places, p.served);
+        const box = $$('.mdi-di')[s.dataset.pf]; if (box) box.innerHTML = diHTML(p);
+        if ($('#savepl')) $('#savepl').disabled = false;
+      }; });
+      if ($('#savepl')) $('#savepl').onclick = (e) => A.busy(e.target, savePlaces);
       $$('[data-dip]').forEach((b) => { b.onclick = () => A.busy(b, () => A.pdf(diHTML(plan[b.dataset.dip]), diName(plan[b.dataset.dip]) + '.pdf')); });
       $$('[data-dipr]').forEach((b) => { b.onclick = () => A.print(diHTML(plan[b.dataset.dipr])); });
       $('#chpdf').onclick = (e) => A.busy(e.target, () => A.pdf(changesHTML(), A.safeName(`DI Allotment Changes ${plan.map((p) => shortFirm(p.g.firm).split(/\s+/)[0]).join(' ')} ${fd(R.at)}`) + '.pdf', { multi: true }));
@@ -3979,6 +4000,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       };
     }
 
+    async function savePlaces() {
+      for (const p of R.plan) for (const x of p.rows) {
+        const cur = (await DB.all('distributions', { eq: { id: x.d.id } }))[0]; if (!cur) continue;
+        const calc = { ...(cur.calc || {}), di_places: p.g.places, note: p.note, note_custom: false };
+        await DB.update('distributions', { calc }, { id: x.d.id });
+        for (const d of p.served) await DB.update('distribution_lines', { target: p.g.places[d] || d }, { distribution_id: x.d.id, division_id: d });
+      }
+      A.toast('DI places saved'); $('#savepl').disabled = true;
+    }
     async function apply() {
       const now = new Date().toISOString();
       for (const p of R.plan) {
