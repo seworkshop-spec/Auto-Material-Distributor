@@ -225,6 +225,7 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .bud-doc .bud-sheet{margin-bottom:10px}
 .bud-sheet .bs-sig{text-align:right;font-weight:700;font-size:12px;margin-top:26px;line-height:1.5}
 .bud-sheet thead th{min-width:64px}
+.bud-sheet thead th{white-space:normal;overflow-wrap:normal;word-break:keep-all}
 
 </style>
 </head>
@@ -4180,9 +4181,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       { kva: 25, loss: 11586, last: 2135, add: 1341, cost: 86157 }, { kva: 63, loss: 2562, last: 534, add: 235, cost: 169677 },
       { kva: 100, loss: 1856, last: 178, add: 379, cost: 224544 }, { kva: 160, loss: 13, last: 3, add: 1, cost: 257022 },
       { kva: 250, loss: 190, last: 40, add: 17, cost: 651984 }] },
-    mis: { years: ['FY 2023-24 (till Aug)', 'FY 2024-25 (till Aug)', 'FY 2025-26 (till Aug)', 'FY 2026-27 (till Aug)'], rows: [
-      { cap: '10 KVA', v: [10253, 10179, 10134, 10105] }, { cap: '16 KVA', v: [1808, 1790, 1765, 1740] }, { cap: '25 KVA', v: [20445, 20367, 20282, 20210] },
-      { cap: '63 KVA', v: [6469, 6166, 5796, 4840] }, { cap: '100 KVA', v: [3130, 2319, 1726, 1649] }, { cap: 'Above 100 KVA', v: [1771, 1367, 855, 561] }] },
+    mis: { years: ['FY 2023-24', 'FY 2024-25', 'FY 2025-26', 'FY 2026-27 (till 23.12.2026)'], rows: [
+      { cap: '10 KVA', v: [18116, 19240, 18851, 17139] }, { cap: '16 KVA', v: [1874, 2454, 3021, 2887] }, { cap: '25 KVA', v: [39572, 39964, 39421, 32759] },
+      { cap: '63 KVA', v: [12183, 11224, 10222, 7967] }, { cap: '100 KVA', v: [5328, 4059, 3117, 2623] }, { cap: 'Above 100 KVA', v: [2861, 2199, 1445, 957] }], dist: [] },
     deck: { org: 'PURVANCHAL VIDYUT VITRAN NIGAM LIMITED', presenter: 'Director (Technical), PuVVNL', date: '', to: 'Board of Directors, UPPCL', slides: {} },
   });
   const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; o.oilRecl = { ...b.oilRecl, ...((d || {}).oilRecl || {}) };
@@ -4348,7 +4349,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const mis = (D.mis.rows || []).filter((r) => r.cap);
     if (mis.length) { const Y = D.mis.years || []; const tt = Y.map((_, j) => sum(mis.map((r) => num(r.v[j]))));
       out.push({ key: 'mis', name: 'Damage MIS', title: 'Damage Transformer MIS (year-wise, capacity-wise)', unit: 'Nos.', widths: [18, ...Y.map(() => 16), 16],
-        head: [[c('Capacity'), ...Y.map((y) => c(y)), c(`% change (${Y[0] || ''} to ${Y[Y.length - 1] || ''})`)]],
+        head: [[c('Capacity'), ...Y.map((y) => c(y)), c(`% change (${Y[0] || ''} to ${/till/i.test(Y[Y.length - 1] || '') ? 'till date' : Y[Y.length - 1] || ''})`)]],
         rows: [...mis.map((r) => [c(r.cap, 't', 'l'), ...Y.map((_, j) => c(num(r.v[j]), '0', j === Y.length - 1 ? 'y' : '')), c(num(r.v[0]) ? num(r.v[Y.length - 1]) / num(r.v[0]) - 1 : 0, '%', 'c')]),
           [c('Total', 't', 't'), ...tt.map((v) => c(v, '0', 't')), c(tt[0] ? tt[tt.length - 1] / tt[0] - 1 : 0, '%', 't')]] });
       const ds = (D.mis.dist || []).filter((r) => r.name);
@@ -4677,6 +4678,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const [d1, m1, y1, d2, m2, y2] = m.slice(1).map(Number); const p2 = (x) => String(x).padStart(2, '0');
     if (d1 === 1 && m1 === 4 && d2 === 31 && m2 === 3 && y2 === y1 + 1) return `FY ${y1}-${String(y2).slice(2)}`;
     const fyS = m1 >= 4 ? y1 : y1 - 1;
+    if (d1 === 1 && m1 === 4) return `FY ${fyS}-${String(fyS + 1).slice(2)} (till ${p2(d2)}.${p2(m2)}.${y2})`;
     return `FY ${fyS}-${String(fyS + 1).slice(2)} (${p2(d1)}.${p2(m1)}–${p2(d2)}.${p2(m2)}.${y2})`;
   }
   // district / KVA blocks: header row with the KVA numbers (repeated once per period)
@@ -4708,6 +4710,43 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const keep = blocks.map((bk, i) => !blocks.some((o, j) => j < i && o.label === bk.label && rows.every((r) => r.gts[j] === r.gts[i])));
     return { blocks: blocks.filter((_, i) => keep[i]), rows: rows.map((r) => ({ ...r, vals: r.vals.filter((_, i) => keep[i]), gts: r.gts.filter((_, i) => keep[i]) })) };
   }
+
+  // "FY 26-27 (Till 23 Dec 26)" → "FY 2026-27 (till 23.12.2026)"
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function tillDate(t) {
+    const s = String(t || ''); let m = s.match(/(\d{1,2})\s*[-. ]?\s*([a-z]{3})[a-z]*\.?\s*[-. ]?\s*(\d{2,4})/i);
+    if (m && MON[m[2].toLowerCase()]) { const y = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]); return `${String(m[1]).padStart(2, '0')}.${String(MON[m[2].toLowerCase()]).padStart(2, '0')}.${y}`; }
+    m = s.match(/(\d{1,2})[-./](\d{1,2})[-./](\d{2,4})/); if (m) { const y = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]); return `${m[1].padStart(2, '0')}.${m[2].padStart(2, '0')}.${y}`; }
+    return '';
+  }
+  function fyLabel(t) {
+    const s = String(t || '').trim(); const m = s.match(/(\d{2,4})\s*-\s*(\d{2,4})/);
+    if (!m) return s;
+    const a = Number(m[1]) < 100 ? 2000 + Number(m[1]) : Number(m[1]);
+    const till = /till|upto|up to/i.test(s) ? tillDate(s.slice(s.search(/till|upto|up to/i))) : '';
+    return `FY ${a}-${String(a + 1).slice(2)}${till ? ` (till ${till})` : /\*|project/i.test(s) ? '* Projected' : ''}`;
+  }
+  // a table with a "Capacity" heading, years across, capacities down (first such table of the sheet)
+  function parseCapTable(aoa, sheetName) {
+    let h = -1, c0 = -1;
+    for (let r = 0; r < aoa.length && h < 0; r++) for (let j = 0; j < (aoa[r] || []).length; j++) if (/^\s*capacity\s*$/i.test(String(aoa[r][j]))) { h = r; c0 = j; break; }
+    if (h < 0) return null;
+    const cols = [];
+    for (let j = c0 + 1; j < aoa[h].length; j++) { const t = String(aoa[h][j] ?? '').trim(); if (!t || /reduction|change|%/i.test(t)) break; cols.push({ j, label: fyLabel(t) }); }
+    if (cols.length < 2) return null;
+    const rows = []; let seen = false;
+    for (let r = h + 1; r < aoa.length; r++) {
+      const row = aoa[r] || []; const lbl = String(row[c0] ?? '').trim(); const vals = cols.map((c) => cellNum(row[c.j]));
+      if (/^\s*capacity\s*$/i.test(lbl) || (seen && !lbl && vals.every((v) => v === null))) break;
+      if (!lbl || vals.every((v) => v === null)) { if (/mis|damage/i.test(lbl) && seen) break; continue; }
+      seen = true; rows.push({ cap: lbl, v: vals.map((v) => v || 0) });
+    }
+    if (!rows.length) return null;
+    // the running year: date from the sheet name when the heading has none
+    const last = cols[cols.length - 1]; const sd = tillDate(String(sheetName || '').replace(/^\D*(upto|till)/i, ''));
+    if (sd && !/till/i.test(last.label) && /upto|till/i.test(sheetName || '')) last.label = `${last.label} (till ${sd})`;
+    return { years: cols.map((c) => c.label), rows };
+  }
   // year rows: header row starting with YEAR, capacities across
   function parseYears(aoa) {
     const h = aoa.findIndex((r) => /^\s*(year|fy)\s*$/i.test(String(r[0] || '')));
@@ -4721,10 +4760,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   function misOptions(book, kva) {
     const out = [];
     book.forEach((s) => {
-      const y = parseYears(s.aoa);
+      const ct = parseCapTable(s.aoa, s.name);
+      if (ct) out.push({ key: s.name + '|c', label: `${s.name} — capacity-wise (${ct.years.join(', ')})`, apply: (D) => {
+        const rows = ct.rows.filter((r) => !/total/i.test(r.cap)).map((r) => ({ cap: capLbl(r.cap.replace(/above\s*(\d+)/i, 'Above $1 ').replace(/\s+/g, ' ').replace(/(\d+)\s*kva\s*and\s*above/i, 'Above $1 KVA')), v: r.v }));
+        D.mis = { years: ct.years, rows: rows.map((r) => ({ ...r, cap: r.cap.replace(/KVA\s+KVA/i, 'KVA').replace(/Above (\d+) KVA KVA/i, 'Above $1 KVA') })), dist: [] }; } });
+      const y = ct ? null : parseYears(s.aoa);
       if (y) out.push({ key: s.name + '|y', label: `${s.name} — year-wise (${y.rows.length} years)`, apply: (D) => {
         const capsNoTot = y.caps.map((c, i) => ({ ...c, i })).filter((c) => !/total/i.test(c.label));
-        D.mis = { years: y.rows.map((r) => r.year), rows: capsNoTot.map((c) => ({ cap: capLbl(c.label), v: y.rows.map((r) => r.v[c.i]) })), dist: [] }; } });
+        D.mis = { years: y.rows.map((r) => fyLabel(r.year)), rows: capsNoTot.map((c) => ({ cap: capLbl(c.label), v: y.rows.map((r) => r.v[c.i]) })), dist: [] }; } });
       const b = y ? null : parseBlocks(s.aoa, kva);
       if (b && b.blocks.length) out.push({ key: s.name + '|b', label: `${s.name} — district-wise (${b.blocks.map((x) => x.label).join(', ')})`, apply: (D) => {
         const g = b.rows.find((r) => r.type === 'g') || { vals: b.blocks.map((_, i) => kva.map((_, k) => sum(b.rows.filter((r) => r.type === 'd').map((r) => r.vals[i][k])))) };
@@ -4875,7 +4918,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if ($('#dfile')) $('#dfile').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; if (!f) return; const c = damageCandidates(await readBook(f), D.kva, D); if (!c.length) throw new Error('No damage rows found in this file'); UP.dmg = c; el2(); });
         if ($('#dcapply')) $('#dcapply').onclick = () => { let n = 0; $$('[data-dc]').forEach((s) => { if (s.value) { const nv = UP.dmg[Number(s.dataset.dc)].v.slice(); D.damage[s.value] = nv; n++; } }); if (!n) return A.toast('Select at least one row', true); UP.dmg = null; dirty = true; el2(); A.toast('Damage details updated'); };
         if ($('#dccancel')) $('#dccancel').onclick = () => { UP.dmg = null; el2(); };
-        if ($('#mfile')) $('#mfile').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; if (!f) return; const o = misOptions(await readBook(f), D.kva); if (!o.length) throw new Error('No MIS table found in this file'); UP.mis = o; UP.misDef = Math.max(0, o.findIndex((x) => /\|y$/.test(x.key))); el2(); });
+        if ($('#mfile')) $('#mfile').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; if (!f) return; const o = misOptions(await readBook(f), D.kva); if (!o.length) throw new Error('No MIS table found in this file'); UP.mis = o; UP.misDef = Math.max(0, o.findIndex((x) => /\|c$/.test(x.key)), o.findIndex((x) => /\|c$/.test(x.key)) < 0 ? o.findIndex((x) => /\|y$/.test(x.key)) : 0); el2(); });
         if ($('#mapply')) $('#mapply').onclick = () => { UP.mis[Number($('#msel').value)].apply(D); UP.mis = null; dirty = true; el2(); A.toast('Damage MIS updated'); };
         if ($('#dapply')) $('#dapply').onclick = () => { try { applyPaste($('#dpaste').value, $('#dinto').value); dirty = true; el2(); A.toast('Damage details updated'); } catch (e) { A.toast(e.message, true); } };
         if ($('#bsh')) $('#bsh').onchange = () => { location.hash = link('sheets', cur && cur.id) + '&sheet=' + $('#bsh').value; };
@@ -4930,7 +4973,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       rates: `HV ₹${f0(C.rate.hv.app)}→${f0(C.rate.hv.proj)}`, repair: `₹${f2(C.repair.proj)} Cr`, norms: `${f0(C.qty.hv)} MT HV · ${f0(C.qty.oil)} KL oil`, mis: 'Trend line', capex: `₹${f2(C.capT)} Cr`, approve: 'Decisions sought' };
     return esc(m[k] || '');
   }
-  A.budget = { compute, sheets, merge, DEF, misOptions, damageCandidates, parseBlocks, parseYears };
+  A.budget = { compute, sheets, merge, DEF, fyLabel, parseCapTable, misOptions, damageCandidates, parseBlocks, parseYears };
 })();
 
 </script>
