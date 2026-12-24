@@ -226,6 +226,7 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .bud-sheet .bs-sig{text-align:right;font-weight:700;font-size:12px;margin-top:26px;line-height:1.5}
 .bud-sheet thead th{min-width:64px}
 .bud-sheet thead th{white-space:normal;overflow-wrap:normal;word-break:keep-all}
+.bud-sheet.onep table{font-size:13px}.bud-sheet.onep th,.bud-sheet.onep td{padding:4px 6px}
 
 </style>
 </head>
@@ -907,6 +908,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         await ensure(); let r = sb.from(table).update(patch); for (const [c, v] of Object.entries(eq)) r = r.eq(c, v);
         const { error } = await r; if (error) throw rls(error);
       },
+      async insertMany(table, rows, onStep) {
+        await ensure(); rows = strip(table, rows);
+        for (let i = 0; i < rows.length; i += 1000) { const { error } = await sb.from(table).insert(rows.slice(i, i + 1000)); if (error) throw rls(error); if (onStep) onStep(Math.min(rows.length, i + 1000), rows.length); }
+      },
+      async delRange(table, col, a, b) { await ensure(); const { error } = await sb.from(table).delete().gte(col, a).lte(col, b); if (error) throw rls(error); },
       async del(table, eq) {
         await ensure(); let r = sb.from(table).delete(); for (const [c, v] of Object.entries(eq)) r = Array.isArray(v) ? r.in(c, v) : r.eq(c, v);
         const { error } = await r; if (error) throw rls(error);
@@ -931,7 +937,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       weekly_stock: ['week_date', 'division_id', 'material_id'], oil_daily: ['date', 'workshop_id'],
       consumption: ['id'], inspection_reports: ['id'], ir_items: ['id'], distributions: ['id'], distribution_lines: ['id'],
       group_std: ['grp', 'kva'], ws_allotments: ['id'], tf_repairs: ['date', 'division_id', 'workshop_id', 'kva'], letters: ['id'],
-      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'],
+      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'], erp_material: ['id'], erp_labour: ['key'], erp_files: ['id'],
     };
     let S = null;
     try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
@@ -949,7 +955,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['consumption', 'inspection_reports', 'ir_items', 'distributions', 'distribution_lines'].forEach((t) => { S[t] = []; });
     }
     if (!S.group_std) S.group_std = JSON.parse(JSON.stringify(window.SEED.group_std || []));
-    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets'].forEach((t) => { S[t] = S[t] || []; });
+    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets', 'erp_material', 'erp_labour', 'erp_files'].forEach((t) => { S[t] = S[t] || []; });
     (S.materials || []).forEach((m) => { const sm = (window.SEED.materials || []).find((x) => x.id === m.id); if (sm && m.std_after == null) { m.std_per_dt = sm.std_per_dt; m.std_after = sm.std_after; m.dts_per_day = sm.dts_per_day; } });
     (S.workshops || []).forEach((w) => { const sw = (window.SEED.workshops || []).find((x) => x.id === w.id); if (sw && w.alloc_pct == null) w.alloc_pct = sw.alloc_pct; });
     const FILES = {};
@@ -1006,6 +1012,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         save(); return out;
       },
       async update(table, patch, eq) { tbl(table).forEach((r) => { if (match(r, { eq })) Object.assign(r, patch); }); save(); },
+      async insertMany(table, rows, onStep) { const t = tbl(table); let id = nextId(table); strip(table, rows).forEach((r) => { const o = { ...r }; if (o.id == null) o.id = id++; t.push(o); }); save(); if (onStep) onStep(rows.length, rows.length); },
+      async delRange(table, col, a, b) { S[table] = tbl(table).filter((r) => !(r[col] >= a && r[col] <= b)); save(); },
       async del(table, eq) {
         S[table] = tbl(table).filter((r) => !Object.entries(eq).every(([c, v]) => (Array.isArray(v) ? v.includes(r[c]) : r[c] === v)));
         if (table === 'distributions') { const ids = new Set(S.distributions.map((d) => d.id)); S.distribution_lines = tbl('distribution_lines').filter((l) => ids.has(l.distribution_id)); }
@@ -4129,6 +4137,186 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
 </script>
 <script>
+/* ===== erp.js ===== */
+/* erp.js — ERP data: material receipt export (movement 101) and labour payment export.
+   Used by Budget → Upload data, Expenditure Division wise, Material Received Comparison. */
+(function () {
+  'use strict';
+  const A = window.App;
+  const num = (v) => { const x = parseFloat(String(v ?? '').replace(/,/g, '')); return isFinite(x) ? x : 0; };
+  const sum = (a) => a.reduce((x, y) => x + num(y), 0);
+  const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const DIVS = [['AZM', 'Azamgarh'], ['BASTI', 'Basti'], ['GKP', 'Gorakhpur'], ['MZP', 'Mirzapur'], ['PYG', 'Prayagraj'], ['VNS', 'Varanasi']];
+  const RDIVS = [['VNS', 'VW1 VARANASI'], ['PYG', 'VW2 PRAYAGRAJ'], ['AZM', 'VW3 AZAMGARH'], ['BASTI', 'VW4 BASTI'], ['GKP', 'VW5 GORAKHPUR'], ['MZP', 'VW6 MIRZAPUR']];
+  const HEADS = ['Wire', 'Strip', 'Metal Part', 'Bushing', 'Insulating & Misc Items', 'Fresh / Reclaimed Oil', 'Labour Cost & Others'];
+  const RTYPES = ['Wire', 'Strip', 'Fresh Oil', 'Reclaimed Oil', 'Metal Part', 'Bushing', 'Insulating & Misc Items'];
+  const TL = { W: 'Wire', S: 'Strip', M: 'Metal Part', B: 'Bushing', I: 'Insulating & Misc Items', F: 'Fresh Oil', R: 'Reclaimed Oil', N: 'Not counted' };
+  const DEFMAT = {}; '2900000938:W,2900000034:W,2900000035:W,2900000036:W,2900000037:W,2900000039:W,2900000043:W,2900000046:W,2900000216:W,2900000217:W,2900000288:W,2900000289:W,2900000290:W,2900000427:W,2900000248:W,2900000331:W,2900000249:W,2900000314:W,2900000316:W,2900000315:W,2900000051:W,2900000053:W,2900000919:W,2900000428:S,2900000326:S,2900000560:S,2900000023:S,2900000354:S,2900000276:S,2900000277:S,2900000279:S,2900000349:S,2900000280:S,2900000350:S,2900000328:S,2900000329:S,2900000330:S,2900000286:S,2900000295:S,2900000297:S,1400003398:S,2900000600:S,2600000000:F,2600000004:F,2600000010:R,2900000622:R,2900000348:M,2900000272:M,2900000133:M,2900000207:M,2900000208:M,2900000332:M,2900000333:M,2900000922:M,2900000161:M,2900000162:M,1200000010:M,2900000304:M,1200000078:M,2900000923:M,2900000376:B,1700000364:B,1700000859:B,2900000156:B,1700000365:B,2900000111:B,2900000835:B,2900000112:B,2900000375:B,2900000097:I,1700000030:I,1700000031:I,1700000033:I,1700000034:I,1700000037:I,1700000038:I,1700000039:I,1700000040:I,2900000335:I,2900000910:I,2900000264:I,2900000265:I,2900000365:I,2900000342:I,2900000359:I,2900000942:I,2900000334:I,2900000921:I,2900000936:I,2900000933:I,2900000003:I,2900000004:I,2900000005:I,2900000006:I,2900000007:I,1700000162:I,1700000163:I,2900000096:I,2900000356:I,2900000298:I,2900000865:I,2900000227:I,2900000402:I,2900000230:I,2900000345:I,2900000081:I,2900000239:I,2900000907:I,2900000242:I,2900000243:I,2900000918:I,2900000610:I,2900000533:I,2900000531:I,2900000530:I,2900000532:I,1400000747:I,2900000690:I,2900000095:I,2900000088:I,2900000258:I,2900000259:I,2900000498:I,2900000357:I,2900000322:I,2900000323:I,2900000698:I,2900000263:I,2900000924:I,1700000394:N,1000000085:N,1000000081:N,2900000566:N,2900000567:N,1000000189:N,1000000046:N,1000000179:N,1000000174:N,2900000647:N,1000000015:N,2800000298:N,2700000596:N,1400000224:N,2900000803:N,1700000176:N,2900000149:N,2900000141:N,2900000583:N,2800000196:N,1900000105:N,2800000123:N,1200000023:N,1200000025:N,1000000208:N,2900000142:N,2800000195:N,1900000061:N,1900000057:N,2600000011:N,2800000021:N,1700001045:N,1400000744:N,1400000316:N,1700000996:N,1400000757:N,1900000029:N,2900000508:N,2900000154:N,T5000000021:N,2900000699:N,2600000012:N,2800000176:N'.split(',').forEach((p) => { const [c, t] = p.split(':'); DEFMAT[c] = TL[t]; });
+  const DEFWS = { 'ewc azamagarh': 'AZM', 'ewc balia': 'AZM', 'ewc mau': 'AZM', 'ewc basti': 'BASTI', 'ewc santkabir nagar': 'BASTI', 'ewc siddharth nagar': 'BASTI', 'ewc deoria': 'GKP', 'ewc gorakhpur': 'GKP', 'ewc kushinagar': 'GKP', 'ewc maharajganj': 'GKP', 'ewc padrauna': 'GKP', 'ewc bhadhoi': 'MZP', 'ewc mirzapur': 'MZP', 'ewc sonbhadra': 'MZP', 'ewc fatehpur - beruhar': 'PYG', 'ewc fatehpur - murain': 'PYG', 'ewc manjhanpur kausambi': 'PYG', 'ewc pratapgarh - chilbila': 'PYG', 'ewc pratapgarh - lalganj': 'PYG', 'ewc prayagraj bamrauli': 'PYG', 'ewc prayagraj jhunsi': 'PYG', 'ewc prayagraj naini': 'PYG', 'ewc badlapur': 'VNS', 'ewc chandauli - sahu puri': 'VNS', 'ewc ghazipur': 'VNS', 'ewc jaunpur': 'VNS', 'ewc saidpur': 'VNS', 'ewc varanasi - dph manduahdih': 'VNS', 'ewc varanasi major': 'VNS' };
+  const PCKEY = [[/azam/i, 'AZM'], [/basti/i, 'BASTI'], [/gorakh/i, 'GKP'], [/mirza/i, 'MZP'], [/prayag|allahabad/i, 'PYG'], [/varanasi|banaras/i, 'VNS']];
+  const RM = {"groups":["Super Enamel Aluminium Wire (KG)","DPC Aluminium Wire (KG)","Super Enamel Copper Wire (KG)","DPC Copper Wire (KG)","DPC Aluminium Strip (KG)","DPC Copper Strip (KG)","Press Board Sheet (KG)","Press Board Block / Gutka (KG)","Craft Paper (KG)","Cotton Tape (NO)","Weaving Tape (NO)","Fibre Glass Sleeves (NO)","Glass Sleeves (M)","Glass Sleeves (NO)","Bakelite Tube (NO)","Transformer Oil - Fresh (L)","Transformer Oil - Old & Used (L)","Transformers - New (NO)","Transformers - Repaired (NO)","Transformers - Damaged (NO)","Transformers - Old & Used (NO)","Transformers - Core & Tank (NO)","Transformers - Status not stated (NO)","HT Bushing Rod (NO)","LT Bushing Rod (NO)","HT Porcelain Bushing (NO)","LT Porcelain Bushing (NO)","LT Porcelain Bushing (SET)","HT Oil Seal (NO)","LT Oil Seal (NO)","Gasket Set (NO)","Gasket Sheet (NO)","Rubberised Cork Sheet (KG)","Rubberised Cork Sheet (NO)","Clamping Ring / Member (NO)","Arching Horn (NO)","Silica Gel Breather (NO)","Bakelite Fuse Set (SET)","Cables (M)","Other Items (KG)","Other Items (NO)","Other Items (PAA)","Other Items (SET)","Other Items (TO)"],"sec":[["WIRE & STRIP (KG)",[["Super Enamel Aluminium Wire (KG)","KG"],["DPC Aluminium Wire (KG)","KG"],["Super Enamel Copper Wire (KG)","KG"],["DPC Copper Wire (KG)","KG"],["§Sub-total: Wire",null],["DPC Aluminium Strip (KG)","KG"],["DPC Copper Strip (KG)","KG"],["§Sub-total: Strip",null],["§TOTAL WIRE + STRIP",null]]],["INSULATING MATERIAL",[["Press Board Sheet (KG)","KG"],["Press Board Block / Gutka (KG)","KG"],["Craft Paper (KG)","KG"],["Cotton Tape (NO)","NO"],["Weaving Tape (NO)","NO"],["Fibre Glass Sleeves (NO)","NO"],["Glass Sleeves (M)","M"],["Glass Sleeves (NO)","NO"],["Bakelite Tube (NO)","NO"]]],["TRANSFORMER OIL (LITRES)",[["Transformer Oil - Fresh (L)","L"],["Transformer Oil - Old & Used (L)","L"]]],["TRANSFORMERS RECEIVED (NO) — BY CONDITION",[["Transformers - New (NO)","NO"],["Transformers - Repaired (NO)","NO"],["Transformers - Damaged (NO)","NO"],["Transformers - Old & Used (NO)","NO"],["Transformers - Core & Tank (NO)","NO"],["Transformers - Status not stated (NO)","NO"]]],["SPARES & ACCESSORIES",[["HT Bushing Rod (NO)","NO"],["LT Bushing Rod (NO)","NO"],["HT Porcelain Bushing (NO)","NO"],["LT Porcelain Bushing (NO)","NO"],["LT Porcelain Bushing (SET)","SET"],["HT Oil Seal (NO)","NO"],["LT Oil Seal (NO)","NO"],["Gasket Set (NO)","NO"],["Gasket Sheet (NO)","NO"],["Rubberised Cork Sheet (KG)","KG"],["Rubberised Cork Sheet (NO)","NO"],["Clamping Ring / Member (NO)","NO"],["Arching Horn (NO)","NO"],["Silica Gel Breather (NO)","NO"],["Bakelite Fuse Set (SET)","SET"],["Cables (M)","M"]]],["OTHER ITEMS (machines, tools, safety items, scrap etc.)",[["Other Items (KG)","KG"],["Other Items (NO)","NO"],["Other Items (PAA)","PAA"],["Other Items (SET)","SET"],["Other Items (TO)","TO"]]]],"det":{"Wire":[["#WIRE (KG)",null],["Super Enamel Aluminium Wire 16 SWG","KG"],["Super Enamel Aluminium Wire 16.5 SWG","KG"],["Super Enamel Aluminium Wire 17 SWG","KG"],["Super Enamel Aluminium Wire 17.5 SWG","KG"],["Super Enamel Aluminium Wire 19 SWG","KG"],["Super Enamel Aluminium Wire 21 SWG","KG"],["Sub-total: Super Enamel Aluminium Wire","KG"],["DPC Aluminium Wire 12.5 SWG","KG"],["DPC Aluminium Wire 13 SWG","KG"],["DPC Aluminium Wire 14 SWG","KG"],["DPC Aluminium Wire 14.5 SWG","KG"],["DPC Aluminium Wire 16 SWG","KG"],["DPC Aluminium Wire 16.5 SWG","KG"],["DPC Aluminium Wire 17 SWG","KG"],["DPC Aluminium Wire 17.5 SWG","KG"],["DPC Aluminium Wire 21 SWG","KG"],["Sub-total: DPC Aluminium Wire","KG"],["Super Enamel Copper Wire 15 SWG","KG"],["Sub-total: Super Enamel Copper Wire","KG"],["DPC Copper Wire 11 SWG","KG"],["DPC Copper Wire 13 SWG","KG"],["DPC Copper Wire 14 SWG","KG"],["Sub-total: DPC Copper Wire","KG"],["TOTAL WIRE","KG"]],"Strip":[["#STRIP (KG)",null],["DPC Aluminium Strip 6.6 x 4.8 mm","KG"],["DPC Aluminium Strip 7 x 3 mm","KG"],["DPC Aluminium Strip 7 x 4 mm","KG"],["DPC Aluminium Strip 7.1 x 4.1 mm","KG"],["DPC Aluminium Strip 7.5 x 5.1 mm","KG"],["DPC Aluminium Strip 8 x 2.75 mm","KG"],["DPC Aluminium Strip 8 x 3.5 mm","KG"],["DPC Aluminium Strip 10 x 4 mm","KG"],["DPC Aluminium Strip 10 x 4.4 mm","KG"],["DPC Aluminium Strip 10.5 x 5.5 mm","KG"],["DPC Aluminium Strip 11 x 5 mm","KG"],["Sub-total: DPC Aluminium Strip","KG"],["DPC Copper Strip 8 x 3 mm","KG"],["DPC Copper Strip 8 x 3.5 mm","KG"],["DPC Copper Strip 8 x 4 mm","KG"],["DPC Copper Strip 8 x 5 mm","KG"],["DPC Copper Strip 9 x 4.6 mm","KG"],["DPC Copper Strip 10 x 4 mm","KG"],["DPC Copper Strip 10 x 5.5 mm","KG"],["DPC Copper Strip 11 x 3.5 mm","KG"],["DPC Copper Strip 11 x 4 mm","KG"],["Sub-total: DPC Copper Strip","KG"],["TOTAL STRIP","KG"]],"Insulating":[["#INSULATING MATERIAL — BY WEIGHT (KG)",null],["Press Board Sheet 1 mm","KG"],["Press Board Sheet 1.5 mm","KG"],["Press Board Sheet 3 mm","KG"],["Sub-total: Press Board Sheet","KG"],["Press Board Block 25 x 30 x 3 mm","KG"],["Press Board Block 30 x 35 x 3 mm","KG"],["Press Board Block 40 x 35 x 3 mm","KG"],["Press Board Block 40 x 45 x 3 mm","KG"],["Sub-total: Press Board Block / Gutka","KG"],["Craft Paper 4 mil x 30 in","KG"],["Craft Paper 4 mil x 40 in","KG"],["Craft Paper 4 mil x 48 in","KG"],["Craft Paper 4 mil (width not stated)","KG"],["Craft Paper 10 mil x 36 in","KG"],["Craft Paper 10 mil x 48 in","KG"],["Craft Paper Roll 25 mm","KG"],["Sub-total: Craft Paper","KG"],["TOTAL INSULATING MATERIAL (KG)","KG"],["#INSULATING MATERIAL — BY NUMBER / LENGTH (NO / M)",null],["Cotton Tape","NO"],["Sub-total: Cotton Tape","NO"],["Weaving Tape","NO"],["Sub-total: Weaving Tape","NO"],["Fibre Glass Sleeve 2 mm","NO"],["Fibre Glass Sleeve 4 mm","NO"],["Fibre Glass Sleeve 6 mm","NO"],["Fibre Glass Sleeve 10 mm","NO"],["Fibre Glass Sleeve 12 mm","NO"],["Sub-total: Fibre Glass Sleeves","NO"],["Glass Sleeve 1 mm","NO"],["Glass Sleeve 3 mm","M"],["Bakelite Tube 4 mm x length not stated","NO"],["Bakelite Tube 6 mm x 750 mm","NO"],["Bakelite Tube 6 mm x 1 m","NO"],["Bakelite Tube 8 mm x 750 mm","NO"],["Bakelite Tube 8 mm x 1 m","NO"],["Bakelite Tube 10 mm x 750 mm","NO"],["Bakelite Tube 10 mm x 1 m","NO"],["Bakelite Tube 12 mm x 750 mm","NO"],["Bakelite Tube 12 mm x 1 m","NO"],["Sub-total: Bakelite Tube","NO"]]},"map":{"TRANSFORMER OIL FRESH":[3,"",15,"L"],"GASKET SET 0010-0100 KVA":[3,"",30,"NO"],"LT PORCELAIN BUSHING 25-100KVA TF":[3,"",26,"NO"],"DPC ALUM. STRIP 7X3 MM":[1,"DPC Aluminium Strip 7 x 3 mm",4,"KG"],"DPC ALUM. STRIP 8X2.75 MM":[1,"DPC Aluminium Strip 8 x 2.75 mm",4,"KG"],"LT BUSHING ROD 25-100KVA T/F":[3,"",24,"NO"],"HT BHUSING ROD 25-100KVA":[3,"",23,"NO"],"COTTON TAPE 1X25MTR":[2,"Cotton Tape",9,"NO"],"D.P.C. WIRE (ALU) 21 SWG.":[0,"DPC Aluminium Wire 21 SWG",1,"KG"],"DPC ALUM. WIRE 17.5 SWG":[0,"DPC Aluminium Wire 17.5 SWG",1,"KG"],"D.P.C. WIRE (ALU) 14 SWG.":[0,"DPC Aluminium Wire 14 SWG",1,"KG"],"DPC ALUM. STRIP 8X3.5MM":[1,"DPC Aluminium Strip 8 x 3.5 mm",4,"KG"],"FIBER GLASS SLEEVES 4 MM":[2,"Fibre Glass Sleeve 4 mm",11,"NO"],"FIBER GLASS SLEEVES 6 MM":[2,"Fibre Glass Sleeve 6 mm",11,"NO"],"BACKELITE TUBE SIZE 8MMX 1MTR":[2,"Bakelite Tube 8 mm x 1 m",14,"NO"],"BACKELITE TUBE 10MMX1MTR":[2,"Bakelite Tube 10 mm x 1 m",14,"NO"],"SUPER ENAMEL ALU. WIRE 21 SWG.":[0,"Super Enamel Aluminium Wire 21 SWG",0,"KG"],"SE ALUM. WIRE 19 SWG":[0,"Super Enamel Aluminium Wire 19 SWG",0,"KG"],"D.P.C. WIRE (ALU) 12.5 SWG.":[0,"DPC Aluminium Wire 12.5 SWG",1,"KG"],"DPC ALLUMINIUM WIRE 16.5 SWG":[0,"DPC Aluminium Wire 16.5 SWG",1,"KG"],"DPC ALUM. STRIP 7.1X4.1MM":[1,"DPC Aluminium Strip 7.1 x 4.1 mm",4,"KG"],"DPC ALUM. STRIP 6.6X4.8 MM":[1,"DPC Aluminium Strip 6.6 x 4.8 mm",4,"KG"],"D.P.C. STRIP (ALU) 10X4 M.M.":[1,"DPC Aluminium Strip 10 x 4 mm",4,"KG"],"DPC ALUM. STRIP 10.5X5.5 MM":[1,"DPC Aluminium Strip 10.5 x 5.5 mm",4,"KG"],"L.T.BUSHING ROD 250 TO 400 KVA":[3,"",24,"NO"],"HT BHUSING ROD 250-400 KVA":[3,"",23,"NO"],"LT BUSHING ROD FOR 630KVA":[3,"",24,"NO"],"WEAVING TAPE 25MMX40 MTR":[2,"Weaving Tape",10,"NO"],"GASKET SET (250-400 KVA)":[3,"",30,"NO"],"DPC COPPER WIRE 14 SWG":[0,"DPC Copper Wire 14 SWG",3,"KG"],"D.P.C. WIRE (COPPER) 11 SWG.":[0,"DPC Copper Wire 11 SWG",3,"KG"],"DPC COPPER STRIP 10X4 MM.":[1,"DPC Copper Strip 10 x 4 mm",5,"KG"],"DPC COPPER LT STRIP 8.0X3.50 MM":[1,"DPC Copper Strip 8 x 3.5 mm",5,"KG"],"DPC COPPER STRIP 8X5MM":[1,"DPC Copper Strip 8 x 5 mm",5,"KG"],"HT BUSHING ROD 25 TO 100 KVA":[3,"",23,"NO"],"LT BUSHING ROD 25 TO 100 KVA":[3,"",24,"NO"],"D.P.C. WIRE (COPPER) 13 SWG.":[0,"DPC Copper Wire 13 SWG",3,"KG"],"CU. WINDING STRIP 9X4.6MM":[1,"DPC Copper Strip 9 x 4.6 mm",5,"KG"],"DPC COPPER STRIP 10.0X5.5MM":[1,"DPC Copper Strip 10 x 5.5 mm",5,"KG"],"CRAFT PAPER 4 MIL X 30\"":[2,"Craft Paper 4 mil x 30 in",8,"KG"],"WEAVING TAPE":[2,"Weaving Tape",10,"NO"],"LT OIL SEAL 12 MM":[3,"",29,"NO"],"HT OIL SEAL 12MM":[3,"",28,"NO"],"HT PORCELAIN BUSHING":[3,"",25,"NO"],"SE ALLUMINIUM WIRE 17 SWG.":[0,"Super Enamel Aluminium Wire 17 SWG",0,"KG"],"SE ALLUMINIUM WIRE 16.5 SWG":[0,"Super Enamel Aluminium Wire 16.5 SWG",0,"KG"],"SE ALLUMINIUM WIRE 17.5 SWG":[0,"Super Enamel Aluminium Wire 17.5 SWG",0,"KG"],"SUPER ENAMEL ALU. WIRE 16 SWG":[0,"Super Enamel Aluminium Wire 16 SWG",0,"KG"],"DPC ALUM. STRIP 11X5MM":[1,"DPC Aluminium Strip 11 x 5 mm",4,"KG"],"PRESS BOARD SHEET 1.5 MM TYPE-D":[2,"Press Board Sheet 1.5 mm",6,"KG"],"PRESS BOARD BLOCK 40X45X3 MM":[2,"Press Board Block 40 x 45 x 3 mm",7,"KG"],"DPC ALUM. WIRE 17 SWG":[0,"DPC Aluminium Wire 17 SWG",1,"KG"],"D.P.C. WIRE (ALU) 16 SWG.":[0,"DPC Aluminium Wire 16 SWG",1,"KG"],"S PRESS BOARD GUTKA(D-TYPE)0025X0030X3.0":[2,"Press Board Block 25 x 30 x 3 mm",7,"KG"],"DPC ALUM. STRIP 10X4.4MM":[1,"DPC Aluminium Strip 10 x 4.4 mm",4,"KG"],"DPC ALUM. STRIP 7X4 MM":[1,"DPC Aluminium Strip 7 x 4 mm",4,"KG"],"HT PORCELAIN BUSHING 0010-1000 KVA":[3,"",25,"NO"],"INSULATING CRAFT PAPER 4 MIL":[2,"Craft Paper 4 mil (width not stated)",8,"KG"],"COTTON TAPE 1 INCH ×25 MTR":[2,"Cotton Tape",9,"NO"],"CRAFT PAPER 4 MIL X 48\"":[2,"Craft Paper 4 mil x 48 in",8,"KG"],"PRESS BOARD 1 MM D-TYPE":[2,"Press Board Sheet 1 mm",6,"KG"],"HPSV LAMP 250 WATT":[3,"",40,"NO"],"CRAFT PAPER 4 MIL X 40\"":[2,"Craft Paper 4 mil x 40 in",8,"KG"],"L.T.BUSHING ROD 630 KVA":[3,"",24,"NO"],"FRESH TRANSFORMER OIL (BULK)":[3,"",15,"L"],"PRESS BOARD SHEET 3 MM TYPE-D":[2,"Press Board Sheet 3 mm",6,"KG"],"COPPER CONTROL CABLE 2X2.5 SQ.MM.":[3,"",38,"M"],"COPPER CONTROL CABLE 6X2.5 SQ.MM.":[3,"",38,"M"],"LT COPPER WIRE INSULATION REMOVE MACHINE":[3,"",40,"NO"],"HT COVERING MACHINE":[3,"",40,"NO"],"LT COVERING MACHINE":[3,"",40,"NO"],"BUTT WELDING MACHINE WITH GRINDER 15 KVA":[3,"",40,"NO"],"1ASKET SET 0160-0400 KVA":[3,"",30,"NO"],"25KVA 11/0.4 KV TRANSFORMER O&U":[3,"",20,"NO"],"SUPER ENAMAL AL 19 SWG":[0,"Super Enamel Aluminium Wire 19 SWG",0,"KG"],"250 KVA 11/0.4 KV TRANSFORMER DAMAGED":[3,"",19,"NO"],"630 KVA 11/0.4 KV TRANSFORMER DAMAGE":[3,"",19,"NO"],"400KVA 11/0.4KV TRANSFORMER DAMAGED":[3,"",19,"NO"],"100 KVA 11/0.4 KV TRANSFORMER DAMG":[3,"",19,"NO"],"16 KVA 11/0.25 KV TRANSFORMER OLD":[3,"",20,"NO"],"250 KVA 11/0.4 KV TRANSFORMER RE-REPAIRD":[3,"",18,"NO"],"400 KVA 11/0.4 KV TRANSFORMER REP":[3,"",18,"NO"],"SE. ALUM. WINDING WIRE 17.5 SWG":[0,"Super Enamel Aluminium Wire 17.5 SWG",0,"KG"],"D.P.C. WIRE (ALU) 13 SWG.":[0,"DPC Aluminium Wire 13 SWG",1,"KG"],"PRESS BOARD SHEET 1MM TYPE-D":[2,"Press Board Sheet 1 mm",6,"KG"],"OLD & USED TRANSFORMER OIL (LITER)":[3,"",16,"L"],"25 KVA 11/0.4 KV TRANSFORMER DAMG":[3,"",19,"NO"],"63KVA 11/0.4KV TRANSFORMER DAMAGE":[3,"",19,"NO"],"TD 100 KVA/11 DAMAGE":[3,"",19,"NO"],"PRESS BOARD BLOCK 25X30X03MM TYPE D":[2,"Press Board Block 25 x 30 x 3 mm",7,"KG"],"250 KVA 11/0.4 KV TRANSFORMER NEW":[3,"",17,"NO"],"10 KVA 11/0.25KV TRANSFORMER DAMAGED":[3,"",19,"NO"],"CABLE ALUMINIUM 4X16 SQ MM PVC":[3,"",38,"M"],"CABLE ALUMINIUM 4X25 SQ.MM PVC":[3,"",38,"M"],"25 KVA 11/0.4 KV TRANSFORMER REPAIRED":[3,"",18,"NO"],"PRESS BOARD 3.0 MM":[2,"Press Board Sheet 3 mm",6,"KG"],"SE. ALUM. WINDING WIRE 16.5 SWG":[0,"Super Enamel Aluminium Wire 16.5 SWG",0,"KG"],"SILICA GEL BREATHER 250 GRAM":[3,"",36,"NO"],"ARCHING HORN":[3,"",35,"NO"],"BAKELITE FUSE SET":[3,"",37,"SET"],"CRAFT PAPER ROLL 25 MM":[2,"Craft Paper Roll 25 mm",8,"KG"],"LT PORCELAIN BUSHING 0010-0100 KVA":[3,"",26,"NO"],"25 KVA 11/0.4KVA TRANSFORMER O&U":[3,"",20,"NO"],"63 KVA 11/0.4 KV T/D OLD & USED":[3,"",20,"NO"],"3.5X70LTXLPE PVC SHEATHED UNARMOURED CBL":[3,"",38,"M"],"LT PORCELAIN BUSHING 0160-0400 KVA":[3,"",26,"NO"],"DPC ALLUMINIUM WIRE 17.5 SWG":[0,"DPC Aluminium Wire 17.5 SWG",1,"KG"],"16KVA 11/0.25KV TRANSFOR. DAMAGE IN GP":[3,"",19,"NO"],"25 KVA 11/0.4 KV T/D DAMAGED IN GP":[3,"",19,"NO"],"LT OIL SEAL 20MM":[3,"",29,"NO"],"100KVA 11/0.4KV TRANSFORMER NEW":[3,"",17,"NO"],"T/F CHANNEL SCRAP":[3,"",43,"TO"],"GLASS SLEEVS 3MM":[2,"Glass Sleeve 3 mm",12,"M"],"10KVA 11/0.25KV TRANSFORMER DAMG":[3,"",19,"NO"],"CRAFT PAPER 10 MIL 36'":[2,"Craft Paper 10 mil x 36 in",8,"KG"],"250 KVA 11/0.4 KV TRANSFORMER REP.":[3,"",18,"NO"],"TD 63 KVA/11/0.43KV ALUMINIUM WOUND":[3,"",22,"NO"],"TRANSFORMER TESTING PANNEL":[3,"",40,"NO"],"HEATING CHEMBER 18 KW":[3,"",40,"NO"],"PRESS BOARD 1.0 MM":[2,"Press Board Sheet 1 mm",6,"KG"],"SILICA GEL BREATHER 500 GRAM":[3,"",36,"NO"],"SHEARING MACHINE FOR CUTTING PRESS BOAR":[3,"",40,"NO"],"400KVA 11/0.4KV TRANSFORMER NEW":[3,"",17,"NO"],"100 KVA 11/0.4 KV TRANSFORMER O&U":[3,"",20,"NO"],"63KVA 11/0.4KV TRANSFORMER NEW":[3,"",17,"NO"],"RUBERIZED CS(0010-1000KVA)900X600X6.0MM":[3,"",33,"NO"],"RUBBERIZED CORK SHEET 900X600X8 (UOM NO)":[3,"",33,"NO"],"GLASS SLEEVES 1MM":[2,"Glass Sleeve 1 mm",13,"NO"],"160KVA 11/0.4KV TRANSFORMER DAMAGE":[3,"",19,"NO"],"FIBER GLASS SLEEVES 2 MM":[2,"Fibre Glass Sleeve 2 mm",11,"NO"],"ARCHING HORN COMPLETE":[3,"",35,"NO"],"HEATING CHEMBER 27 KW":[3,"",40,"NO"],"A.B.CABLE L.T.(3X120+1X95+1X16) SQ.M.M.":[3,"",38,"M"],"A.B.CAB. L.T.(3X95)+(1X70)+(1X16)SQ.M.M.":[3,"",38,"M"],"TD 25KVA/11/0.43KV AL. WOUND DAMAGE":[3,"",19,"NO"],"TD 63KVA/11/0.43KV AL. WOUND DAMAGE.":[3,"",19,"NO"],"10KVA 11/0.25KV TRANSFORMER REP.":[3,"",18,"NO"],"16 KVA 11/0.4 KV T/D OLD & USED":[3,"",20,"NO"],"DPC ALUM. STRIP 7.5X5.10 MM":[1,"DPC Aluminium Strip 7.5 x 5.1 mm",4,"KG"],"10 KVA 11/0.25 KV TRANSFORMER O&U":[3,"",20,"NO"],"GASKEETSHEET 8X900X600 MM":[3,"",31,"NO"],"PRESS BOARD SHEET 1.5 MM":[2,"Press Board Sheet 1.5 mm",6,"KG"],"BACKELITE TUBE 8MMX750MM":[2,"Bakelite Tube 8 mm x 750 mm",14,"NO"],"BACKELITE TUBE SIZE 6MMX 1MTR":[2,"Bakelite Tube 6 mm x 1 m",14,"NO"],"630 KVA11/0.4 KVT/D OLD & USED":[3,"",20,"NO"],"400 KVA 11/0.4 KV TRF DAMAGED IN NON GP":[3,"",19,"NO"],"COPPER CABLE 3 PHASE 4X16 SQ.MM":[3,"",38,"M"],"DROPPER ANGLE":[3,"",40,"NO"],"L.T.BUSHING INSU.(PORCELAIN)250 TO400KVA":[3,"",26,"NO"],"HT WINDING MACHINE (10 TO 1000 KVA)":[3,"",40,"NO"],"TRANSFORMER 16 KVA REPAIR":[3,"",18,"NO"],"16 KVA 11/0.25 KV TRANSFORMER DAMAGED":[3,"",19,"NO"],"COTTON TAPE":[2,"Cotton Tape",9,"NO"],"GASKEETSHEET 6X900X600 MM":[3,"",31,"NO"],"PRESS BOARD BLOCK/GUTKA 40X45X3MM TYPE-D":[2,"Press Board Block 40 x 45 x 3 mm",7,"KG"],"400 KVA 11/0.4 KV TRANSFORMER OLD & USED":[3,"",20,"NO"],"250 KVA 11/0.4 KV TRANSFORMER O&U":[3,"",20,"NO"],"WEAVING TAPE 1.5 ROLL 50MTR":[2,"Weaving Tape",10,"NO"],"LT PORCELAIN BUSHING 0630 KVA":[3,"",27,"SET"],"25 KVA 11/0.4 KV TRANSFORMER NEW":[3,"",17,"NO"],"250 KVA 11/0.4KV TRANSFORMER REPAIRED":[3,"",18,"NO"],"CLAMPING MEMBER":[3,"",34,"NO"],"FIBER GLASS SLEEVES 10 MM":[2,"Fibre Glass Sleeve 10 mm",11,"NO"],"FIBER GLASS SLEEVES 12 MM":[2,"Fibre Glass Sleeve 12 mm",11,"NO"],"MID LEVEL DESKTOP COMPUTER RYZEN 5":[3,"",40,"NO"],"1 KVA OFF LINEUPS WITH 30 MINUTE BACKUP":[3,"",40,"NO"],"PRESS BOARD BLOCK 30X35X3 MM":[2,"Press Board Block 30 x 35 x 3 mm",7,"KG"],"RUBBERIZED CORCK SHEET 900 X 600 X 6 MM":[3,"",33,"NO"],"SOLID PRESS BOARD GUTKA 40X45X3MM":[2,"Press Board Block 40 x 45 x 3 mm",7,"KG"],"100 KVA 11/0.4 KV TRANSFORMER REPAIRED":[3,"",18,"NO"],"TRANSFORMER OIL EMPTY DRUM":[3,"",40,"NO"],"630 KVA 11/0.4 KV TRANSFORMER NEW":[3,"",17,"NO"],"2X6 SQ MM ALUMINIUM CABLE PVC":[3,"",38,"M"],"RUBBER MAT":[3,"",40,"NO"],"HAND RUBBER GLOVES":[3,"",41,"PAA"],"HPSV FITTING 250 WATT":[3,"",40,"NO"],"630 KVA 11/0.4 KV T/D DAMAGED W/D OIL":[3,"",19,"NO"],"63 KVA 11/0.4 KV TRANSFORMER REPAIRED":[3,"",18,"NO"],"MEGGER 05 KV (MANUALLY OPERATED)":[3,"",40,"NO"],"10KVA 11/0.25KV TRANSFORMER NEW":[3,"",17,"NO"],"BACKLITE TUBE 4 MM":[2,"Bakelite Tube 4 mm x length not stated",14,"NO"],"ALLUMINIUM CLAMPING RING":[3,"",34,"NO"],"LED 245-260 W":[3,"",40,"NO"],"L.T. BUSHING INSU.(PORCELAIN)10 TO100KVA":[3,"",26,"NO"],"BACKELITE TUBE 12MMX1MTR":[2,"Bakelite Tube 12 mm x 1 m",14,"NO"],"WEAVING TAPE 25MM 50 MTR":[2,"Weaving Tape",10,"NO"],"DPC ALLUMINIUM WIRE 14.5 SWG":[0,"DPC Aluminium Wire 14.5 SWG",1,"KG"],"FIRE BUCKET STAND":[3,"",40,"NO"],"MECHENICAL FOAM 50LTR (FIRE EXTINGUSHER)":[3,"",40,"NO"],"LT WINDING M/C":[3,"",40,"NO"],"HT WINDING M/C":[3,"",40,"NO"],"DRY CHEMICAL POWDER TYPE FIRE EXTINGUISH":[3,"",40,"NO"],"MECHENICAL FOAM 9LTR (FIRE EXTINGUSHER)":[3,"",40,"NO"],"FIRE EXTINGUISHER CO2 TYPE 6KG":[3,"",40,"NO"],"FIRE BUCKET":[3,"",40,"NO"],"CLAMPING RING":[3,"",34,"NO"],"SAFETY HELMET AS PER IS":[3,"",40,"NO"],"SAFETEY BELT":[3,"",40,"NO"],"LV TESTER(NEON)":[3,"",40,"NO"],"DPC ALUM. WIRE 16.5 SWG":[0,"DPC Aluminium Wire 16.5 SWG",1,"KG"],"BARBED WIRE":[3,"",39,"KG"],"BACKELITE TUBE 6MMX750MM":[2,"Bakelite Tube 6 mm x 750 mm",14,"NO"],"BACKELITE TUBE 10MMX750MM":[2,"Bakelite Tube 10 mm x 750 mm",14,"NO"],"10KVA 11/0.25KV TRANSFORMER DAMG (W/O)":[3,"",19,"NO"],"CABLE ALUMINIUM 4X10 SQ MM (ARMOURED)":[3,"",38,"M"],"10 KVA 11/0.25 KV DAMAGE T/F IN UGP":[3,"",19,"NO"],"63KV 11/0.4KV TRANSFORMER (REP.)":[3,"",18,"NO"],"4X50 SQ.MM ALUMINIUM CABLE PVC":[3,"",38,"M"],"PRE COMPRESS BOARD SHEET 1500 X 1000X3.0":[2,"Press Board Sheet 3 mm",6,"KG"],"LED 105-110 W":[3,"",40,"NO"],"TD 63KVA/11/0.43KV AL. WOUND REPAIR.":[3,"",18,"NO"],"110/120W LED STREET LIGHTS":[3,"",40,"NO"],"15 SWG SUPER ENAMEL COPPER WIRE":[0,"Super Enamel Copper Wire 15 SWG",2,"KG"],"LT ABC 3X50 + 1X35 + 1X16 SQ.MM":[3,"",38,"M"],"DPC COPPER STRIP 11X3.5MM":[1,"DPC Copper Strip 11 x 3.5 mm",5,"KG"],"DPC CU STRIP 8X3 MM":[1,"DPC Copper Strip 8 x 3 mm",5,"KG"],"HYDROLIC TROLLY HANDLING OG T/F OF 2.5MT":[3,"",40,"NO"],"WEIGHING MACHINE":[3,"",40,"NO"],"CHAIN TACKLE 3MT WITH CHAIN":[3,"",40,"NO"],"HYDRAULIC TROLEY":[3,"",40,"NO"],"160 KVA11/0.4 KV T/D OLD & USED":[3,"",20,"NO"],"TD 400 KVA/11/0.43KVCOPPER WOUND REPAIR.":[3,"",18,"NO"],"2X10 SQ.MM ALUMINIUM CABLE PVC":[3,"",38,"M"],"L.T.BUSHING ROD (BRASS) 630 KVA":[3,"",24,"NO"],"SOLID PRESS BOARD 3.0 MM":[2,"Press Board Sheet 3 mm",6,"KG"],"CU. L.T. STRIP W. WIRE 8X4 MM":[1,"DPC Copper Strip 8 x 4 mm",5,"KG"],"DPC CU.L.T. STRIP 11X4MM":[1,"DPC Copper Strip 11 x 4 mm",5,"KG"],"RUBBERIZED CORK SHEET 900X600X8 MM":[3,"",32,"KG"],"REFLECTIVE JACKET":[3,"",40,"NO"],"TOOL KIT":[3,"",42,"SET"],"25KVA 11/0.25KVA TRANSFORMER DAMAGE":[3,"",19,"NO"],"TRANSFORMER OIL TANK 10KL":[3,"",40,"NO"],"COPPER LT STRIP 8.0 X 3.0 MM":[1,"DPC Copper Strip 8 x 3 mm",5,"KG"],"4X10 SQ MM ALUMINIUM CABLE PVC":[3,"",38,"M"],"TD 630 KVA/11/0.43KVCOPPER WOUND":[3,"",22,"NO"],"UPS 600VA":[3,"",40,"NO"],"ALUMINIUM FERRULE 185 SQ.MM":[3,"",40,"NO"],"CABLE L.T.PVC 4X25 SQ.MM.":[3,"",38,"M"],"630KVA 11/0.4KV TRANSFORMER REP.":[3,"",18,"NO"],"CABLE AL. CONDUCTOR 2X4 SQ MM ARMOURED":[3,"",38,"M"],"250 KVA 33/0.433 KV TRANSFORMER OLD & US":[3,"",20,"NO"],"LT BUSHING ROD FOR 400KVA":[3,"",24,"NO"],"3P-POWER ANALIZER FULLY STATIC MET.(AMR)":[3,"",40,"NO"],"PRESS BOARD BLOCK 40X35X3 MM":[2,"Press Board Block 40 x 35 x 3 mm",7,"KG"],"TD 250KVA/11/0.43KVCOPPER WOUND REPAIR.":[3,"",18,"NO"],"16 KVA 11/0.25KV TRANSFORMER REP.":[3,"",18,"NO"],"10 KVA 11/0.4 KV T/D DAMAGE(W/D OIL)":[3,"",19,"NO"],"63KV 11/0.4KV TRANSFORMER DAMG IN GP":[3,"",19,"NO"],"16 KVA11/0.4 KV T/D DAMAGED IN GP":[3,"",19,"NO"],"CABLE ALLUMINIUM 3.5X70 SQMM PVC":[3,"",38,"M"],"SMC LT DIST BOX 3 PH":[3,"",40,"NO"],"10KVA 11/0.4KV TRANSFORMER C&T":[3,"",21,"NO"],"25 KVA 11/0.4 KV TRANSFORMER C&T":[3,"",21,"NO"],"100 KVA 11/0.4 KV TRANSFORMER C&T":[3,"",21,"NO"],"63 KVA 11/0.4 KV TRANSFORMER CORE & TANK":[3,"",21,"NO"],"CRAFT PAPER 10 MILL X48\"":[2,"Craft Paper 10 mil x 48 in",8,"KG"],"COPPER CONTROL CABLE 4X2.5 SQ.MM.":[3,"",38,"M"],"TD 100 KVA/11 REPAIRED":[3,"",18,"NO"],"16 KVA 11/0.25 KV TRANSFORMER NEW":[3,"",17,"NO"],"ONLINE UPS":[3,"",40,"NO"],"LT PVC 3.5 X150/70 SQMM CABLE":[3,"",38,"M"],"BACKELITE TUBE 12MMX750MM":[2,"Bakelite Tube 12 mm x 750 mm",14,"NO"],"CABLE ALLUMINIUM 2X4 SQMM PVC":[3,"",38,"M"],"OIL TEMPERATURE INDICATOR":[3,"",40,"NO"],"100 KVA 11/0.4KV TRANSFORMER REPAIR":[3,"",18,"NO"],"10KVA 11/0.25KV TRANSFOR. DAMAGED IN GP":[3,"",19,"NO"],"CENTRIFUGING MACHINE":[3,"",40,"NO"],"EMPTY OIL DRUMS":[3,"",40,"NO"],"LT PORCELAIN BUSHING 0630 KVA ONLY":[3,"",26,"NO"],"WEAVING TAPE 25X50 MTR":[2,"Weaving Tape",10,"NO"],"COPPER SCRAP TRANSFORMER COIL (UNBURNT)":[3,"",39,"KG"],"16KV 11/0.4KV TRANSFORMER DAMG":[3,"",19,"NO"]}};
+  const RCATS = ['Wire', 'Strip', 'Insulating', 'Other'];
+
+  const CFG = () => ({
+    rates: [
+      { remark: 'F.Y. 2023-24', from: '2023-04-01', to: '2024-03-31', r: { 'Wire': 240.1, 'Strip': 229.2, 'Fresh Oil': 97.3 } },
+      { remark: 'F.Y. 2024-25', from: '2024-04-01', to: '2025-03-31', r: { 'Wire': 308.4, 'Strip': 293.7, 'Fresh Oil': 89.8 } },
+      { remark: 'F.Y. 2025-26', from: '2025-04-01', to: '2026-03-31', r: { 'Wire': 330.3, 'Strip': 293.7, 'Fresh Oil': 91.6 } },
+      { remark: 'F.Y. 2026-27', from: '2026-04-01', to: '2027-03-31', r: { 'Wire': 538.08, 'Strip': 476.72, 'Fresh Oil': 189.74 } }],
+    matMap: {}, wsMap: {}, pcMap: {}, pay: { amt: 'tax', date: 'inv', fund: 'BP' },
+  });
+  const mergeCfg = (c) => { const b = CFG(); const o = { ...b, ...(c || {}) }; o.pay = { ...b.pay, ...((c || {}).pay || {}) }; ['matMap', 'wsMap', 'pcMap'].forEach((k) => { o[k] = { ...(o[k] || {}) }; }); return o; };
+
+  const iso = (v) => {
+    if (v == null || v === '') return '';
+    if (v instanceof Date) return isFinite(v) ? new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : '';
+    if (typeof v === 'number') return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+    const s = String(v).trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0];
+    m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return '';
+  };
+  const shiftYear = (d, n) => { if (!d) return ''; const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y + n, m - 1, dd)); if (t.getUTCMonth() !== m - 1) t.setUTCDate(0); return t.toISOString().slice(0, 10); };
+  const fyOf = (d) => { const [y, m] = d.split('-').map(Number); const s = m >= 4 ? y : y - 1; return `${s}-${String(s + 1).slice(2)}`; };
+  const fyStart = (d) => { const [y, m] = d.split('-').map(Number); return `${m >= 4 ? y : y - 1}-04-01`; };
+  const matType = (C, code) => { const c = String(code || '').trim(); return C.matMap[c] || C.matMap[c.replace(/^0+/, '')] || DEFMAT[c.replace(/^0+/, '')] || null; };
+  const wsDiv = (C, name) => C.wsMap[norm(name)] || DEFWS[norm(name)] || null;
+  const pcDiv = (C, name) => { const n = norm(name); if (!n) return null; if (C.pcMap[n]) return C.pcMap[n]; const k = PCKEY.find(([re]) => re.test(n)); return k ? k[1] : null; };
+  const headOf = (t) => (t === 'Fresh Oil' || t === 'Reclaimed Oil' ? 'Fresh / Reclaimed Oil' : t);
+  const isTF = (code) => { const c = String(code || '').padStart(18, '0').substr(8, 2); return c === '20'; };
+  const isScrap = (code) => String(code || '').padStart(18, '0').substr(8, 2) === '16';
+  // the most specific rate line covering the date wins
+  function rateOf(C, t, d) { let best = 0, span = Infinity; for (const l of C.rates || []) { if (l.from && l.to && d >= l.from && d <= l.to && num((l.r || {})[t]) > 0) { const s = Date.parse(l.to) - Date.parse(l.from); if (s < span) { span = s; best = num(l.r[t]); } } } return best; }
+
+  /* ---------------- parse uploads ---------------- */
+  function findHeader(aoa, must) { return aoa.findIndex((r) => must.every((m) => (r || []).some((v) => norm(v) === norm(m)))); }
+  function parseMaterial(aoa, src) {
+    const h = findHeader(aoa, ['Received Date', 'Mat Code']); if (h < 0) throw new Error('Heading row with "Received Date" and "Mat Code" not found');
+    const H = aoa[h].map(norm); const ix = (n) => H.indexOf(norm(n));
+    const c = { d: ix('Received Date'), code: ix('Mat Code'), desc: ix('Mat Description'), unit: ix('Unit'), rp: ix('Received Plant Name'), ip: ix('Issued Plant Name'), q: ix('Qty'), t: ix('Total'), mv: ix('Movement type'), snd: ix('Sender Code') };
+    if (c.mv < 0 || c.rp < 0 || c.q < 0) throw new Error('Columns "Movement type", "Received Plant Name" and "Qty" are needed');
+    const agg = new Map(); let all = 0, first = '', last = '';
+    for (let r = h + 1; r < aoa.length; r++) {
+      const row = aoa[r] || []; const code = String(row[c.code] ?? '').trim(); if (!code) continue;
+      const d = iso(row[c.d]); if (!d) continue; all++; if (!first || d < first) first = d; if (!last || d > last) last = d;
+      if (String(row[c.mv] ?? '').trim() !== '101') continue;
+      const vs = /^VS/i.test(String(row[c.snd] ?? '').trim());
+      if ((isTF(code) || isScrap(code)) && !vs) continue;   // transformers and scrap only when received from store
+      const rp = String(row[c.rp] ?? '').trim(), ip = String(row[c.ip] ?? '').trim();
+      const k = [d, code, rp, ip, vs ? 1 : 0].join('\u0001'); const x = agg.get(k);
+      if (x) { x.qty += num(row[c.q]); x.total += num(row[c.t]); x.cnt++; }
+      else agg.set(k, { d, code, descr: String(row[c.desc] ?? '').trim(), unit: String(row[c.unit] ?? '').trim(), recv: rp, issued: ip, vs, qty: num(row[c.q]), total: num(row[c.t]), cnt: 1, src });
+    }
+    const rows = [...agg.values()].map((r) => ({ ...r, qty: Math.round(r.qty * 1e4) / 1e4, total: Math.round(r.total * 100) / 100 }));
+    return { rows, all, first, last };
+  }
+  function parseLabour(aoa, src) {
+    const h = findHeader(aoa, ['Profit Center name']); if (h < 0) throw new Error('Heading row with "Profit Center name" not found');
+    const H = aoa[h].map(norm); const ix = (n) => H.indexOf(norm(n));
+    const c = { fund: ix('Fund'), pc: ix('Profit Center name'), v: ix('Vendor Name'), bill: ix('Vendor Bill No.'), inv: ix('Invoice Posting Date'), pay: ix('Payment Posting Date'), base: ix('Invoice Amount'), tax: ix('Invoice Amount(inc. tax)'), net: ix('Net payable amount'), paid: ix('Payment Amount'), fi: ix('FI Invoice No'), pd: ix('Payment Document No.'), vc: ix('Vendor Code') };
+    const rows = []; const seen = new Set(); let first = '', last = '';
+    for (let r = h + 1; r < aoa.length; r++) {
+      const row = aoa[r] || []; const pc = String(row[c.pc] ?? '').trim(); if (!pc) continue;
+      const key = [row[c.fi], row[c.pd], row[c.vc], row[c.bill]].map((x) => String(x ?? '').trim()).join('|'); if (seen.has(key)) continue; seen.add(key);
+      const inv = iso(row[c.inv]) || null, pay = iso(row[c.pay]) || null; const d = inv || pay; if (d) { if (!first || d < first) first = d; if (!last || d > last) last = d; }
+      rows.push({ key, fund: String(row[c.fund] ?? '').trim(), pc, vendor: String(row[c.v] ?? '').trim(), bill: String(row[c.bill] ?? '').trim(), inv, pay, base: num(row[c.base]), tax: num(row[c.tax]), net: num(row[c.net]), paid: num(row[c.paid]), src });
+    }
+    return { rows, first, last };
+  }
+
+  /* ---------------- expenditure for one period (₹ lakh) ---------------- */
+  function expPeriod(C, mrows, lrows, from, to) {
+    const z = () => Object.fromEntries(RTYPES.map((t) => [t, { q: 0, a: 0, units: {} }]));
+    const R = Object.fromEntries(DIVS.map(([d]) => [d, z()])); const tot = z();
+    const chk = { used: 0, umat: {}, uws: {}, upc: {}, noRate: 0 };
+    const add = (o, t, q, a, u, sg) => { o[t].q += sg * q; o[t].a += sg * a; o[t].units[u || '-'] = 1; };
+    mrows.forEach((r) => {
+      if (r.d < from || r.d > to || isTF(r.code) || isScrap(r.code)) return;
+      const ty = matType(C, r.code); if (ty === 'Not counted') return;
+      if (!ty) { (chk.umat[r.code] = chk.umat[r.code] || { code: r.code, desc: r.descr, n: 0 }).n += r.cnt || 1; return; }
+      const rd = wsDiv(C, r.recv); if (!rd) { chk.uws[r.recv] = (chk.uws[r.recv] || 0) + (r.cnt || 1); return; }
+      const rate = rateOf(C, ty, r.d); if (!rate && ['Wire', 'Strip', 'Fresh Oil'].includes(ty)) chk.noRate += r.cnt || 1;
+      const amt = (rate > 0 ? num(r.qty) * rate : num(r.total)) / 1e5; const u = String(r.unit || '').toUpperCase();
+      add(R[rd], ty, num(r.qty), amt, u, 1); add(tot, ty, num(r.qty), amt, u, 1); if (amt) chk.used += r.cnt || 1;
+      const sd = wsDiv(C, r.issued); if (sd) { add(R[sd], ty, num(r.qty), amt, u, -1); add(tot, ty, num(r.qty), amt, u, -1); }
+    });
+    const lab = Object.fromEntries(DIVS.map(([d]) => [d, 0])); let labN = 0;
+    lrows.forEach((r) => {
+      if (C.pay.fund && !norm(r.fund).startsWith(norm(C.pay.fund))) return;
+      const d = C.pay.date === 'pay' ? r.pay : r.inv; if (!d || d < from || d > to) return;
+      const dv = pcDiv(C, r.pc); if (!dv) { chk.upc[r.pc] = 1; return; }
+      lab[dv] += num(r[C.pay.amt] ?? r.tax) / 1e5; labN++;
+    });
+    return { R, tot, lab, labT: sum(Object.values(lab)), labN, chk, from, to };
+  }
+  // per head: amount, and quantity / average rate where all rows share one unit
+  function heads(P, scope) {
+    const src = scope === 'ALL' ? P.tot : P.R[scope];
+    const out = {};
+    HEADS.forEach((h) => {
+      if (h === 'Labour Cost & Others') { out[h] = { a: scope === 'ALL' ? P.labT : P.lab[scope], q: null, units: [] }; return; }
+      const ts = RTYPES.filter((t) => headOf(t) === h); const units = [...new Set(ts.flatMap((t) => Object.keys(src[t].units)))];
+      out[h] = { a: sum(ts.map((t) => src[t].a)), q: sum(ts.map((t) => src[t].q)), units };
+    });
+    return out;
+  }
+  function compare(C, mrows, lrows, from, to) {
+    const P2 = expPeriod(C, mrows, lrows, from, to); const f1 = shiftYear(from, -1), t1 = shiftYear(to, -1); const P1 = expPeriod(C, mrows, lrows, f1, t1);
+    const scope = (s) => {
+      const h1 = heads(P1, s), h2 = heads(P2, s); const rows = HEADS.map((h) => {
+        const a = h1[h], b = h2[h]; const units = [...new Set([...a.units, ...b.units])].filter((u) => u !== '-');
+        const one = h !== 'Labour Cost & Others' && units.length === 1 && a.q > 0 && b.q > 0;
+        const r1 = one ? (a.a * 1e5) / a.q : null, r2 = one ? (b.a * 1e5) / b.q : null;
+        return { h, a1: a.a, a2: b.a, diff: b.a - a.a, pct: a.a ? (b.a - a.a) / a.a : null, unit: one ? units[0] : '', q1: one ? a.q : null, q2: one ? b.q : null, r1, r2, vq: one ? ((b.q - a.q) * r1) / 1e5 : null, vr: one ? ((r2 - r1) * b.q) / 1e5 : null };
+      });
+      const T = { a1: sum(rows.map((r) => r.a1)), a2: sum(rows.map((r) => r.a2)) }; T.diff = T.a2 - T.a1; T.pct = T.a1 ? T.diff / T.a1 : null; T.vq = sum(rows.map((r) => r.vq || 0)); T.vr = sum(rows.map((r) => r.vr || 0)); T.other = T.diff - T.vq - T.vr;
+      return { rows, T };
+    };
+    const S = { ALL: scope('ALL') }; DIVS.forEach(([d]) => { S[d] = scope(d); });
+    // rates actually taken per material type (whole circle)
+    const rates = RTYPES.map((t) => { const a = P1.tot[t], b = P2.tot[t]; return { t, q1: a.q, a1: a.a, r1: a.q ? (a.a * 1e5) / a.q : 0, q2: b.q, a2: b.a, r2: b.q ? (b.a * 1e5) / b.q : 0, u: [...new Set([...Object.keys(a.units), ...Object.keys(b.units)])].filter((u) => u !== '-').join('/') }; });
+    return { P1, P2, S, rates, f1, t1, from, to };
+  }
+
+  /* ---------------- material received (from store, Sender Code VS) ---------------- */
+  const GROUPS = RM.groups;
+  const gi = (name) => GROUPS.indexOf(name);
+  function classify(desc, code, unit) {
+    const k = String(desc || '').toUpperCase().replace(/\s+/g, ' ').trim(); const m = RM.map[k];
+    if (m) return { cat: RCATS[m[0]], item: m[1] || '', group: GROUPS[m[2]] || `Other Items (${(unit || '').toUpperCase()})`, unit: m[3] || unit };
+    const u = String(unit || '').toUpperCase(); const s = k;
+    const g = (name, cat) => ({ cat, item: s, group: name, unit: u });
+    if (isTF(code)) return g(/NEW/.test(s) ? 'Transformers - New (NO)' : /REP/.test(s) ? 'Transformers - Repaired (NO)' : /DAMAG|BURNT|FAULTY/.test(s) ? 'Transformers - Damaged (NO)' : /OLD|USED|O&U/.test(s) ? 'Transformers - Old & Used (NO)' : /CORE|TANK/.test(s) ? 'Transformers - Core & Tank (NO)' : 'Transformers - Status not stated (NO)', 'Other');
+    if (/ENAMEL|\bS\.?E\.?\b/.test(s) && /WIRE/.test(s)) return g(/COPPER|\bCU\b/.test(s) ? 'Super Enamel Copper Wire (KG)' : 'Super Enamel Aluminium Wire (KG)', 'Wire');
+    if (/D\.?P\.?C/.test(s) && /WIRE/.test(s)) return g(/COPPER|\bCU\b/.test(s) ? 'DPC Copper Wire (KG)' : 'DPC Aluminium Wire (KG)', 'Wire');
+    if (/STRIP/.test(s) && !/SCRAP/.test(s)) return g(/COPPER|\bCU\b/.test(s) ? 'DPC Copper Strip (KG)' : 'DPC Aluminium Strip (KG)', 'Strip');
+    if (/PRESS ?BOARD/.test(s)) return g(/BLOCK|GUTKA/.test(s) ? 'Press Board Block / Gutka (KG)' : 'Press Board Sheet (KG)', 'Insulating');
+    if (/CRAFT|KRAFT/.test(s)) return g('Craft Paper (KG)', 'Insulating');
+    if (/COTTON TAPE/.test(s)) return g('Cotton Tape (NO)', 'Insulating');
+    if (/WEAVING/.test(s)) return g('Weaving Tape (NO)', 'Insulating');
+    if (/FIB(RE|ER) ?GLASS/.test(s)) return g('Fibre Glass Sleeves (NO)', 'Insulating');
+    if (/GLASS SLEEVE/.test(s)) return g(u === 'M' ? 'Glass Sleeves (M)' : 'Glass Sleeves (NO)', 'Insulating');
+    if (/BA?C?K?ELITE TUBE|BACKLITE TUBE|BAKELITE TUBE/.test(s)) return g('Bakelite Tube (NO)', 'Insulating');
+    if (/OIL/.test(s) && /FRESH/.test(s)) return g('Transformer Oil - Fresh (L)', 'Other');
+    if (/OIL/.test(s) && /OLD|USED/.test(s)) return g('Transformer Oil - Old & Used (L)', 'Other');
+    const og = `Other Items (${u})`; return { cat: 'Other', item: s, group: gi(og) >= 0 ? og : 'Other Items (NO)', unit: u };
+  }
+  function received(mrows, C, from, to) {
+    const f1 = shiftYear(from, -1), t1 = shiftYear(to, -1);
+    const G = {}; const I = {}; const um = {};
+    const put = (o, key, p, d, q) => { const x = (o[key] = o[key] || { p: [{}, {}] }); x.p[p][d] = (x.p[p][d] || 0) + q; };
+    mrows.forEach((r) => {
+      if (!r.vs) return; const p = r.d >= from && r.d <= to ? 1 : r.d >= f1 && r.d <= t1 ? 0 : -1; if (p < 0) return;
+      const d = wsDiv(C, r.recv); if (!d) { um[r.recv] = 1; return; }
+      const k = classify(r.descr, r.code, r.unit); const q = num(r.qty);
+      put(G, k.group, p, d, q); if (k.item && k.cat !== 'Other') { put(I, k.cat + '\u0001' + k.item, p, d, q); I[k.cat + '\u0001' + k.item].group = k.group; I[k.cat + '\u0001' + k.item].unit = k.unit; }
+    });
+    return { G, I, f1, t1, from, to, uws: Object.keys(um) };
+  }
+  A.erp = { DIVS, RDIVS, HEADS, RTYPES, RM, CFG, mergeCfg, parseMaterial, parseLabour, compare, received, classify, shiftYear, fyOf, fyStart, iso, rateOf, matType, wsDiv, norm };
+})();
+
+</script>
+<script>
 /* ===== budget.js ===== */
 /* budget.js — Workshop budget: damage → consumption → cost, rate periods, versions, Excel/PDF and BOD presentation */
 (function () {
@@ -4187,7 +4375,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     deck: { org: 'PURVANCHAL VIDYUT VITRAN NIGAM LIMITED', presenter: 'Director (Technical), PuVVNL', date: '', to: 'Board of Directors, UPPCL', slides: {} },
   });
   const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; o.oilRecl = { ...b.oilRecl, ...((d || {}).oilRecl || {}) };
-    o.otherWorks = (o.otherWorks || []).filter((w) => !/reclamation/i.test(w.name || '')); return o; };
+    o.otherWorks = (o.otherWorks || []).filter((w) => !/reclamation/i.test(w.name || '')); delete o.exp; return o; };
 
   /* ----------------------------- calculation ----------------------------- */
   const days = (a, b) => { const x = new Date(a), y = new Date(b); return isFinite(x) && isFinite(y) ? Math.max(0, (y - x) / 864e5 + 1) : 0; };
@@ -4378,7 +4566,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const COL = { head: 'FFFFD2B8', title: 'FFC75233', tot: 'FFFFE9DA', y: 'FFFFF2CC', s: 'FFF3ECF9', ink: 'FF4A2A24', b: 'FF8C6A60' };
     const bd = { style: 'thin', color: { argb: COL.b } }; const border = { top: bd, left: bd, bottom: bd, right: bd };
     list.forEach((s) => {
-      const tall = s.head.length + s.rows.length > 20 && sum(s.widths) < 125;
+      const tall = (s.head.length + s.rows.length > 20 && sum(s.widths) < 125) || s.head.length + s.rows.length > 34;
       const ws = wb.addWorksheet(s.name.slice(0, 31), { pageSetup: { paperSize: 9, orientation: tall ? 'portrait' : 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } }, views: [{ showGridLines: false }] });
       const W = s.widths.length; ws.columns = s.widths.map((w) => ({ width: Math.round(w * 1.15) }));
       const put = (r, txt, size, bold, color, fill) => { ws.mergeCells(r, 1, r, W); const x = ws.getCell(r, 1); x.value = txt; x.font = { name: 'Cambria', size, bold, color: { argb: color } }; x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; if (fill) x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }; };
@@ -4424,7 +4612,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;background:#fff;z-index:-1;pointer-events:none';
       host.innerHTML = h; document.body.appendChild(host); const el = host.firstElementChild; el.style.boxSizing = 'border-box'; el.style.padding = '18px 22px';
       let W = 1100; host.style.width = W + 'px'; el.style.width = W + 'px';
-      const portrait = (cols[li] || 99) <= 9 && el.scrollHeight * ((297 - 16) / (210 - 16)) > 1250; const ratio = portrait ? (210 - 16) / (297 - 16) : (297 - 16) / (210 - 16);
+      const portrait = ((cols[li] || 99) <= 9 || el.scrollHeight > 1500) && el.scrollHeight * ((297 - 16) / (210 - 16)) > 1250; const ratio = portrait ? (210 - 16) / (297 - 16) : (297 - 16) / (210 - 16);
       for (let k = 0; k < 6; k++) { host.style.width = W + 'px'; el.style.width = W + 'px'; const want = Math.round(Math.min(1100, Math.max(820, el.scrollHeight * ratio))); if (Math.abs(want - W) < 15) break; W = want; }
       orient.push(portrait ? 'portrait' : 'landscape');
       host.style.width = W + 'px'; el.style.width = W + 'px';
@@ -4793,12 +4981,121 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
 
   /* ----------------------------- page ----------------------------- */
+  /* ============================ ERP data: shared state ============================ */
+  const ERP = { cfg: null, range: null, cache: null, files: null };
+  const erpCfg = () => { if (!ERP.cfg) { let c = {}; try { c = JSON.parse((A.M.set || {}).erp_cfg || '{}'); } catch (e) { c = {}; } ERP.cfg = A.erp.mergeCfg(c); } return ERP.cfg; };
+  async function erpSaveCfg() { const v = JSON.stringify(ERP.cfg); await DB.upsert('settings', [{ key: 'erp_cfg', value: v }], 'key'); if (A.M.set) A.M.set.erp_cfg = v; }
+  async function erpLoad(force) {
+    erpCfg(); const X = A.erp;
+    if (!ERP.files || force) ERP.files = await DB.all('erp_files', { order: ['d1', true] }).catch(() => []);
+    if (!ERP.range || ERP.range.auto) { const mf = ERP.files.filter((f) => f.kind === 'material'); const to = mf.reduce((m, f) => (f.d2 > m ? f.d2 : m), '') || today(); ERP.range = { from: X.fyStart(to), to, auto: true }; }
+    const { from, to } = ERP.range; const key = from + '|' + to;
+    if (force || !ERP.cache || ERP.cache.key !== key) {
+      const f1 = X.shiftYear(from, -1), t1 = X.shiftYear(to, -1);
+      const [m1, m2, l] = await Promise.all([DB.all('erp_material', { gte: { d: f1 }, lte: { d: t1 } }).catch(() => []), DB.all('erp_material', { gte: { d: from }, lte: { d: to } }).catch(() => []), DB.all('erp_labour').catch(() => [])]);
+      ERP.cache = { key, m: [...m1, ...m2], l };
+    }
+  }
+  const fyL = (d) => 'FY ' + A.erp.fyOf(d);
+  const rng = (a, b) => `${fd(a)} to ${fd(b)}`;
+  const pctv = (a, b) => (a ? (b - a) / a : null);
+
+  /* expenditure sheets */
+  function expSheets(R) {
+    const X = A.erp; const rows = []; const cv = (v, f, k) => (v == null ? c('–') : c(v, f, k));
+    const add = (code, S) => {
+      S.rows.forEach((r, i) => rows.push([c(i + 1), i === 0 ? c(code, 't', 't', 1, 7) : null, c(r.h, 't', 'l'), c(r.a1, '2'), c(r.a2, '2', 'y'), c(r.diff, '2', 'c'), r.pct == null ? c('') : c(r.pct, '%', 'c'), cv(r.vq, '2'), cv(r.vr, '2')].filter((x) => x !== null)));
+      rows.push([c('', 't', 't'), c('', 't', 't'), c('TOTAL', 't', 't'), c(S.T.a1, '2', 't'), c(S.T.a2, '2', 't'), c(S.T.diff, '2', 't'), S.T.pct == null ? c('', 't', 't') : c(S.T.pct, '%', 't'), c(S.T.vq, '2', 't'), c(S.T.vr, '2', 't')]);
+    };
+    X.DIVS.forEach(([d]) => add(d, R.S[d])); add('PuVVNL', R.S.ALL);
+    const main = { key: 'exp', name: 'Expenditure', title: `Expenditure Division wise, ${rng(R.from, R.to)} compared with ${rng(R.f1, R.t1)}`, unit: '₹ in Lakh', widths: [7, 12, 28, 18, 18, 14, 11, 15, 15],
+      head: [[c('S.No'), c('Division'), c('Type of Materials'), c(`${fyL(R.f1)} (${rng(R.f1, R.t1)})`), c(`${fyL(R.from)} (${rng(R.from, R.to)})`), c('Difference'), c('INC/DEC %'), c('Variation due to quantity'), c('Variation due to rate')]], rows,
+      notes: ['Variation due to quantity = (quantity this year − quantity last year) × last year rate; variation due to rate = (rate this year − rate last year) × quantity this year. Shown where all lines are in one unit.'] };
+    const rt = { key: 'exprates', name: 'Rates taken', title: `Average rates taken, ${rng(R.f1, R.t1)} and ${rng(R.from, R.to)}`, unit: 'Quantity in unit shown, rate in ₹ per unit, amount in ₹ lakh', widths: [24, 10, 15, 12, 14, 15, 12, 14, 12],
+      head: [[c('Material', 't', 'h', 1, 2), c('Unit', 't', 'h', 1, 2), c(fyL(R.f1), 't', 'h', 3), c(fyL(R.from), 't', 'h', 3), c('Rate change %', 't', 'h', 1, 2)], [c('Quantity'), c('Avg rate'), c('Amount'), c('Quantity'), c('Avg rate'), c('Amount')]],
+      rows: R.rates.map((r) => { const one = r.u && !r.u.includes('/'); return [c(r.t, 't', 'l'), c(r.u || '–'), c(r.q1, '2'), one ? c(r.r1, '2') : c('–'), c(r.a1, '2'), c(r.q2, '2'), one ? c(r.r2, '2', 'y') : c('–'), c(r.a2, '2'), one && r.r1 ? c((r.r2 - r.r1) / r.r1, '%', 'c') : c('–')]; }) };
+    return [main, rt];
+  }
+  function onePagerExp(R, scope) {
+    const X = A.erp; const S = R.S[scope]; const name = scope === 'ALL' ? 'PuVVNL Total (Electricity Workshop Circle)' : `${scope} · ${(X.DIVS.find((d) => d[0] === scope) || [])[1] || ''} Division`;
+    const mx = Math.max(1, ...S.rows.map((r) => Math.max(r.a1, r.a2)));
+    const bars = S.rows.map((r) => `<div style="margin:0 0 9px"><div style="font-size:12px;font-weight:700;color:#4a2a24;margin-bottom:2px">${esc(r.h)}</div>
+      <div style="display:flex;align-items:center;gap:6px"><div style="height:11px;width:${Math.max(1, (r.a1 / mx) * 78)}%;background:#f4a582;border-radius:2px"></div><span style="font-size:10.5px">${f2(r.a1)}</span></div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:2px"><div style="height:11px;width:${Math.max(1, (r.a2 / mx) * 78)}%;background:#c75233;border-radius:2px"></div><span style="font-size:10.5px">${f2(r.a2)}</span></div></div>`).join('');
+    const kp = (l, v, s, bg) => `<div style="flex:1;background:${bg};border-radius:8px;padding:10px 12px"><div style="font-size:11px;font-weight:700;color:#85635a;text-transform:uppercase">${l}</div><div style="font-size:24px;font-weight:800;color:#c75233;font-family:Cambria,Georgia,serif">${v}</div><div style="font-size:11.5px;color:#4a2a24">${s}</div></div>`;
+    const divT = scope === 'ALL' ? `<table style="margin-top:10px"><thead><tr><th>Division</th><th>${fyL(R.f1)}</th><th>${fyL(R.from)}</th><th>Difference</th><th>%</th><th>Due to qty</th><th>Due to rate</th></tr></thead><tbody>
+      ${X.DIVS.map(([d, n]) => { const T = R.S[d].T; return `<tr><td class="l">${d} · ${n}</td><td>${f2(T.a1)}</td><td class="yy">${f2(T.a2)}</td><td class="${T.diff > 0 ? 'up' : 'dn'}">${f2(T.diff)}</td><td>${T.pct == null ? '' : pc(T.pct)}</td><td>${f2(T.vq)}</td><td>${f2(T.vr)}</td></tr>`; }).join('')}</tbody></table>` : '';
+    return `<div class="bud-sheet onep">
+      <div class="bs-org">Purvanchal Vidyut Vitran Nigam Limited · Electricity Workshop Circle, Varanasi</div>
+      <div class="bs-t">Expenditure — ${esc(name)}</div><div style="text-align:center;font-size:13px;color:#85635a;margin-bottom:10px">${fyL(R.from)}: ${rng(R.from, R.to)} compared with ${fyL(R.f1)}: ${rng(R.f1, R.t1)} · ₹ in lakh</div>
+      <div style="display:flex;gap:10px;margin-bottom:10px">${kp(fyL(R.f1), '₹' + f2(S.T.a1), rng(R.f1, R.t1), '#ffe9da')}${kp(fyL(R.from), '₹' + f2(S.T.a2), rng(R.from, R.to), '#ffd2b8')}${kp('Change', (S.T.diff >= 0 ? '+' : '') + f2(S.T.diff), S.T.pct == null ? '' : pc(S.T.pct), '#fbebb8')}${kp('Due to quantity', f2(S.T.vq), 'wire, strip, oil, metal, bushing', '#d3ebe2')}${kp('Due to rate', f2(S.T.vr), 'same items', '#e6ddf3')}</div>
+      <div style="display:flex;gap:14px;align-items:flex-start"><div style="flex:2.6">
+      <table style="font-size:12px"><thead><tr><th>Type of Materials</th><th>${A.erp.fyOf(R.f1)}</th><th>${A.erp.fyOf(R.from)}</th><th>Difference</th><th>%</th><th>Qty<br>${A.erp.fyOf(R.f1)}</th><th>Qty<br>${A.erp.fyOf(R.from)}</th><th>Rate<br>${A.erp.fyOf(R.f1)}</th><th>Rate<br>${A.erp.fyOf(R.from)}</th><th>Due to qty</th><th>Due to rate</th></tr></thead><tbody>
+        ${S.rows.map((r) => `<tr><td class="l">${esc(r.h)}</td><td>${f2(r.a1)}</td><td class="yy">${f2(r.a2)}</td><td class="${r.diff > 0 ? 'up' : 'dn'}">${f2(r.diff)}</td><td>${r.pct == null ? '' : pc(r.pct)}</td><td>${r.q1 == null ? '–' : f0(r.q1) + ' ' + r.unit}</td><td>${r.q2 == null ? '–' : f0(r.q2) + ' ' + r.unit}</td><td>${r.r1 == null ? '–' : f2(r.r1)}</td><td>${r.r2 == null ? '–' : f2(r.r2)}</td><td>${r.vq == null ? '–' : f2(r.vq)}</td><td>${r.vr == null ? '–' : f2(r.vr)}</td></tr>`).join('')}
+        <tr><td class="tt">TOTAL</td><td class="tt">${f2(S.T.a1)}</td><td class="tt">${f2(S.T.a2)}</td><td class="tt">${f2(S.T.diff)}</td><td class="tt">${S.T.pct == null ? '' : pc(S.T.pct)}</td><td class="tt" colspan="4"></td><td class="tt">${f2(S.T.vq)}</td><td class="tt">${f2(S.T.vr)}</td></tr></tbody></table>${divT}</div>
+      <div style="flex:1;border:1px solid #e9d8cf;border-radius:8px;padding:8px"><div style="font-size:12px;font-weight:700;margin-bottom:4px"><span style="color:#f4a582">■</span> ${fyL(R.f1)} &nbsp; <span style="color:#c75233">■</span> ${fyL(R.from)}</div>${bars}</div></div></div>`;
+  }
+  /* material received sheets */
+  function recvVal(o, key, p, d) { const x = o[key]; if (!x) return 0; if (d === 'T') return Object.values(x.p[p]).reduce((a, b) => a + b, 0); return x.p[p][d] || 0; }
+  function recvSheets(V) {
+    const X = A.erp; const D = X.RDIVS; const W = [6, 34, 7, ...D.flatMap(() => [11, 11, 11]), 12, 12, 12, 9];
+    const head = [[c('Sr.', 't', 'h', 1, 2), c('Material', 't', 'h', 1, 2), c('Unit', 't', 'h', 1, 2), ...D.map(([, n]) => c(n, 't', 'h', 3)), c('TOTAL PUVVNL WORKSHOP CIRCLE', 't', 'h', 4)],
+      [...D.flatMap(() => [c(fyL(V.f1)), c(fyL(V.from)), c('Difference')]), c(fyL(V.f1)), c(fyL(V.from)), c('Difference'), c('% Change')]];
+    const line = (sr, label, unit, get, k) => { const cells = [c(sr), c(label, 't', k === 't' ? 't' : 'l'), c(unit || '')]; D.forEach(([d]) => { const a = get(0, d), b = get(1, d); cells.push(c(a, '2', k), c(b, '2', k === 't' ? 't' : 'y'), c(b - a, '2', k === 't' ? 't' : 'c')); });
+      const a = get(0, 'T'), b = get(1, 'T'); cells.push(c(a, '2', 't'), c(b, '2', 't'), c(b - a, '2', 't'), a ? c((b - a) / a, '%', 't') : c(b ? 'New' : '-', 't', 't')); return cells; };
+    const rows = []; let sr = 0;
+    X.RM.sec.forEach(([sec, items]) => {
+      rows.push([c(sec, 't', 'h', W.length)]); let chunk = [], all = [];
+      items.forEach(([g, u]) => {
+        if (g.startsWith('§')) { const set = /^§TOTAL/.test(g) ? all : chunk; const s = set.slice(); rows.push(line('', g.slice(1), 'KG', (p, d) => s.reduce((a, x) => a + recvVal(V.G, x, p, d), 0), 't')); if (!/^§TOTAL/.test(g)) chunk = []; return; }
+        chunk.push(g); all.push(g); rows.push(line(++sr, g, u, (p, d) => recvVal(V.G, g, p, d)));
+      });
+    });
+    const overall = { key: 'rover', name: 'Overall', title: `Overall — all materials received, division wise (${rng(V.f1, V.t1)} vs ${rng(V.from, V.to)})`, unit: 'Quantity in unit shown', widths: W, head, rows,
+      notes: ['Material received from stores (Sender Code VS) in movement type 101. Difference = this year minus last year for the same dates.'] };
+    const det = (cat, title) => {
+      const keys = Object.keys(V.I).filter((k) => k.startsWith(cat + '\u0001'));
+      const order = (X.RM.det[cat] || []).map((x) => x[0]);
+      const byG = {}; keys.forEach((k) => { const g = V.I[k].group; (byG[g] = byG[g] || []).push(k); });
+      const rows2 = []; let n = 0; const units = {};
+      X.RM.groups.filter((g) => byG[g]).forEach((g) => {
+        const ks = byG[g].sort((a, b) => { const ia = order.indexOf(a.split('\u0001')[1]), ib = order.indexOf(b.split('\u0001')[1]); return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b); });
+        ks.forEach((k) => { const u = V.I[k].unit; rows2.push(line(++n, k.split('\u0001')[1], u, (p, d) => recvVal(V.I, k, p, d))); (units[u] = units[u] || []).push(k); });
+        rows2.push(line('', 'Sub-total: ' + g.replace(/\s*\([^)]*\)$/, ''), V.I[ks[0]].unit, (p, d) => ks.reduce((a, k) => a + recvVal(V.I, k, p, d), 0), 't'));
+      });
+      Object.entries(units).forEach(([u, ks]) => rows2.push(line('', `TOTAL ${title.toUpperCase()} (${u})`, u, (p, d) => ks.reduce((a, k) => a + recvVal(V.I, k, p, d), 0), 't')));
+      return { key: 'r' + cat, name: cat, title: `${title} received — division wise (${rng(V.f1, V.t1)} vs ${rng(V.from, V.to)})`, unit: 'Quantity in unit shown', widths: W, head, rows: rows2.length ? rows2 : [[c('No data', 't', '', W.length)]] };
+    };
+    return [overall, det('Wire', 'Wire'), det('Strip', 'Strip'), det('Insulating', 'Insulating material')];
+  }
+  function onePagerRecv(V, scope) {
+    const X = A.erp; const name = scope === 'T' ? 'PuVVNL Total (Electricity Workshop Circle)' : (X.RDIVS.find((d) => d[0] === scope) || [])[1] + ' Division';
+    const g = (k, p) => recvVal(V.G, k, p, scope);
+    const sumG = (ks, p) => ks.reduce((a, k) => a + g(k, p), 0);
+    const kp = (l, ks, u, bg) => { const a = sumG(ks, 0), b = sumG(ks, 1); return `<div style="flex:1;background:${bg};border-radius:8px;padding:10px 12px"><div style="font-size:11px;font-weight:700;color:#85635a;text-transform:uppercase">${l}</div><div style="font-size:22px;font-weight:800;color:#c75233;font-family:Cambria,Georgia,serif">${f0(b)} <span style="font-size:13px">${u}</span></div><div style="font-size:11.5px;color:#4a2a24">${fyL(V.f1)}: ${f0(a)} · ${a ? pc((b - a) / a) : '–'}</div></div>`; };
+    const W = ['Super Enamel Aluminium Wire (KG)', 'DPC Aluminium Wire (KG)', 'Super Enamel Copper Wire (KG)', 'DPC Copper Wire (KG)'], S = ['DPC Aluminium Strip (KG)', 'DPC Copper Strip (KG)'];
+    let rows = '';
+    X.RM.sec.forEach(([sec, items]) => {
+      rows += `<tr><th colspan="6" class="hh" style="text-align:left">${esc(sec)}</th></tr>`; let chunk = [], all = [];
+      items.forEach(([gname, u]) => {
+        if (gname.startsWith('§')) { const set = /^§TOTAL/.test(gname) ? all : chunk; const a = sumG(set, 0), b = sumG(set, 1); rows += `<tr><td class="tt l">${esc(gname.slice(1))}</td><td class="tt">KG</td><td class="tt">${f2(a)}</td><td class="tt">${f2(b)}</td><td class="tt">${f2(b - a)}</td><td class="tt">${a ? pc((b - a) / a) : ''}</td></tr>`; if (!/^§TOTAL/.test(gname)) chunk = []; return; }
+        chunk.push(gname); all.push(gname); const a = g(gname, 0), b = g(gname, 1); if (!a && !b) return;
+        rows += `<tr><td class="l">${esc(gname.replace(/\s*\([^)]*\)$/, ''))}</td><td>${u}</td><td>${f2(a)}</td><td class="yy">${f2(b)}</td><td class="${b - a > 0 ? 'up' : b - a < 0 ? 'dn' : ''}">${f2(b - a)}</td><td>${a ? pc((b - a) / a) : b ? 'New' : '-'}</td></tr>`;
+      });
+    });
+    return `<div class="bud-sheet onep">
+      <div class="bs-org">Purvanchal Vidyut Vitran Nigam Limited · Electricity Workshop Circle, Varanasi</div>
+      <div class="bs-t">Material Received — ${esc(name)}</div><div style="text-align:center;font-size:13px;color:#85635a;margin-bottom:10px">${fyL(V.from)}: ${rng(V.from, V.to)} compared with ${fyL(V.f1)}: ${rng(V.f1, V.t1)}</div>
+      <div style="display:flex;gap:10px;margin-bottom:10px">${kp('Wire', W, 'KG', '#ffd2b8')}${kp('Strip', S, 'KG', '#ffe9da')}${kp('Press board & craft paper', ['Press Board Sheet (KG)', 'Press Board Block / Gutka (KG)', 'Craft Paper (KG)'], 'KG', '#e6ddf3')}${kp('Fresh transformer oil', ['Transformer Oil - Fresh (L)'], 'L', '#d3ebe2')}</div>
+      <table><thead><tr><th>Material</th><th>Unit</th><th>${fyL(V.f1)}</th><th>${fyL(V.from)}</th><th>Difference</th><th>% Change</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
   let DRAFT = null;
   P.budget = {
     title: 'Budget',
     async render(el, prm) {
       const admin = A.isAdmin(); const tab = prm.tab || 'damage';
-      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions']];
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['versions', 'Versions']];
       let list = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
       const curKey = cur ? cur.id : 'new';
@@ -4897,6 +5194,58 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             <div class="slgrid">${SLIDES.map(([k, t], i) => `<label class="slc ${sel(k) ? 'on' : ''}"><input type="checkbox" data-sl="${k}" ${sel(k) ? 'checked' : ''} ${admin ? '' : 'disabled'}><span class="sn">${i + 1}</span><span class="st">${esc(t)}</span><span class="sx">${slideHint(k, C, D, add)}</span></label>`).join('')}</div>
             <div class="row" style="margin-top:14px"><button class="btn pri" id="bppt">Download PPT</button></div></div>`;
         }
+        if (tab === 'upload') {
+          const C = erpCfg(); const F = ERP.files || [];
+          const ftab = (kind) => { const fs = F.filter((f) => f.kind === kind); return fs.length ? `<table class="t" style="margin-top:10px"><thead><tr><th>File</th><th>From</th><th>To</th><th>Rows in file</th><th>Rows saved</th><th>Uploaded</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
+            ${fs.map((f) => `<tr><td style="text-align:left">${esc(f.name || '')}</td><td>${fd(f.d1)}</td><td>${fd(f.d2)}</td><td class="n">${f0(f.rows_in)}</td><td class="n">${f0(f.rows_saved)}</td><td>${fd(String(f.created_at || '').slice(0, 10))}</td>${admin ? `<td><button class="btn sm" data-fdel="${f.id}">Delete</button></td>` : ''}</tr>`).join('')}</tbody></table>` : '<div style="margin-top:10px;color:var(--muted)">No data</div>'; };
+          const fyCover = (kind) => { const fs = F.filter((f) => f.kind === kind && f.d1); const by = {}; fs.forEach((f) => { const k = A.erp.fyOf(f.d1); by[k] = by[k] || [f.d1, f.d2]; if (f.d1 < by[k][0]) by[k][0] = f.d1; if (f.d2 > by[k][1]) by[k][1] = f.d2; }); return Object.entries(by).sort().map(([k, [a, b]]) => `<span class="chip g" style="margin-right:6px">FY ${k}: ${fd(a)} – ${fd(b)}</span>`).join(''); };
+          return `<div class="row" style="align-items:stretch;gap:14px">
+            <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">Material expenditure data <small>ERP material receipt export</small></div>
+              ${admin ? `<div class="row" style="align-items:flex-end"><label class="f">Upload Excel<input type="file" id="upm" accept=".xlsx,.xls,.csv" multiple></label><button class="btn sm" id="upmp">Paste</button></div>
+              ${UP.mpaste ? `<textarea class="inp" id="upmt" rows="5" style="width:100%;margin-top:8px;font-family:monospace;font-size:12px"></textarea><div class="row" style="margin-top:6px"><button class="btn pri sm" id="upmpa">Save pasted data</button></div>` : ''}` : ''}
+              <div style="margin-top:10px">${fyCover('material')}</div>${ftab('material')}</div>
+            <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">Labour expenditure data <small>ERP payment export</small></div>
+              ${admin ? `<div class="row" style="align-items:flex-end"><label class="f">Upload Excel<input type="file" id="upl" accept=".xlsx,.xls" multiple></label></div>` : ''}
+              <div class="row" style="align-items:flex-end;margin-top:8px">
+                <label class="f">Amount<select class="sel" data-cfg="pay.amt" ${admin ? '' : 'disabled'}>${[['tax', 'Invoice Amount (inc. tax)'], ['base', 'Invoice Amount'], ['net', 'Net payable amount'], ['paid', 'Payment Amount']].map(([k, t]) => `<option value="${k}" ${C.pay.amt === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+                <label class="f">Date<select class="sel" data-cfg="pay.date" ${admin ? '' : 'disabled'}>${[['inv', 'Invoice Posting Date'], ['pay', 'Payment Posting Date']].map(([k, t]) => `<option value="${k}" ${C.pay.date === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+                <label class="f">Fund starts with<input class="inp" data-cfg="pay.fund" value="${esc(C.pay.fund)}" style="width:110px" ${admin ? '' : 'disabled'}></label></div>
+              <div style="margin-top:10px">${fyCover('labour')}</div>${ftab('labour')}</div></div>`;
+        }
+        if (tab === 'exp' || tab === 'recv') {
+          const X = A.erp; const C = erpCfg(); const { from, to } = ERP.range; const f1 = X.shiftYear(from, -1), t1 = X.shiftYear(to, -1);
+          const bar = (scopes) => `<div class="panel"><div class="row" style="align-items:flex-end">
+              <label class="f">From<input class="inp" type="date" id="erf" value="${from}"></label><label class="f">To<input class="inp" type="date" id="ert" value="${to}"></label>
+              <label class="f">Compared with<div class="inp" style="background:#fff2cc;font-weight:700">${fyL(f1)}: ${rng(f1, t1)}</div></label>
+              <label class="f">One pager<select class="sel" id="eop">${scopes.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></label>
+              <button class="btn" id="eopp">One pager PDF</button><button class="btn" id="eopr">Print one pager</button>
+              <button class="btn pri" id="exl">Excel</button><button class="btn" id="epr">Print</button><button class="btn" id="epdf">PDF</button></div></div>`;
+          if (!ERP.cache.m.length && !ERP.cache.l.length) return bar([['ALL', 'PuVVNL Total']]) + '<div class="panel">No data for these dates</div>';
+          if (tab === 'recv') {
+            const V = X.received(ERP.cache.m, C, from, to);
+            return bar([['T', 'PuVVNL Total'], ...X.RDIVS.map(([d, n]) => [d, n])]) + `<div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1750px">${recvSheets(V).map((s) => sheetHTML(s, D)).join('<div style="height:28px"></div>')}</div></div>`;
+          }
+          const R = X.compare(C, ERP.cache.m, ERP.cache.l, from, to); const T = R.S.ALL.T;
+          const umat = {}; [R.P1, R.P2].forEach((P) => Object.values(P.chk.umat).forEach((m) => { umat[m.code] = m; }));
+          const uws = [...new Set([R.P1, R.P2].flatMap((P) => Object.keys(P.chk.uws)))]; const upc = [...new Set([R.P1, R.P2].flatMap((P) => Object.keys(P.chk.upc)))];
+          const msel = (attr, key, opts) => `<select class="sel" data-map="${attr}" data-key="${esc(key)}" ${admin ? '' : 'disabled'}><option value="">—</option>${opts.map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</select>`;
+          const rinp = (p, t, v, ok) => (ok ? `<input class="inp" type="number" step="any" data-rate="${p}|${t}" value="${v ? Math.round(v * 100) / 100 : ''}" style="width:100px;text-align:right" ${admin ? '' : 'disabled'}>` : '–');
+          return bar([['ALL', 'PuVVNL Total'], ...X.DIVS.map(([d, n]) => [d, `${d} · ${n}`])]) +
+            `<div class="kpis bk" style="margin-bottom:14px">${card(`${fyL(f1)} · ${rng(f1, t1)}`, '₹' + f2(T.a1), '₹ lakh')}${card(`${fyL(from)} · ${rng(from, to)}`, '₹' + f2(T.a2), '₹ lakh')}${card('Change', (T.diff >= 0 ? '+' : '') + f2(T.diff), T.pct == null ? '' : pc(T.pct), 'hot')}${card('Due to quantity', f2(T.vq), '₹ lakh')}${card('Due to rate', f2(T.vr), '₹ lakh')}</div>
+            <div class="panel"><div class="ph">Average rates taken <small>₹ per unit</small></div><div class="tw"><table class="t bud-in"><thead>
+              <tr><th rowspan="2">Material</th><th rowspan="2">Unit</th><th colspan="3">${fyL(f1)} · ${rng(f1, t1)}</th><th colspan="3">${fyL(from)} · ${rng(from, to)}</th><th rowspan="2">Rate change %</th></tr>
+              <tr><th>Quantity</th><th>Avg rate</th><th>Amount (₹ lakh)</th><th>Quantity</th><th>Avg rate</th><th>Amount (₹ lakh)</th></tr></thead><tbody>
+              ${R.rates.map((r) => { const ok = r.u && !r.u.includes('/'); return `<tr><th>${esc(r.t)}</th><td>${esc(r.u || '–')}</td><td class="n">${f2(r.q1)}</td><td>${rinp(0, r.t, r.r1, ok)}</td><td class="n">${f2(r.a1)}</td><td class="n">${f2(r.q2)}</td><td>${rinp(1, r.t, r.r2, ok)}</td><td class="n">${f2(r.a2)}</td><td class="n">${ok && r.r1 ? pc((r.r2 - r.r1) / r.r1) : '–'}</td></tr>`; }).join('')}
+            </tbody></table></div></div>
+            ${Object.keys(umat).length || uws.length || upc.length ? `<div class="panel"><div class="ph">Not in list</div><table class="t bud-in"><thead><tr><th>Item</th><th>Rows</th><th>Head / division</th></tr></thead><tbody>
+              ${Object.values(umat).map((m) => `<tr><td style="text-align:left">${esc(m.code)} · ${esc(m.desc)}</td><td class="n">${m.n}</td><td>${msel('matMap', m.code, [...X.RTYPES, 'Not counted'].map((t) => [t, t]))}</td></tr>`).join('')}
+              ${uws.map((w) => `<tr><td style="text-align:left">${esc(w)}</td><td></td><td>${msel('wsMap', X.norm(w), X.DIVS.map(([d, n]) => [d, `${d} · ${n}`]))}</td></tr>`).join('')}
+              ${upc.map((w) => `<tr><td style="text-align:left">${esc(w)}</td><td></td><td>${msel('pcMap', X.norm(w), X.DIVS.map(([d, n]) => [d, `${d} · ${n}`]))}</td></tr>`).join('')}</tbody></table></div>` : ''}
+            <div class="panel" style="background:#fff">${expSheets(R).slice(0, 1).map((s) => sheetHTML(s, D)).join('')}</div>
+            <div class="panel"><div class="ph">Rate lines <small>₹ per KG / litre / unit</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Remark</th><th>From</th><th>To</th>${X.RTYPES.map((t) => `<th>${t}</th>`).join('')}<th></th></tr></thead><tbody>
+              ${(C.rates || []).map((l, i) => `<tr><td><input class="inp" data-rl="${i}|remark" value="${esc(l.remark || '')}" style="width:150px" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|from" value="${l.from || ''}" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|to" value="${l.to || ''}" ${admin ? '' : 'disabled'}></td>${X.RTYPES.map((t) => `<td><input class="inp" type="number" step="any" data-rl="${i}|r|${esc(t)}" value="${(l.r || {})[t] ?? ''}" style="width:85px;text-align:right" ${admin ? '' : 'disabled'}></td>`).join('')}<td>${admin ? `<button class="btn sm" data-rldel="${i}">✕</button>` : ''}</td></tr>`).join('')}
+            </tbody></table></div>${admin ? '<button class="btn sm" style="margin-top:8px" id="rladd">+ Rate line</button>' : ''}</div>`;
+        }
         if (tab === 'versions') {
           return `<div class="panel"><div class="ph">Budget versions <small>${list.length}</small></div>${A.table([{ t: 'FY', k: 'a' }, { t: 'Revision', k: 'b' }, { t: 'Title', k: 'c' }, { t: 'Status', k: 'd' }, { t: 'Approved (₹ Cr)', k: 'e', n: 1 }, { t: 'Projected (₹ Cr)', k: 'f', n: 1 }, { t: 'Additional (₹ Cr)', k: 'g', n: 1 }, { t: 'Updated', k: 'h' }, { t: 'Remarks', k: 'r' }, { t: '', k: 'i' }],
             list.map((b) => { const Cx = compute(merge(b.data)); return { a: esc(b.fy), b: 'R' + b.version, c: esc(b.title || ''), d: b.status === 'final' ? '<span class="chip g">Final</span>' : '<span class="chip a">Draft</span>', e: f2(Cx.tot.app), f: f2(Cx.tot.proj), g: f2(Cx.tot.proj - Cx.tot.app), h: fd(String(b.updated_at || '').slice(0, 10)), r: esc(b.remarks || ''),
@@ -4921,6 +5270,52 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if ($('#mfile')) $('#mfile').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; if (!f) return; const o = misOptions(await readBook(f), D.kva); if (!o.length) throw new Error('No MIS table found in this file'); UP.mis = o; UP.misDef = Math.max(0, o.findIndex((x) => /\|c$/.test(x.key)), o.findIndex((x) => /\|c$/.test(x.key)) < 0 ? o.findIndex((x) => /\|y$/.test(x.key)) : 0); el2(); });
         if ($('#mapply')) $('#mapply').onclick = () => { UP.mis[Number($('#msel').value)].apply(D); UP.mis = null; dirty = true; el2(); A.toast('Damage MIS updated'); };
         if ($('#dapply')) $('#dapply').onclick = () => { try { applyPaste($('#dpaste').value, $('#dinto').value); dirty = true; el2(); A.toast('Damage details updated'); } catch (e) { A.toast(e.message, true); } };
+
+        /* ---------- ERP tabs ---------- */
+        const readAoa = async (f) => { const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); };
+        const saveMaterial = async (res, name) => {
+          if (!res.rows.length) { A.toast(`${name}: no rows of movement 101`, true); return; }
+          const old = (ERP.files || []).filter((f) => f.kind === 'material' && f.d1 <= res.last && f.d2 >= res.first);
+          if (old.length && !confirm(`Data from ${fd(res.first)} to ${fd(res.last)} is already saved (${old.map((f) => f.name).join(', ')}). Replace it with ${name}?`)) return;
+          await DB.delRange('erp_material', 'd', res.first, res.last);
+          for (const f of old) if (f.d1 >= res.first && f.d2 <= res.last) await DB.del('erp_files', { id: f.id });
+          await DB.insertMany('erp_material', res.rows, (n, t) => A.toast(`${name}: saving ${f0(n)} / ${f0(t)}`));
+          await DB.insert('erp_files', [{ kind: 'material', name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]);
+          A.toast(`${name}: ${fd(res.first)} – ${fd(res.last)} saved`);
+        };
+        if ($('#upm')) $('#upm').onchange = (e) => A.busy(null, async () => { for (const f of e.target.files) { A.toast(`Reading ${f.name}…`); await saveMaterial(A.erp.parseMaterial(await readAoa(f), f.name), f.name); await erpLoad(true); } ERP.cache = null; await erpLoad(true); el2(); });
+        if ($('#upmp')) $('#upmp').onclick = () => { UP.mpaste = !UP.mpaste; el2(); };
+        if ($('#upmpa')) $('#upmpa').onclick = (e) => A.busy(e.target, async () => { const aoa = $('#upmt').value.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split('\t')); await saveMaterial(A.erp.parseMaterial(aoa, 'Pasted data'), 'Pasted data'); UP.mpaste = false; ERP.cache = null; await erpLoad(true); el2(); });
+        if ($('#upl')) $('#upl').onchange = (e) => A.busy(null, async () => {
+          for (const f of e.target.files) { const res = A.erp.parseLabour(await readAoa(f), f.name); if (!res.rows.length) { A.toast(`${f.name}: no bills`, true); continue; }
+            await DB.upsert('erp_labour', res.rows, 'key'); await DB.insert('erp_files', [{ kind: 'labour', name: f.name, d1: res.first || null, d2: res.last || null, rows_in: res.rows.length, rows_saved: res.rows.length }]); A.toast(`${f.name}: ${res.rows.length} bills saved`); }
+          ERP.cache = null; await erpLoad(true); el2(); });
+        $$('[data-fdel]').forEach((b) => { b.onclick = () => { const f = (ERP.files || []).find((x) => x.id === Number(b.dataset.fdel)); if (!f || !confirm(f.kind === 'material' ? `Delete all material data from ${fd(f.d1)} to ${fd(f.d2)}?` : `Delete bills of ${f.name}?`)) return;
+          A.busy(b, async () => { if (f.kind === 'material') await DB.delRange('erp_material', 'd', f.d1, f.d2); else await DB.del('erp_labour', { src: f.name }); await DB.del('erp_files', { id: f.id }); ERP.cache = null; await erpLoad(true); el2(); }); }; });
+        $$('[data-cfg]').forEach((i) => { i.onchange = () => A.busy(null, async () => { const [a, b] = i.dataset.cfg.split('.'); ERP.cfg[a][b] = i.value; await erpSaveCfg(); el2(); }); });
+        $$('[data-map]').forEach((s) => { s.onchange = () => { if (!s.value) return; A.busy(null, async () => { ERP.cfg[s.dataset.map] = { ...(ERP.cfg[s.dataset.map] || {}), [s.dataset.key]: s.value }; await erpSaveCfg(); el2(); }); }; });
+        const reRange = () => A.busy(null, async () => { const a = $('#erf').value, b = $('#ert').value; if (!a || !b || a > b) throw new Error('Check the dates'); ERP.range = { from: a, to: b }; await erpLoad(); el2(); });
+        if ($('#erf')) { $('#erf').onchange = reRange; $('#ert').onchange = reRange; }
+        // a rate typed for a period becomes a rate line for exactly those dates
+        $$('[data-rate]').forEach((i) => { i.onchange = () => A.busy(null, async () => {
+          const [p, t] = i.dataset.rate.split('|'); const X = A.erp; const a = p === '0' ? X.shiftYear(ERP.range.from, -1) : ERP.range.from, b = p === '0' ? X.shiftYear(ERP.range.to, -1) : ERP.range.to;
+          let l = ERP.cfg.rates.find((x) => x.from === a && x.to === b); if (!l) { l = { remark: `${fd(a)} – ${fd(b)}`, from: a, to: b, r: {} }; ERP.cfg.rates.push(l); }
+          if (i.value === '') delete l.r[t]; else l.r[t] = num(i.value);
+          ERP.cfg.rates = ERP.cfg.rates.filter((x) => Object.keys(x.r || {}).length || x.remark); await erpSaveCfg(); el2(); }); });
+        $$('[data-rl]').forEach((i) => { i.onchange = () => A.busy(null, async () => { const [k, f, t] = i.dataset.rl.split('|'); const l = ERP.cfg.rates[Number(k)]; if (f === 'r') { if (i.value === '') delete l.r[t]; else l.r[t] = num(i.value); } else l[f] = i.value; await erpSaveCfg(); el2(); }); });
+        $$('[data-rldel]').forEach((b) => { b.onclick = () => A.busy(b, async () => { ERP.cfg.rates.splice(Number(b.dataset.rldel), 1); await erpSaveCfg(); el2(); }); });
+        if ($('#rladd')) $('#rladd').onclick = (e) => A.busy(e.target, async () => { ERP.cfg.rates.push({ remark: '', from: '', to: '', r: {} }); await erpSaveCfg(); el2(); });
+        if (tab === 'exp' || tab === 'recv') {
+          const X = A.erp; const { from, to } = ERP.range;
+          const sheetsNow = () => (tab === 'recv' ? recvSheets(X.received(ERP.cache.m, erpCfg(), from, to)) : expSheets(X.compare(erpCfg(), ERP.cache.m, ERP.cache.l, from, to)));
+          const op = () => { const s = $('#eop').value; return tab === 'recv' ? onePagerRecv(X.received(ERP.cache.m, erpCfg(), from, to), s) : onePagerExp(X.compare(erpCfg(), ERP.cache.m, ERP.cache.l, from, to), s); };
+          const nm = (x) => A.safeName(`${tab === 'recv' ? 'Material Received Comparison' : 'Expenditure Division wise'} ${x} ${fd(from)} to ${fd(to)}`);
+          if ($('#eopp')) $('#eopp').onclick = (e) => A.busy(e.target, () => pdfPages([op()], nm($('#eop').selectedOptions[0].textContent) + '.pdf', [tab === 'recv' ? 6 : 20]));
+          if ($('#eopr')) $('#eopr').onclick = () => A.print(op());
+          if ($('#exl')) $('#exl').onclick = (e) => A.busy(e.target, () => excel({ ...D, fy: tab === 'recv' ? 'Material Received ' + fd(to) : 'Expenditure ' + fd(to) }, null, sheetsNow()));
+          if ($('#epr')) $('#epr').onclick = () => A.print(`<div class="bud-doc">${sheetsNow().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
+          if ($('#epdf')) $('#epdf').onclick = (e) => A.busy(e.target, () => { const S = sheetsNow(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm('') + '.pdf', S.map((s) => s.widths.length)); });
+        }
         if ($('#bsh')) $('#bsh').onchange = () => { location.hash = link('sheets', cur && cur.id) + '&sheet=' + $('#bsh').value; };
         const pickS = () => { const S = sheets(D, compute(D)); const p = $('#bsh') ? $('#bsh').value : 'all'; return S.filter((s) => p === 'all' || s.key === p); };
         const doc = (S) => `<div class="bud-doc">${S.map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`;
@@ -4964,6 +5359,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if ($('#bsave')) $('#bsave').onclick = (e) => A.busy(e.target, () => { if (cur && cur.status === 'final' && !confirm('This version is final. Save changes anyway?')) return; return save(false); });
       if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
       $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
+      if (['upload', 'exp', 'recv'].includes(tab)) await erpLoad();
       el2();
     },
   };
