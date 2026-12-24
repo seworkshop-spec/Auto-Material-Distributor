@@ -4203,7 +4203,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const n = D.kva.length; const g = (a) => Array.from({ length: n }, (_, i) => num((a || [])[i]));
     const dmg = { prev: g(D.damage.prev), app: g(D.damage.approved), proj: g(D.damage.projected) };
     const dT = { prev: sum(dmg.prev), app: sum(dmg.app), proj: sum(dmg.proj) };
-    const ov = D.repairDT || []; const rep = dmg.proj.map((v, i) => (String(ov[i] ?? '').trim() !== '' ? num(ov[i]) : Math.round((v * num(D.repairPct)) / 100)));
+    const ov = D.repairDT || []; const ref = D.repairDTFor || DEF().damage.projected;
+    // an entered repair figure is used only while the expected damage of that KVA is the one it was entered for
+    const rep = dmg.proj.map((v, i) => (String(ov[i] ?? '').trim() !== '' && num(ref[i]) === v ? num(ov[i]) : Math.round((v * num(D.repairPct)) / 100)));
     const cons = {}; const consT = {}; const qty = {}; const rate = {}; const mat = { prev: {}, app: {}, proj: {}, norate: {} };
     MATS.forEach(([m]) => { cons[m] = rep.map((r, i) => r * num((D.std[m] || [])[i])); consT[m] = sum(cons[m]); });
     qty.hv = (consT.hv * num(D.purchase.hv)) / 100 / 1000; qty.lv = (consT.lv * num(D.purchase.lv)) / 100 / 1000;
@@ -4752,6 +4754,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
 
   /* ----------------------------- page ----------------------------- */
+  let DRAFT = null;
   P.budget = {
     title: 'Budget',
     async render(el, prm) {
@@ -4759,8 +4762,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions']];
       let list = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
-      let D = merge(cur ? cur.data : null);
-      let dirty = false; const UP = {};
+      const curKey = cur ? cur.id : 'new';
+      // unsaved changes stay while moving between the budget tabs
+      let D = DRAFT && DRAFT.key === curKey ? DRAFT.D : merge(cur ? cur.data : null);
+      let dirty = !!(DRAFT && DRAFT.key === curKey && DRAFT.dirty);
+      DRAFT = { key: curKey, D, dirty }; const UP = {};
       const link = (t, id) => `#/budget?tab=${t}${id ? '&id=' + id : ''}`;
       $('#ptools').innerHTML = `<select class="sel" id="bver" style="min-width:230px">${list.map((b) => `<option value="${b.id}" ${cur && b.id === cur.id ? 'selected' : ''}>FY ${esc(b.fy)} · R${b.version}${b.status === 'final' ? ' · Final' : ''} · ${esc(b.title || '')}</option>`).join('') || '<option value="">New budget</option>'}</select>
         ${admin ? '<button class="btn" id="bsave">Save</button><button class="btn pri" id="brev">Save as revision</button>' : ''}`;
@@ -4790,7 +4796,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               ${rowsD.map(([k, l]) => `<tr><th>${esc(l)}</th>${K.map((_, i) => `<td>${inp(`damage.${k}.${i}`, D.damage[k][i], 78)}</td>`).join('')}<td class="n"><b>${f0(sum(D.damage[k]))}</b></td></tr>`).join('')}
               <tr class="tot"><th>% change (projected vs FY ${esc(D.prevFy)})</th>${K.map((_, i) => `<td class="n">${C.dmg.prev[i] ? pc(C.dmg.proj[i] / C.dmg.prev[i] - 1) : ''}</td>`).join('')}<td class="n"><b>${C.dT.prev ? pc(C.dT.proj / C.dT.prev - 1) : ''}</b></td></tr>
               <tr class="tot"><th>% change (projected vs approved)</th>${K.map((_, i) => `<td class="n">${C.dmg.app[i] ? pc(C.dmg.proj[i] / C.dmg.app[i] - 1) : ''}</td>`).join('')}<td class="n"><b>${C.dT.app ? pc(C.dT.proj / C.dT.app - 1) : ''}</b></td></tr>
-              <tr><th>Expected repair DTs <span style="font-weight:400">(blank = ${num(D.repairPct)}% of damage)</span></th>${K.map((_, i) => `<td>${inp(`repairDT.${i}`, (D.repairDT || [])[i], 78)}</td>`).join('')}<td class="n"><b>${f0(C.repT)}</b></td></tr>
+              <tr><th>Expected repair DTs <span style="font-weight:400">(blank = ${num(D.repairPct)}% of damage)</span></th>${K.map((_, i) => { const ref = D.repairDTFor || DEF().damage.projected; const ok = String((D.repairDT || [])[i] ?? '').trim() !== '' && num(ref[i]) === num(D.damage.projected[i]); return `<td>${inp(`repairDT.${i}`, ok ? D.repairDT[i] : '', 78).replace('<input', `<input placeholder="${f0(C.rep[i])}"`)}</td>`; }).join('')}<td class="n"><b>${f0(C.repT)}</b></td></tr>
             </tbody></table></div></div>
             <div class="panel"><div class="ph">Damage MIS</div>
               ${admin ? `<div class="row" style="align-items:flex-end;margin-bottom:10px"><label class="f">Upload MIS Excel<input type="file" id="mfile" accept=".xls,.xlsx"></label>
@@ -4860,9 +4866,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }
         return '';
       }
-      const el2 = () => { el.innerHTML = pills + `<div id="bbody">${body()}</div>`; bind(); };
+      const el2 = () => { if (dirty) DRAFT = { key: curKey, D, dirty }; el.innerHTML = pills + `<div id="bbody">${body()}</div>`; bind(); };
       function bind() {
-        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v); dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
+        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v);
+          if (/^repairDT\./.test(i.dataset.p)) { const ref = (D.repairDTFor || DEF().damage.projected).slice(); const k = Number(i.dataset.p.split('.')[1]); ref[k] = num(D.damage.projected[k]); D.repairDTFor = ref; } dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
         const lst = (path) => path.split('.').reduce((o, k) => o[k], D);
         const btn = (id, fn) => { const b = $('#' + id); if (b) b.onclick = () => { fn(); dirty = true; el2(); }; };
         btn('misadd', () => D.mis.rows.push({ cap: '', v: [] })); btn('misyr', () => D.mis.years.push('FY'));
@@ -4911,15 +4918,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const remarks = asNew && cur ? (prompt('Reason for revision', '') || '') : '';
           if (asNew && cur) D.title = `Revised Budget ${D.fy} ${fd(today())}`;
           const r = await DB.insert('budgets', [{ fy: D.fy, version: v, title: D.title, status: 'draft', data: D, remarks, updated_at: new Date().toISOString() }]);
-          A.toast(`Saved as FY ${D.fy} R${v}`); dirty = false; location.hash = link(tab, (r && r[0] && r[0].id) || ''); if (!(r && r[0])) A.route();
+          A.toast(`Saved as FY ${D.fy} R${v}`); dirty = false; DRAFT = null; location.hash = link(tab, (r && r[0] && r[0].id) || ''); if (!(r && r[0])) A.route();
         } else {
-          await DB.update('budgets', { data: D, title: D.title, fy: D.fy, updated_at: new Date().toISOString() }, { id: cur.id }); dirty = false; A.toast(`Saved · projected ₹${f2(C.tot.proj)} Cr`);
+          await DB.update('budgets', { data: D, title: D.title, fy: D.fy, updated_at: new Date().toISOString() }, { id: cur.id }); dirty = false; DRAFT = { key: curKey, D, dirty: false }; A.toast(`Saved · projected ₹${f2(C.tot.proj)} Cr`);
           list = await DB.all('budgets', { order: ['updated_at', false] }); cur = list.find((b) => b.id === cur.id) || cur;
         }
       }
       if ($('#bsave')) $('#bsave').onclick = (e) => A.busy(e.target, () => { if (cur && cur.status === 'final' && !confirm('This version is final. Save changes anyway?')) return; return save(false); });
       if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
-      $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; location.hash = link(tab, $('#bver').value); };
+      $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
       el2();
     },
   };
