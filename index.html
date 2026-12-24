@@ -4154,8 +4154,6 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       approved: [13395, 1482, 19600, 5042, 1537.5, 13, 333, 318, 43, 0],
       projected: [14191, 2844, 31672, 9909, 2523, 22, 520, 591, 67, 0],
     },
-    repairPct: 93.41,
-    repairDT: [13256, 2656, 29586, 9256, 2356, 20, 485, 552, 62, 0], // blank = repair % of damage
     std: { hv: [6, 7, 14, 26, 40, 51, 64, 134, 192, 0], lv: [4, 5, 9, 15, 23, 27, 37, 95, 122, 0], oil: [35, 55, 90, 170, 220, 280, 320, 520, 650, 0] },
     purchase: { hv: 85, lv: 70, oil: 40, oilDist: 300 },
     prevQty: { hv: 1271, lv: 680, oil: 4060 }, approvedQty: { hv: 524, lv: 290, oil: 1623 },
@@ -4203,9 +4201,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const n = D.kva.length; const g = (a) => Array.from({ length: n }, (_, i) => num((a || [])[i]));
     const dmg = { prev: g(D.damage.prev), app: g(D.damage.approved), proj: g(D.damage.projected) };
     const dT = { prev: sum(dmg.prev), app: sum(dmg.app), proj: sum(dmg.proj) };
-    const ov = D.repairDT || []; const ref = D.repairDTFor || DEF().damage.projected;
-    // an entered repair figure is used only while the expected damage of that KVA is the one it was entered for
-    const rep = dmg.proj.map((v, i) => (String(ov[i] ?? '').trim() !== '' && num(ref[i]) === v ? num(ov[i]) : Math.round((v * num(D.repairPct)) / 100)));
+    const rep = dmg.proj.slice(); // every damaged DT is taken for repair
     const cons = {}; const consT = {}; const qty = {}; const rate = {}; const mat = { prev: {}, app: {}, proj: {}, norate: {} };
     MATS.forEach(([m]) => { cons[m] = rep.map((r, i) => r * num((D.std[m] || [])[i])); consT[m] = sum(cons[m]); });
     qty.hv = (consT.hv * num(D.purchase.hv)) / 100 / 1000; qty.lv = (consT.lv * num(D.purchase.lv)) / 100 / 1000;
@@ -4275,14 +4271,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     // 3 Wire strip & oil
     const KR = K.map((k, i) => i).filter((i) => C.rep[i] > 0 || num(D.std.hv[i]) > 0);
     out.push({ key: 'wso', name: 'Wire strip & oil', title: 'Wire, Strip & Oil Consumption', unit: 'HV / LV in KG, Oil in Litre', widths: [14, 14, 14, 14, 12, 16, 16, 16],
-      head: [[c('Transformer capacity (KVA)'), c('Expected repair DTs'), c('HV standard (KG)'), c('LV standard (KG)'), c('Oil standard (L)'), c('HV (KG)'), c('LV (KG)'), c('Oil (L)')]],
+      head: [[c('Transformer capacity (KVA)'), c('Damaged DTs for repair'), c('HV standard (KG)'), c('LV standard (KG)'), c('Oil standard (L)'), c('HV (KG)'), c('LV (KG)'), c('Oil (L)')]],
       rows: [...KR.map((i) => [c(K[i]), c(C.rep[i], '0'), c(num(D.std.hv[i]), '2'), c(num(D.std.lv[i]), '2'), c(num(D.std.oil[i]), '2'), c(C.cons.hv[i], '0'), c(C.cons.lv[i], '0'), c(C.cons.oil[i], '0')]),
         [c('Total consumption as per standard', 't', 't', 2), c('', 't', 't', 3), c(C.consT.hv, '0', 't'), c(C.consT.lv, '0', 't'), c(C.consT.oil, '0', 't')],
         [c('Total wire / strip in MT & oil in KL to be purchased', 't', 't', 5), c(C.qty.hv, '2', 'y'), c(C.qty.lv, '2', 'y'), c(C.qty.oil, '2', 'y')],
         [c('New wire purchase', 't', 'l', 2), c(num(D.purchase.hv) / 100, '%'), c('', 't', '', 5)],
         [c('New strip purchase', 't', 'l', 2), c(num(D.purchase.lv) / 100, '%'), c('', 't', '', 5)],
         [c('Fresh oil purchase', 't', 'l', 2), c(num(D.purchase.oil) / 100, '%'), c('Fresh oil to be given to distribution', 't', 'l', 3), c(num(D.purchase.oilDist), '2'), c('KL')]],
-      notes: [`Expected repair DTs as entered; where not entered, ${num(D.repairPct)}% of expected damage.`] });
+      notes: [`All expected damaged transformers (${f0(C.repT)}) are taken for repair.`] });
     // 4 Repair cost
     const RK = K.map((k, i) => i).filter((i) => C.dmg.prev[i] || C.dmg.proj[i]);
     out.push({ key: 'repair', name: 'Repair cost', title: 'Cost Analysis of Transformer Repairing & Other Works', unit: 'Rate in ₹, cost in ₹ Lakh', widths: [8, 14, 12, 14, 16, 12, 14, 16],
@@ -4796,7 +4792,6 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               ${rowsD.map(([k, l]) => `<tr><th>${esc(l)}</th>${K.map((_, i) => `<td>${inp(`damage.${k}.${i}`, D.damage[k][i], 78)}</td>`).join('')}<td class="n"><b>${f0(sum(D.damage[k]))}</b></td></tr>`).join('')}
               <tr class="tot"><th>% change (projected vs FY ${esc(D.prevFy)})</th>${K.map((_, i) => `<td class="n">${C.dmg.prev[i] ? pc(C.dmg.proj[i] / C.dmg.prev[i] - 1) : ''}</td>`).join('')}<td class="n"><b>${C.dT.prev ? pc(C.dT.proj / C.dT.prev - 1) : ''}</b></td></tr>
               <tr class="tot"><th>% change (projected vs approved)</th>${K.map((_, i) => `<td class="n">${C.dmg.app[i] ? pc(C.dmg.proj[i] / C.dmg.app[i] - 1) : ''}</td>`).join('')}<td class="n"><b>${C.dT.app ? pc(C.dT.proj / C.dT.app - 1) : ''}</b></td></tr>
-              <tr><th>Expected repair DTs <span style="font-weight:400">(blank = ${num(D.repairPct)}% of damage)</span></th>${K.map((_, i) => { const ref = D.repairDTFor || DEF().damage.projected; const ok = String((D.repairDT || [])[i] ?? '').trim() !== '' && num(ref[i]) === num(D.damage.projected[i]); return `<td>${inp(`repairDT.${i}`, ok ? D.repairDT[i] : '', 78).replace('<input', `<input placeholder="${f0(C.rep[i])}"`)}</td>`; }).join('')}<td class="n"><b>${f0(C.repT)}</b></td></tr>
             </tbody></table></div></div>
             <div class="panel"><div class="ph">Damage MIS</div>
               ${admin ? `<div class="row" style="align-items:flex-end;margin-bottom:10px"><label class="f">Upload MIS Excel<input type="file" id="mfile" accept=".xls,.xlsx"></label>
@@ -4813,26 +4808,26 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               <label class="f">Approved qty${inp(`approvedQty.${m}`, D.approvedQty[m])}</label><label class="f">Approved rate${inp(`rates.${m}.approved`, D.rates[m].approved)}</label>
               <label class="f">Average rate FY ${esc(D.fy)}<div class="inp" style="width:110px;background:#fff2cc;font-weight:700;text-align:right">${f2(C.rate[m].proj)}</div></label>
               ${m === 'oil' ? `<label class="f">Fresh oil to distribution (KL)${inp('purchase.oilDist', D.purchase.oilDist, 110)}</label>` : ''}</div>
-            <table class="t bud-in"><thead><tr><th>Period from</th><th>To</th><th>Rate</th><th>Share % (optional)</th><th>Days</th><th></th></tr></thead><tbody>
+            <table class="t bud-in"><thead><tr><th>Period from</th><th>To</th><th>Rate</th><th>Share %</th><th>Days</th><th></th></tr></thead><tbody>
               ${(D.rates[m].periods || []).map((p, i) => `<tr><td>${inp(`rates.${m}.periods.${i}.from`, p.from, 150, '', 'date')}</td><td>${inp(`rates.${m}.periods.${i}.to`, p.to, 150, '', 'date')}</td><td>${inp(`rates.${m}.periods.${i}.rate`, p.rate, 100)}</td><td>${inp(`rates.${m}.periods.${i}.share`, p.share, 90)}</td><td class="n">${f0(days(p.from, p.to))}</td><td>${admin ? `<button class="btn sm" data-pdel="${m}.${i}">✕</button>` : ''}</td></tr>`).join('')}
             </tbody></table>${admin ? `<button class="btn sm" style="margin-top:8px" data-padd="${m}">+ Rate period</button>` : ''}</div>`;
           return `${kpis()}${MATS.map(([m, l, , u]) => per(m, l, u)).join('')}
-            <div class="panel"><div class="ph">Oil reclamation <small>oil recovered from damaged transformers</small></div>
+            <div class="panel"><div class="ph">Oil reclamation</div>
               <div class="row" style="align-items:flex-end"><label class="f">Recovery % of tank capacity${inp('oilRecl.pct', D.oilRecl.pct)}</label>
                 <label class="f">Reclamation rate FY ${esc(D.prevFy)} (₹/L)${inp('oilRecl.ratePrev', D.oilRecl.ratePrev)}</label><label class="f">Reclamation rate FY ${esc(D.fy)} (₹/L)${inp('oilRecl.rate', D.oilRecl.rate)}</label></div>
               <table class="t bud-in" style="margin-top:10px"><thead><tr><th></th><th>Damaged DTs</th><th>Tank capacity (L)</th><th>Oil recovered (KL)</th><th>Rate (₹/L)</th><th>Cost (₹ Cr)</th></tr></thead><tbody>
                 <tr><th>FY ${esc(D.prevFy)}</th><td class="n">${f0(C.dT.prev)}</td><td class="n">${f0(C.recl.prevL / (num(D.oilRecl.pct) / 100 || 1))}</td><td class="n">${f2(C.recl.prevL / 1000)}</td><td class="n">${f2(num(D.oilRecl.ratePrev))}</td><td class="n"><b>${f2(C.recl.prev)}</b></td></tr>
                 <tr><th>FY ${esc(D.fy)}</th><td class="n">${f0(C.dT.proj)}</td><td class="n">${f0(C.recl.projL / (num(D.oilRecl.pct) / 100 || 1))}</td><td class="n">${f2(C.recl.projL / 1000)}</td><td class="n">${f2(num(D.oilRecl.rate))}</td><td class="n"><b>${f2(C.recl.proj)}</b></td></tr></tbody></table></div>
             <div class="panel"><div class="ph">Consumption norms & purchase</div>
-              <div class="row" style="margin-bottom:10px"><label class="f">Repair DTs % of damage${inp('repairPct', D.repairPct)}</label><label class="f">New wire purchase %${inp('purchase.hv', D.purchase.hv)}</label><label class="f">New strip purchase %${inp('purchase.lv', D.purchase.lv)}</label><label class="f">Fresh oil purchase %${inp('purchase.oil', D.purchase.oil)}</label></div>
+              <div class="row" style="margin-bottom:10px"><label class="f">New wire purchase %${inp('purchase.hv', D.purchase.hv)}</label><label class="f">New strip purchase %${inp('purchase.lv', D.purchase.lv)}</label><label class="f">Fresh oil purchase %${inp('purchase.oil', D.purchase.oil)}</label></div>
               <div class="tw"><table class="t bud-in"><thead><tr><th>KVA</th>${D.kva.map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>
                 ${[['hv', 'HV standard (KG)'], ['lv', 'LV standard (KG)'], ['oil', 'Oil standard (L)']].map(([m, l]) => `<tr><th>${l}</th>${D.kva.map((_, i) => `<td>${inp(`std.${m}.${i}`, D.std[m][i], 70)}</td>`).join('')}</tr>`).join('')}
                 <tr><th>Repair rate FY ${esc(D.prevFy)} (₹)</th>${D.kva.map((_, i) => `<td>${inp(`repairRate.prev.${i}`, D.repairRate.prev[i], 70)}</td>`).join('')}</tr>
                 <tr><th>Repair rate FY ${esc(D.fy)} (₹)</th>${D.kva.map((_, i) => `<td>${inp(`repairRate.proj.${i}`, D.repairRate.proj[i], 70)}</td>`).join('')}</tr>
               </tbody></table></div><div class="row" style="margin-top:8px"><label class="f">GST on repair %${inp('repairRate.gst', D.repairRate.gst)}</label></div></div>
             <div class="panel"><div class="ph">Repair & other works <small>₹ Crore</small></div><table class="t bud-in"><thead><tr><th>Work</th><th>FY ${esc(D.prevFy)}</th><th>FY ${esc(D.fy)}</th><th></th></tr></thead><tbody>
-              <tr><th>Repairing 10–630 KVA transformers (from rates above)</th><td class="n">${f2(C.rcT.prev)}</td><td class="n">${f2(C.rcT.proj)}</td><td></td></tr>
-              <tr><th>Oil reclamation (from oil recovered)</th><td class="n">${f2(C.recl.prev)}</td><td class="n">${f2(C.recl.proj)}</td><td></td></tr>
+              <tr><th>Repairing 10–630 KVA transformers</th><td class="n">${f2(C.rcT.prev)}</td><td class="n">${f2(C.rcT.proj)}</td><td></td></tr>
+              <tr><th>Oil reclamation</th><td class="n">${f2(C.recl.prev)}</td><td class="n">${f2(C.recl.proj)}</td><td></td></tr>
               ${(D.otherWorks || []).map((o, i) => `<tr><td>${inp(`otherWorks.${i}.name`, o.name, 420, '', 'text')}</td><td>${inp(`otherWorks.${i}.prev`, o.prev)}</td><td>${inp(`otherWorks.${i}.proj`, o.proj)}</td><td>${admin ? `<button class="btn sm" data-odel="${i}">✕</button>` : ''}</td></tr>`).join('')}
               <tr class="tot"><th>Total repair cost</th><td class="n">${f2(C.repair.prev)}</td><td class="n">${f2(C.repair.proj)}</td><td></td></tr></tbody></table>
               <div class="row" style="margin-top:8px">${admin ? '<button class="btn sm" id="oadd">+ Work</button>' : ''}<label class="f">Approved repair cost FY ${esc(D.fy)}${inp('approvedRepair', D.approvedRepair)}</label>
@@ -4868,8 +4863,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       const el2 = () => { if (dirty) DRAFT = { key: curKey, D, dirty }; el.innerHTML = pills + `<div id="bbody">${body()}</div>`; bind(); };
       function bind() {
-        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v);
-          if (/^repairDT\./.test(i.dataset.p)) { const ref = (D.repairDTFor || DEF().damage.projected).slice(); const k = Number(i.dataset.p.split('.')[1]); ref[k] = num(D.damage.projected[k]); D.repairDTFor = ref; } dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
+        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v); dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
         const lst = (path) => path.split('.').reduce((o, k) => o[k], D);
         const btn = (id, fn) => { const b = $('#' + id); if (b) b.onclick = () => { fn(); dirty = true; el2(); }; };
         btn('misadd', () => D.mis.rows.push({ cap: '', v: [] })); btn('misyr', () => D.mis.years.push('FY'));
@@ -4879,7 +4873,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         [['odel', 'otherWorks'], ['bdel', 'partB'], ['cdel', 'capex.rows']].forEach(([a, p]) => $$(`[data-${a}]`).forEach((b) => { b.onclick = () => { lst(p).splice(Number(b.dataset[a]), 1); dirty = true; el2(); }; }));
         $$('[data-sl]').forEach((c) => { c.onchange = () => { D.deck.slides[c.dataset.sl] = c.checked; dirty = true; c.closest('.slc').classList.toggle('on', c.checked); }; });
         if ($('#dfile')) $('#dfile').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; if (!f) return; const c = damageCandidates(await readBook(f), D.kva, D); if (!c.length) throw new Error('No damage rows found in this file'); UP.dmg = c; el2(); });
-        if ($('#dcapply')) $('#dcapply').onclick = () => { let n = 0; $$('[data-dc]').forEach((s) => { if (s.value) { const nv = UP.dmg[Number(s.dataset.dc)].v.slice(); if (s.value === 'projected' && nv.some((v, k) => num(v) !== num(D.damage.projected[k]))) D.repairDT = []; D.damage[s.value] = nv; n++; } }); if (!n) return A.toast('Select at least one row', true); UP.dmg = null; dirty = true; el2(); A.toast('Damage details updated'); };
+        if ($('#dcapply')) $('#dcapply').onclick = () => { let n = 0; $$('[data-dc]').forEach((s) => { if (s.value) { const nv = UP.dmg[Number(s.dataset.dc)].v.slice(); D.damage[s.value] = nv; n++; } }); if (!n) return A.toast('Select at least one row', true); UP.dmg = null; dirty = true; el2(); A.toast('Damage details updated'); };
         if ($('#dccancel')) $('#dccancel').onclick = () => { UP.dmg = null; el2(); };
         if ($('#mfile')) $('#mfile').onchange = (e) => A.busy(null, async () => { const f = e.target.files[0]; if (!f) return; const o = misOptions(await readBook(f), D.kva); if (!o.length) throw new Error('No MIS table found in this file'); UP.mis = o; UP.misDef = Math.max(0, o.findIndex((x) => /\|y$/.test(x.key))); el2(); });
         if ($('#mapply')) $('#mapply').onclick = () => { UP.mis[Number($('#msel').value)].apply(D); UP.mis = null; dirty = true; el2(); A.toast('Damage MIS updated'); };
@@ -4903,12 +4897,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if (nums.length >= Math.min(n, 9)) got.push({ label, v: nums.slice(0, n) });
         });
         if (!got.length) throw new Error('No damage rows found');
-        if (into !== 'auto') { if (into === 'projected' && got[0].v.some((v, k) => num(v) !== num(D.damage.projected[k]))) D.repairDT = []; D.damage[into] = got[0].v; return; }
+        if (into !== 'auto') { D.damage[into] = got[0].v; return; }
         const used = new Set();
         got.forEach((g, i) => {
           let k = /approv/i.test(g.label) ? 'approved' : /expect|project|\*/i.test(g.label) ? 'projected' : new RegExp(D.prevFy.slice(2).replace('-', '.?') + '|' + D.prevFy.slice(0, 4) + '|actual|previous', 'i').test(g.label) ? 'prev' : null;
           if (!k) k = ['prev', 'projected', 'approved'].find((x) => !used.has(x)) || ['prev', 'approved', 'projected'][i % 3];
-          used.add(k); if (k === 'projected' && g.v.some((v, x) => num(v) !== num(D.damage.projected[x]))) D.repairDT = []; D.damage[k] = g.v;
+          used.add(k); D.damage[k] = g.v;
         });
       }
       async function save(asNew) {
