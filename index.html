@@ -200,6 +200,30 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .di-sheet.pdfc1 .sub{margin-bottom:16px}.di-sheet.pdfc1 .refs{margin-bottom:12px}.di-sheet.pdfc1 th,.di-sheet.pdfc1 td{padding:8px 8px}.di-sheet.pdfc1 .hn{margin-top:18px}.di-sheet.pdfc1 .sig{margin-top:48px}
 .di-sheet.pdfc2 .sub{margin-bottom:10px}.di-sheet.pdfc2 .refs{margin-bottom:8px}.di-sheet.pdfc2 th,.di-sheet.pdfc2 td{padding:5px 6px;line-height:1.2}.di-sheet.pdfc2 .hn{margin-top:12px}.di-sheet.pdfc2 .sig{margin-top:28px}.di-sheet.pdfc2 h3{font-size:24px}
 .di-sheet.pdfc3 .sub{margin-bottom:6px}.di-sheet.pdfc3 .refs{margin-bottom:6px}.di-sheet.pdfc3 th,.di-sheet.pdfc3 td{padding:3px 5px;line-height:1.15}.di-sheet.pdfc3 table{font-size:14.5px}.di-sheet.pdfc3 .hn{margin-top:8px;line-height:1.5}.di-sheet.pdfc3 .sig{margin-top:18px}.di-sheet.pdfc3 h3{font-size:22px;margin-bottom:2px}
+/* budget */
+.kpi.hot{background:#fdeee4;border-left-color:#c75233}
+.bud-in td,.bud-in th{padding:4px 5px}.bud-in .inp{padding:5px 6px;font-size:13px}
+.bud-sheet{font-family:Calibri,'Segoe UI',Arial,sans-serif;color:#4a2a24;background:#fff;padding:6px 4px}
+.bud-sheet .bs-org{text-align:center;font-size:11px;font-weight:700;letter-spacing:.04em;color:#85635a;text-transform:uppercase}
+.bud-sheet .bs-t{text-align:center;font-family:Cambria,Georgia,serif;font-size:19px;font-weight:700;color:#c75233;margin:4px 0 2px}
+.bud-sheet .bs-u{text-align:right;font-size:11.5px;font-style:italic;color:#85635a;margin-bottom:4px}
+.bud-sheet table{width:100%;border-collapse:collapse;font-size:12.5px}
+.bud-sheet th,.bud-sheet td{border:1px solid #8c6a60;padding:5px 6px;text-align:center;vertical-align:middle}
+.bud-sheet thead th,.bud-sheet th.hh{background:#ffd2b8;font-weight:700}
+.bud-sheet td.l,.bud-sheet th.l{text-align:left}
+.bud-sheet td.tt,.bud-sheet th.tt{background:#ffe9da;font-weight:700}
+.bud-sheet td.yy{background:#fff2cc;font-weight:700}
+.bud-sheet td.ss{background:#f3ecf9}
+.bud-sheet td.up{color:#b42318;font-weight:700}.bud-sheet td.dn{color:#2e7d62;font-weight:700}
+.bud-sheet .bs-n{font-size:11.5px;font-style:italic;color:#85635a;margin-top:5px}
+.slgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.slc{display:grid;grid-template-columns:22px 30px 1fr;grid-template-rows:auto auto;gap:2px 6px;align-items:center;border:1px solid var(--line2);border-radius:8px;padding:10px;background:#fff;cursor:pointer}
+.slc.on{border-color:#c75233;background:#fff6f0}
+.slc .sn{grid-row:1/3;grid-column:2;width:28px;height:28px;border-radius:50%;background:#ffd2b8;display:flex;align-items:center;justify-content:center;font-weight:800;color:#4a2a24}
+.slc input{grid-row:1/3}
+.slc .st{font-weight:800;font-size:13px}.slc .sx{grid-column:3;font-size:12px;color:var(--muted)}
+.bud-doc .bud-sheet{margin-bottom:10px}
+.bud-sheet .bs-sig{text-align:right;font-weight:700;font-size:12px;margin-top:26px;line-height:1.5}
 
 </style>
 </head>
@@ -905,7 +929,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       weekly_stock: ['week_date', 'division_id', 'material_id'], oil_daily: ['date', 'workshop_id'],
       consumption: ['id'], inspection_reports: ['id'], ir_items: ['id'], distributions: ['id'], distribution_lines: ['id'],
       group_std: ['grp', 'kva'], ws_allotments: ['id'], tf_repairs: ['date', 'division_id', 'workshop_id', 'kva'], letters: ['id'],
-      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'],
+      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'],
     };
     let S = null;
     try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
@@ -923,7 +947,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['consumption', 'inspection_reports', 'ir_items', 'distributions', 'distribution_lines'].forEach((t) => { S[t] = []; });
     }
     if (!S.group_std) S.group_std = JSON.parse(JSON.stringify(window.SEED.group_std || []));
-    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period'].forEach((t) => { S[t] = S[t] || []; });
+    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets'].forEach((t) => { S[t] = S[t] || []; });
     (S.materials || []).forEach((m) => { const sm = (window.SEED.materials || []).find((x) => x.id === m.id); if (sm && m.std_after == null) { m.std_per_dt = sm.std_per_dt; m.std_after = sm.std_after; m.dts_per_day = sm.dts_per_day; } });
     (S.workshops || []).forEach((w) => { const sw = (window.SEED.workshops || []).find((x) => x.id === w.id); if (sw && w.alloc_pct == null) w.alloc_pct = sw.alloc_pct; });
     const FILES = {};
@@ -1030,6 +1054,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     stock: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
     tf: '<path d="M4 4h16v16H4z"/><path d="M8 4v16M4 9h16M4 15h16"/>',
     letters: '<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/>',
+    budget: '<path d="M6 3h12M6 8h12M14 21L6 13h3a5 5 0 0 0 0-10"/>',
     dashboard: '<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',
     ir: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/>',
     distribute: '<path d="M12 3v6M12 9 5 15M12 9l7 6M12 9v6"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',
@@ -1052,14 +1077,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     nav: [
       ['dashboard', 'Dashboard'], ['ir', 'Inspection Report'], ['distribute', 'Material distribution'], ['oil', 'Oil distribution'],
       ['register', 'Allotment & DI'], ['mydi', 'DI receive register'], ['wsalloc', 'Workshop allotment'], ['wsstock', 'Workshop stock'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
-      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['masters', 'Masters & settings'],
+      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['budget', 'Budget'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
-      admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'masters'],
+      admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'budget', 'masters'],
       semm: ['register', 'stock'],
       division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters'],
       workshop: ['myws', 'tf', 'oildaily'],
-      viewer: ['dashboard', 'stock', 'oildaily', 'audit'],
+      viewer: ['dashboard', 'stock', 'oildaily', 'audit', 'budget'],
     },
     ROLE_BNAV: {
       admin: [['dashboard', 'Home'], ['distribute', 'Material'], ['oil', 'Oil'], ['register', 'DI'], ['stock', 'Stock']],
@@ -3385,6 +3410,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         X = { D, L, R, W }; draw();
       }
       const open = () => $('#flt').value === 'open';
+      const gkey = (d) => (d.ir_id ? 'ir' + d.ir_id + '|' + (d.di_no || '') : 'f' + (d.firm || '') + '|' + (d.di_date || '') + '|' + (d.di_no || ''));
       const hasDI = (d) => !!(d.di_uploaded_at || d.source === 'import');
       const wsCell = (lid) => { const ws = (X.W || []).filter((w) => lid && w.line_id === lid && num(w.qty) > 0); return ws.length ? `<span style="font-size:12px">${ws.map((w) => `${esc(wsName(w.workshop_id))} <b>${fmt(w.qty)}</b>${w.received ? ' ✓' : ''}`).join('<br>')}<br><span style="color:#7a6552">${fd(ws[0].alloc_date)}</span></span>` : '—'; };
       const diCopy = (d) => `${d.di_file ? `<a href="#" data-file="${esc(d.di_file)}">DI copy</a><br>` : ''}${d.category !== 'oil' ? `<button class="btn sm" data-dipdf="${d.id}">DI PDF</button> <button class="btn sm" data-dipr="${d.id}">Print</button>` : ''}${hasDI(d) ? '' : '<br>' + chip('Awaiting DI no. (SE MM)', 'a')}`;
@@ -3398,9 +3424,19 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const rc = R.find((r) => r.distribution_id === d.id && r.store === store);
             return { d, ls, own, others, rc, total: ls.reduce((a, l) => a + num(l.qty), 0) };
           }).filter(Boolean).filter((x) => !open() || !x.rc || x.rc.status !== 'RECEIVED' || x.others.some((l) => !l.issued));
+          { const o = []; const m = new Map(); rows.forEach((x) => { const k = gkey(x.d); if (!m.has(k)) { m.set(k, []); o.push(k); } m.get(k).push(x); }); rows.splice(0, rows.length, ...o.flatMap((k) => m.get(k))); X.G = m; }
+          let lastG = '';
+          const ghead = (x) => { const k = gkey(x.d); if (k === lastG) return ''; lastG = k; const g = X.G.get(k).filter((y) => hasDI(y.d)); if (g.length < 2) return '';
+            const done = g.every((y) => y.rc && y.rc.status === 'RECEIVED');
+            return `<tr class="fg"><td colspan="14" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-grcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button></td></tr>
+              <tr class="hidden" data-grf="${esc(k)}"><td colspan="14"><div class="row">
+                <label class="f">Status<select class="sel" data-grs="${esc(k)}"><option>RECEIVED</option><option>NOT RECEIVED</option></select></label>
+                <label class="f">Receiving date<input class="inp" type="date" data-grd="${esc(k)}" value="${today()}"></label>
+                <label class="f" style="flex:1 1 220px">Remarks<input class="inp" data-grr="${esc(k)}"></label>
+                <button class="btn pri" data-grsave="${esc(k)}">Save for ${g.length} items</button></div></td></tr>`; };
           html = `<div class="ph">MATERIAL RECEIVE REGISTER · ${esc(A.divName(div))} store <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
             <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Actual receive</th><th>Allotment (${esc(A.divName(div))})</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>Other divisions (issue)</th><th>Remarks</th><th>DI copy</th><th></th></tr></thead><tbody>
-            ${rows.map((x) => `<tr><th>${esc(x.d.firm || '')}</th><td>${esc(x.d.di_no || '')}</td><td>${fd(x.d.di_date)}</td><td>${esc(x.d.item_name)}</td><td class="n"><b>${fmt(x.total)}</b> ${esc(x.d.unit || '')}</td>
+            ${rows.map((x) => `${ghead(x)}<tr><th>${esc(x.d.firm || '')}</th><td>${esc(x.d.di_no || '')}</td><td>${fd(x.d.di_date)}</td><td>${esc(x.d.item_name)}</td><td class="n"><b>${fmt(x.total)}</b> ${esc(x.d.unit || '')}</td>
               <td class="n">${x.rc && x.rc.recd_qty != null ? fmt(x.rc.recd_qty) : ''}</td><td class="n">${fmt(x.own ? x.own.qty : 0)}</td>
               <td>${x.rc ? chip(x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td><td>${wsCell(x.own && x.own.id)}</td>
               <td style="white-space:nowrap">${x.others.map((l) => `${esc(A.divName(l.division_id))} <b>${fmt(l.qty)}</b> <button class="btn sm ${l.issued ? '' : 'pri'}" data-iss="${l.id}" data-v="${l.issued ? 0 : 1}" ${x.rc && x.rc.status !== 'NOT RECEIVED' ? '' : 'disabled'}>${l.issued ? 'ISSUE ✓ ' + fd(l.issued_date) : 'PENDING → Issue'}</button>`).join('<br>') || '—'}</td>
@@ -3415,10 +3451,20 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         } else if (tab === 'other') {
           const rows = L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) }))
             .filter((x) => x.d && x.d.category !== 'oil').filter((x) => !open() || !x.l.received);
+          { const o = []; const m = new Map(); rows.forEach((x) => { const k = 'o' + gkey(x.d) + '|' + x.l.target; if (!m.has(k)) { m.set(k, []); o.push(k); } m.get(k).push(x); }); rows.splice(0, rows.length, ...o.flatMap((k) => m.get(k))); X.GO = m; }
+          let lastO = '';
+          const ohead = (x) => { const k = 'o' + gkey(x.d) + '|' + x.l.target; if (k === lastO) return ''; lastO = k; const g = X.GO.get(k).filter((y) => hasDI(y.d)); if (g.length < 2) return '';
+            const done = g.every((y) => y.l.received);
+            return `<tr class="fg"><td colspan="13" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${esc(x.l.target)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-gorcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button></td></tr>
+              <tr class="hidden" data-gorf="${esc(k)}"><td colspan="13"><div class="row">
+                <label class="f">Status<select class="sel" data-gors="${esc(k)}"><option>RECEIVED</option><option>NOT RECEIVED</option></select></label>
+                <label class="f">Receiving date<input class="inp" type="date" data-gord="${esc(k)}" value="${today()}"></label>
+                <label class="f" style="flex:1 1 220px">Remarks<input class="inp" data-gorr="${esc(k)}"></label>
+                <button class="btn pri" data-gorsave="${esc(k)}">Save for ${g.length} items</button></div></td></tr>`; };
           html = `<div class="ph">DI FROM OTHER STORE · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
             <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Allotment (${esc(A.divName(div))})</th><th>Receive from</th><th>Issued by store</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map(({ l, d }) => { const sd = divOfStore(l.target); const st = !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED';
-              return `<tr><th>${esc(d.firm || '')}</th><td>${esc(d.di_no || '')}</td><td>${fd(d.di_date)}</td><td>${esc(d.item_name)}</td><td class="n">${fmt(d.total_qty)}</td><td class="n"><b>${fmt(l.qty)}</b></td>
+              return `${ohead({ l, d })}<tr><th>${esc(d.firm || '')}</th><td>${esc(d.di_no || '')}</td><td>${fd(d.di_date)}</td><td>${esc(d.item_name)}</td><td class="n">${fmt(d.total_qty)}</td><td class="n"><b>${fmt(l.qty)}</b></td>
                 <td><b>${esc(sd ? sd.name.toUpperCase() : l.target)}</b></td><td>${l.issued ? chip('ISSUE ' + fd(l.issued_date), 'g') : chip('PENDING', 'a')}</td>
                 <td>${chip(st, st === 'RECEIVED' ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${wsCell(l.id)}</td><td>${diCopy(d)}</td>
                 <td style="white-space:nowrap">${hasDI(d) ? `<button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>` : ''}${isEE() && l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
@@ -3448,6 +3494,24 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         $$('[data-dipdf]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const h = await A.diSavedHTML(Number(b.dataset.dipdf)); const d0 = X.D.find((d) => d.id === Number(b.dataset.dipdf)) || {}; const sib = X.D.filter((d) => d0.ir_id ? d.ir_id === d0.ir_id && d.di_date === d0.di_date : d.id === d0.id); await A.pdf(h, A.diFileName(d0.firm, sib, d0.di_date) + '.pdf'); }); });
         $$('[data-dipr]').forEach((b) => { b.onclick = () => A.busy(b, async () => A.print(await A.diSavedHTML(Number(b.dataset.dipr)))); });
         $$('[data-rcv]').forEach((b) => { b.onclick = () => $('#rf' + b.dataset.rcv).classList.toggle('hidden'); });
+        const gq = (a, k) => $$(`[${a}]`).find((e) => e.getAttribute(a) === k);
+        $$('[data-grcv]').forEach((b) => { b.onclick = () => gq('data-grf', b.dataset.grcv).classList.toggle('hidden'); });
+        $$('[data-gorcv]').forEach((b) => { b.onclick = () => gq('data-gorf', b.dataset.gorcv).classList.toggle('hidden'); });
+        $$('[data-gorsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
+          const k = b.dataset.gorsave; const st = gq('data-gors', k).value; const dt = gq('data-gord', k).value; const rm = gq('data-gorr', k).value;
+          const g = (X.GO.get(k) || []).filter((y) => hasDI(y.d));
+          for (const y of g) await DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num(y.l.qty), received_date: st === 'NOT RECEIVED' ? null : dt, recd_remarks: rm }, { id: y.l.id });
+          A.toast(`Saved for ${g.length} items`); load();
+        }); });
+        $$('[data-grsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
+          const k = b.dataset.grsave; const st = gq('data-grs', k).value; const dt = gq('data-grd', k).value; const rm = gq('data-grr', k).value;
+          const g = (X.G.get(k) || []).filter((y) => hasDI(y.d));
+          for (const y of g) {
+            await DB.upsert('store_receipts', [{ distribution_id: y.d.id, store, recd_qty: st === 'NOT RECEIVED' ? null : y.total, status: st, recd_date: st === 'NOT RECEIVED' ? null : dt, remarks: rm }], 'distribution_id,store');
+            if (y.own) await DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num(y.own.qty), received_date: st === 'NOT RECEIVED' ? null : dt }, { id: y.own.id });
+          }
+          A.toast(`Saved for ${g.length} items`); load();
+        }); });
         $$('[data-orcv]').forEach((b) => { b.onclick = () => $('#of' + b.dataset.orcv).classList.toggle('hidden'); });
         $$('[data-rsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const id = Number(b.dataset.rsave); const st = $('#rs' + id).value; const q = num($('#rq' + id).value);
@@ -4059,6 +4123,691 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     $('#run').onclick = (e) => A.busy(e.target, async () => run());
     await load();
   }
+})();
+
+</script>
+<script>
+/* ===== budget.js ===== */
+/* budget.js — Workshop budget: damage → consumption → cost, rate periods, versions, Excel/PDF and BOD presentation */
+(function () {
+  'use strict';
+  const A = window.App, DB = A.DB;
+  const { $, $$, esc, fd, today } = A;
+  const P = A.pages;
+  const num = (v) => { const x = parseFloat(String(v ?? '').replace(/,/g, '')); return isFinite(x) ? x : 0; };
+  const sum = (a) => a.reduce((x, y) => x + num(y), 0);
+  const f2 = (v) => (isFinite(v) ? Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+  const f0 = (v) => (isFinite(v) ? Math.round(v).toLocaleString('en-IN') : '');
+  const pc = (v) => (isFinite(v) ? (v * 100).toFixed(2) + '%' : '');
+  const sg = (v, f = f2) => (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v));
+  const MATS = [['hv', 'H.V. Wire', 'MT', 'KG'], ['lv', 'L.V. Strip', 'MT', 'KG'], ['oil', 'Transformer Oil', 'KL', 'LT']];
+  const MIS_LBL = { hv: 'HV wire', lv: 'LV strip', oil: 'Transformer oil' };
+
+  /* ----------------------------- defaults (from Workshop Revise BP 2026-27) ----------------------------- */
+  const DEF = () => ({
+    fy: '2026-27', prevFy: '2025-26',
+    title: 'Workshop Revised Budget FY 2026-27',
+    kva: [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000],
+    damage: {
+      prev: [21074, 3580, 41087, 11027, 4017, 28, 777, 779, 80, 1],
+      approved: [13395, 1482, 19600, 5042, 1537.5, 13, 333, 318, 43, 0],
+      projected: [14191, 2844, 31672, 9909, 2523, 22, 520, 591, 67, 0],
+    },
+    repairPct: 93.41,
+    repairDT: [13256, 2656, 29586, 9256, 2356, 20, 485, 552, 62, 0], // blank = repair % of damage
+    std: { hv: [6, 7, 14, 26, 40, 51, 64, 134, 192, 0], lv: [4, 5, 9, 15, 23, 27, 37, 95, 122, 0], oil: [35, 55, 90, 170, 220, 280, 320, 520, 650, 0] },
+    purchase: { hv: 85, lv: 70, oil: 40, oilDist: 300 },
+    prevQty: { hv: 1271, lv: 680, oil: 4060 }, approvedQty: { hv: 524, lv: 290, oil: 1623 },
+    rates: {
+      hv: { prev: 330.30, approved: 413, periods: [{ from: '2026-04-01', to: '2027-03-31', rate: 538.08, share: '' }] },
+      lv: { prev: 293.40, approved: 367, periods: [{ from: '2026-04-01', to: '2027-03-31', rate: 476.72, share: '' }] },
+      oil: { prev: 91.63, approved: 116.01, periods: [{ from: '2026-04-01', to: '2027-03-31', rate: 189.74, share: '' }] },
+    },
+    repairRate: { prev: [2208, 2790, 3250, 3632, 4655, 9200, 16000, 26000, 32500, 0], proj: [2250, 2950, 3350, 3850, 4950, 9800, 16500, 27000, 33500, 0], gst: 18 },
+    otherWorks: [
+      { name: 'Oil reclamation cost', prev: 3.18, proj: 2.89 },
+      { name: 'Transportation of transformers for repair and other works', prev: 3.12, proj: 2.75 },
+      { name: 'Replacing damaged transformers (10–630 KVA) in 21 districts', prev: 16.75, proj: 15.49 },
+      { name: 'Maintenance work of 28 workshops', prev: 3.00, proj: 2.88 },
+    ],
+    approvedRepair: 30.71,
+    insulating: { prev: 8.59, approved: 6.24, proj: 8.58 },
+    partB: [
+      { name: 'Refurbishment of sheds', prev: 0, approved: 1.78, proj: 1.78 },
+      { name: 'Supply of various T&P and testing equipment', prev: 0, approved: 1.10, proj: 1.10 },
+    ],
+    capex: { lossPct: 150, reqPct: 30, rows: [
+      { kva: 10, loss: 7163, last: 1249, add: 200, cost: 75426 }, { kva: 16, loss: 2574, last: 1236, add: 700, cost: 77355 },
+      { kva: 25, loss: 11586, last: 2135, add: 1341, cost: 86157 }, { kva: 63, loss: 2562, last: 534, add: 235, cost: 169677 },
+      { kva: 100, loss: 1856, last: 178, add: 379, cost: 224544 }, { kva: 160, loss: 13, last: 3, add: 1, cost: 257022 },
+      { kva: 250, loss: 190, last: 40, add: 17, cost: 651984 }] },
+    mis: { years: ['FY 2023-24 (till Aug)', 'FY 2024-25 (till Aug)', 'FY 2025-26 (till Aug)', 'FY 2026-27 (till Aug)'], rows: [
+      { cap: '10 KVA', v: [10253, 10179, 10134, 10105] }, { cap: '16 KVA', v: [1808, 1790, 1765, 1740] }, { cap: '25 KVA', v: [20445, 20367, 20282, 20210] },
+      { cap: '63 KVA', v: [6469, 6166, 5796, 4840] }, { cap: '100 KVA', v: [3130, 2319, 1726, 1649] }, { cap: 'Above 100 KVA', v: [1771, 1367, 855, 561] }] },
+    deck: { org: 'PURVANCHAL VIDYUT VITRAN NIGAM LIMITED', presenter: 'Director (Technical), PuVVNL', date: '', to: 'Board of Directors, UPPCL', slides: {} },
+  });
+  const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; return o; };
+
+  /* ----------------------------- calculation ----------------------------- */
+  const days = (a, b) => { const x = new Date(a), y = new Date(b); return isFinite(x) && isFinite(y) ? Math.max(0, (y - x) / 864e5 + 1) : 0; };
+  function avgRate(r) {
+    const ps = (r.periods || []).filter((p) => num(p.rate) > 0);
+    if (!ps.length) return num(r.approved);
+    const useShare = ps.some((p) => String(p.share ?? '').trim() !== '');
+    const w = ps.map((p) => (useShare ? num(p.share) : days(p.from, p.to) || 1));
+    const tw = sum(w); return tw ? ps.reduce((a, p, i) => a + num(p.rate) * w[i], 0) / tw : num(ps[0].rate);
+  }
+  function compute(D) {
+    const n = D.kva.length; const g = (a) => Array.from({ length: n }, (_, i) => num((a || [])[i]));
+    const dmg = { prev: g(D.damage.prev), app: g(D.damage.approved), proj: g(D.damage.projected) };
+    const dT = { prev: sum(dmg.prev), app: sum(dmg.app), proj: sum(dmg.proj) };
+    const ov = D.repairDT || []; const rep = dmg.proj.map((v, i) => (String(ov[i] ?? '').trim() !== '' ? num(ov[i]) : Math.round((v * num(D.repairPct)) / 100)));
+    const cons = {}; const consT = {}; const qty = {}; const rate = {}; const mat = { prev: {}, app: {}, proj: {}, norate: {} };
+    MATS.forEach(([m]) => { cons[m] = rep.map((r, i) => r * num((D.std[m] || [])[i])); consT[m] = sum(cons[m]); });
+    qty.hv = (consT.hv * num(D.purchase.hv)) / 100 / 1000; qty.lv = (consT.lv * num(D.purchase.lv)) / 100 / 1000;
+    qty.oil = (consT.oil * num(D.purchase.oil)) / 100 / 1000 + num(D.purchase.oilDist);
+    MATS.forEach(([m]) => {
+      const r = D.rates[m] || {}; rate[m] = { prev: num(r.prev), app: num(r.approved), proj: avgRate(r) };
+      mat.prev[m] = (num(D.prevQty[m]) * rate[m].prev) / 1e4; mat.app[m] = (num(D.approvedQty[m]) * rate[m].app) / 1e4;
+      mat.proj[m] = (qty[m] * rate[m].proj) / 1e4; mat.norate[m] = (qty[m] * rate[m].app) / 1e4;
+    });
+    const ins = { prev: num(D.insulating.prev), app: num(D.insulating.approved), proj: num(D.insulating.proj) };
+    const matT = { prev: sum(Object.values(mat.prev)) + ins.prev, app: sum(Object.values(mat.app)) + ins.app, proj: sum(Object.values(mat.proj)) + ins.proj, norate: sum(Object.values(mat.norate)) + ins.proj };
+    const gst = 1 + num(D.repairRate.gst) / 100;
+    const rc = { prev: dmg.prev.map((c, i) => (c * num(D.repairRate.prev[i]) * gst) / 1e5), proj: dmg.proj.map((c, i) => (c * num(D.repairRate.proj[i]) * gst) / 1e5) }; // lakh
+    const rcT = { prev: sum(rc.prev) / 100, proj: sum(rc.proj) / 100 };
+    const ow = (D.otherWorks || []);
+    const repair = { prev: rcT.prev + sum(ow.map((o) => o.prev)), app: num(D.approvedRepair), proj: rcT.proj + sum(ow.map((o) => o.proj)) };
+    const A_ = { prev: repair.prev + matT.prev, app: repair.app + matT.app, proj: repair.proj + matT.proj };
+    const pb = D.partB || []; const B_ = { prev: sum(pb.map((x) => x.prev)), app: sum(pb.map((x) => x.approved)), proj: sum(pb.map((x) => x.proj)) };
+    const tot = { prev: A_.prev + B_.prev, app: A_.app + B_.app, proj: A_.proj + B_.proj };
+    const variance = (base) => { // base: 'prev' | 'app'
+      const bq = base === 'prev' ? D.prevQty : D.approvedQty; const br = (m) => rate[m][base];
+      const qtySame = MATS.reduce((a, [m]) => a + (num(bq[m]) * rate[m].proj) / 1e4, 0) + ins.proj;
+      const rateSame = MATS.reduce((a, [m]) => a + (qty[m] * br(m)) / 1e4, 0) + ins.proj;
+      const bt = matT[base];
+      return { qtySame, rateSame, rateEff: qtySame - bt, qtyEff: rateSame - bt, net: matT.proj - bt, base: bt, dtr: dT.proj - dT[base] };
+    };
+    const vPrev = variance('prev'), vApp = variance('app');
+    // approved → revised split (whole budget): volume = revised quantities at approved rates; rate = the rest
+    const noRateTot = matT.norate + repair.proj + B_.proj;
+    const volEff = noRateTot - tot.app, rateEff = tot.proj - noRateTot;
+    const cap = (D.capex.rows || []).map((r) => ({ ...r, req: Math.round((num(r.loss) * num(D.capex.reqPct)) / 100), amt: (num(r.add) * num(r.cost)) / 1e5 }));
+    return { n, dmg, dT, rep, repT: sum(rep), cons, consT, qty, rate, mat, ins, matT, rc, rcT, repair, A: A_, B: B_, tot, vPrev, vApp, noRateTot, volEff, rateEff, cap, capT: sum(cap.map((r) => r.amt)) / 100, gst };
+  }
+
+  /* ----------------------------- sheets (one structure → HTML and Excel) ----------------------------- */
+  // cell: value | { v, f:'0'|'2'|'%'|'t', cs, rs, k } ; k: 'h' head, 't' total, 'y' highlight, 's' sub, 'l' left, 'c' changed
+  const c = (v, f, k, cs, rs) => ({ v, f, k, cs, rs });
+  function sheets(D, C) {
+    const F = D.fy, PF = D.prevFy, K = D.kva, n = C.n;
+    const out = [];
+    // 1 Summary
+    out.push({ key: 'summary', name: 'Summary', title: `Proposal of Workshop Works in FY ${F}`, unit: '₹ in Crore', widths: [7, 58, 14, 16, 16, 14],
+      head: [[c('S.No.'), c('Material details'), c(`FY ${PF}`), c(`FY ${F} Approved`), c(`FY ${F}* Projected`), c('Difference')], [c('1'), c('2'), c('3'), c('4'), c('5'), c('6 = 5 − 3')]],
+      rows: [
+        [c(1), c('Distribution Transformer Repairing (Nos.)', 't', 'l'), c(C.dT.prev, '0'), c(C.dT.app, '0'), c(C.dT.proj, '0', 'y'), c(C.dT.proj - C.dT.prev, '0')],
+        [c(2), c('Cost of Transformer Repair (including oil reclamation, transportation, attending 1912 DT complaints etc.)', 't', 'l'), c(C.repair.prev, '2'), c(C.repair.app, '2'), c(C.repair.proj, '2', 'y'), c(C.repair.proj - C.repair.prev, '2')],
+        [c(3), c('Cost of material', 't', 'l'), c(C.matT.prev, '2', 's'), c(C.matT.app, '2', 's'), c(C.matT.proj, '2', 'y'), c(C.matT.proj - C.matT.prev, '2', 's')],
+        ...MATS.map(([m, l]) => [c(''), c('Cost of ' + l, 't', 'l'), c(C.mat.prev[m], '2'), c(C.mat.app[m], '2'), c(C.mat.proj[m], '2', 'y'), c(C.mat.proj[m] - C.mat.prev[m], '2')]),
+        [c(''), c('Cost of Insulating Materials (L.S.)', 't', 'l'), c(C.ins.prev, '2'), c(C.ins.app, '2'), c(C.ins.proj, '2', 'y'), c(C.ins.proj - C.ins.prev, '2')],
+        [c('Sub Total A', 't', 't', 2), c(C.A.prev, '2', 't'), c(C.A.app, '2', 't'), c(C.A.proj, '2', 't'), c(C.A.proj - C.A.prev, '2', 't')],
+        ...(D.partB || []).map((x, i) => [c(4 + i), c(x.name, 't', 'l'), c(num(x.prev), '2'), c(num(x.approved), '2'), c(num(x.proj), '2', 'y'), c(num(x.proj) - num(x.prev), '2')]),
+        [c('Sub Total B', 't', 't', 2), c(C.B.prev, '2', 't'), c(C.B.app, '2', 't'), c(C.B.proj, '2', 't'), c(C.B.proj - C.B.prev, '2', 't')],
+        [c('Total A + B', 't', 't', 2), c(C.tot.prev, '2', 't'), c(C.tot.app, '2', 't'), c(C.tot.proj, '2', 't'), c(C.tot.proj - C.tot.prev, '2', 't')],
+      ], notes: [`* FY ${F} projected on expected damage of ${f0(C.dT.proj)} transformers. Approved budget ₹${f2(C.tot.app)} Cr; additional requirement ₹${f2(C.tot.proj - C.tot.app)} Cr.`] });
+    // 2 Damage
+    const dRow = (lbl, a, k) => [c(lbl, 't', 'l'), ...a.map((v) => c(v, '0', k)), c(sum(a), '0', 't')];
+    const chg = (a, b) => [c('% change', 't', 'l'), ...a.map((v, i) => c(b[i] ? v / b[i] - 1 : 0, '%', 's')), c(sum(b) ? sum(a) / sum(b) - 1 : 0, '%', 't')];
+    out.push({ key: 'damage', name: 'Damage', title: `Damaged Transformers Details FY ${PF} & FY ${F}`, unit: 'Nos.', widths: [44, ...K.map(() => 10), 12],
+      head: [[c('Capacity KVA'), ...K.map((k) => c(k)), c('Total')]],
+      rows: [dRow(`Transformer damage in FY ${PF}`, C.dmg.prev), dRow(`Expected transformer damage in FY ${F}*`, C.dmg.proj, 'y'), chg(C.dmg.proj, C.dmg.prev),
+        [c(`Damaged Transformers Details FY ${F} Approved & FY ${F} Projected`, 't', 'h', n + 2)],
+        [c('Capacity KVA', 't', 'h'), ...K.map((k) => c(k, 't', 'h')), c('Total', 't', 'h')],
+        dRow(`Transformer damage in FY ${F} Approved`, C.dmg.app), dRow(`Expected transformer damage in FY ${F}*`, C.dmg.proj, 'y'), chg(C.dmg.proj, C.dmg.app)] });
+    // 3 Wire strip & oil
+    const KR = K.map((k, i) => i).filter((i) => C.rep[i] > 0 || num(D.std.hv[i]) > 0);
+    out.push({ key: 'wso', name: 'Wire strip & oil', title: 'Wire, Strip & Oil Consumption', unit: 'HV / LV in KG, Oil in Litre', widths: [14, 14, 14, 14, 12, 16, 16, 16],
+      head: [[c('Transformer capacity (KVA)'), c('Expected repair DTs'), c('HV standard (KG)'), c('LV standard (KG)'), c('Oil standard (L)'), c('HV (KG)'), c('LV (KG)'), c('Oil (L)')]],
+      rows: [...KR.map((i) => [c(K[i]), c(C.rep[i], '0'), c(num(D.std.hv[i]), '2'), c(num(D.std.lv[i]), '2'), c(num(D.std.oil[i]), '2'), c(C.cons.hv[i], '0'), c(C.cons.lv[i], '0'), c(C.cons.oil[i], '0')]),
+        [c('Total consumption as per standard', 't', 't', 2), c('', 't', 't', 3), c(C.consT.hv, '0', 't'), c(C.consT.lv, '0', 't'), c(C.consT.oil, '0', 't')],
+        [c('Total wire / strip in MT & oil in KL to be purchased', 't', 't', 5), c(C.qty.hv, '2', 'y'), c(C.qty.lv, '2', 'y'), c(C.qty.oil, '2', 'y')],
+        [c('New wire purchase', 't', 'l', 2), c(num(D.purchase.hv) / 100, '%'), c('', 't', '', 5)],
+        [c('New strip purchase', 't', 'l', 2), c(num(D.purchase.lv) / 100, '%'), c('', 't', '', 5)],
+        [c('Fresh oil purchase', 't', 'l', 2), c(num(D.purchase.oil) / 100, '%'), c('Fresh oil to be given to distribution', 't', 'l', 3), c(num(D.purchase.oilDist), '2'), c('KL')]],
+      notes: [`Expected repair DTs as entered; where not entered, ${num(D.repairPct)}% of expected damage.`] });
+    // 4 Repair cost
+    const RK = K.map((k, i) => i).filter((i) => C.dmg.prev[i] || C.dmg.proj[i]);
+    out.push({ key: 'repair', name: 'Repair cost', title: 'Cost Analysis of Transformer Repairing & Other Works', unit: 'Rate in ₹, cost in ₹ Lakh', widths: [8, 14, 12, 14, 16, 12, 14, 16],
+      head: [[c('S.No.', 't', 'h', 1, 2), c('Capacity (KVA)', 't', 'h', 1, 2), c(`FY ${PF}`, 't', 'h', 3), c(`FY ${F}*`, 't', 'h', 3)], [c('Qty (Nos.)'), c('Repairing rate (₹)'), c('Total repairing cost (₹ Lakh)'), c('Qty (Nos.)'), c('Repairing rate (₹)'), c('Total repairing cost (₹ Lakh)')]],
+      rows: [...RK.map((i, j) => [c(j + 1), c(K[i]), c(C.dmg.prev[i], '0'), c(num(D.repairRate.prev[i]), '0'), c(C.rc.prev[i], '2'), c(C.dmg.proj[i], '0'), c(num(D.repairRate.proj[i]), '0', 'y'), c(C.rc.proj[i], '2', 'y')]),
+        [c('Total', 't', 't', 2), c(C.dT.prev, '0', 't'), c('', 't', 't'), c(sum(C.rc.prev), '2', 't'), c(C.dT.proj, '0', 't'), c('', 't', 't'), c(sum(C.rc.proj), '2', 't')],
+        [c('Work', 't', 'h', 4), c(`Cost FY ${PF} (₹ Cr)`, 't', 'h', 2), c(`Estimated cost FY ${F} (₹ Cr)`, 't', 'h', 2)],
+        [c('Cost of repairing 10 KVA to 630 KVA transformers in workshops operating under the DISCOM', 't', 'l', 4), c(C.rcT.prev, '2', '', 2), c(C.rcT.proj, '2', 'y', 2)],
+        ...(D.otherWorks || []).map((o) => [c(o.name, 't', 'l', 4), c(num(o.prev), '2', '', 2), c(num(o.proj), '2', 'y', 2)]),
+        [c('Grand total', 't', 't', 4), c(C.repair.prev, '2', 't', 2), c(C.repair.proj, '2', 't', 2)]],
+      notes: [`Repairing cost includes GST @ ${num(D.repairRate.gst)}%.`] });
+    // 5 & 6 Material cost variance
+    const mv = (key, base, lbl, V) => {
+      const bq = base === 'prev' ? D.prevQty : D.approvedQty; const bd = base === 'prev' ? C.dT.prev : C.dT.app;
+      return { key, name: key === 'matprev' ? 'Material cost vs ' + PF : 'Material cost vs approved', title: `Cost of Materials (${lbl} vs Projected FY ${F})`, unit: '₹ in Crore', widths: [7, 26, 14, 12, 12, 12, 14, 12, 12, 12, 13, 13],
+        head: [[c('S.No.', 't', 'h', 1, 2), c('Materials', 't', 'h', 1, 2), c(lbl, 't', 'h', 4), c(`FY ${F}*`, 't', 'h', 4), c('Variation in rate %', 't', 'h', 1, 2), c('Variation in qty %', 't', 'h', 1, 2)],
+          [c('DT repairing'), c('Qty (MT/KL)'), c('Avg rate (₹/KG, ₹/L)'), c('Cost (₹ Cr)'), c('DT repairing'), c('Qty (MT/KL)'), c('Avg rate (₹/KG, ₹/L)'), c('Cost (₹ Cr)')]],
+        rows: [...MATS.map(([m, l], i) => [c(i + 1), c(l, 't', 'l'), i === 0 ? c(bd, '0', '', 1, 4) : null, c(num(bq[m]), '2'), c(C.rate[m][base], '2'), c(C.mat[base][m], '2'), i === 0 ? c(C.dT.proj, '0', '', 1, 4) : null, c(C.qty[m], '2', 'y'), c(C.rate[m].proj, '2', 'y'), c(C.mat.proj[m], '2', 'y'),
+          c(C.rate[m][base] ? C.rate[m].proj / C.rate[m][base] - 1 : 0, '%'), c(num(bq[m]) ? C.qty[m] / num(bq[m]) - 1 : 0, '%')].filter((x) => x !== null)),
+        [c(4), c('Insulating materials (L.S.)', 't', 'l'), c('', 't', '', 2), c(C.ins[base], '2'), c('', 't', '', 2), c(C.ins.proj, '2', 'y'), c('', 't', '', 2)],
+        [c('Total', 't', 't', 2), c('', 't', 't', 3), c(V.base, '2', 't'), c('', 't', 't', 3), c(C.matT.proj, '2', 't'), c('', 't', 't', 2)],
+        [c('Variation', 't', 'h', 8), c('In No. / ₹ Cr', 't', 'h', 2), c('In %', 't', 'h', 2)],
+        [c(V.dtr > 0 ? 'Increase in DTR failure' : 'Decrease in DTR failure', 't', 'l', 8), c(V.dtr, '0', 'c', 2), c(bd ? V.dtr / bd : 0, '%', 'c', 2)],
+        [c(`Variation due to rate (keeping qty same) — cost at FY ${F} rates: ₹${f2(V.qtySame)} Cr`, 't', 'l', 8), c(V.rateEff, '2', 'c', 2), c(V.base ? V.rateEff / V.base : 0, '%', 'c', 2)],
+        [c(`Variation due to qty (keeping rate same) — cost at ${lbl} rates: ₹${f2(V.rateSame)} Cr`, 't', 'l', 8), c(V.qtyEff, '2', 'c', 2), c(V.base ? V.qtyEff / V.base : 0, '%', 'c', 2)],
+        [c('Net variation', 't', 't', 8), c(V.net, '2', 't', 2), c(V.base ? V.net / V.base : 0, '%', 't', 2)]] };
+    };
+    out.push(mv('matprev', 'prev', `FY ${PF} (Actual)`, C.vPrev));
+    out.push(mv('matapp', 'app', `FY ${F} (Approved)`, C.vApp));
+    // 7 Head-wise (lakh)
+    const L = (v) => v * 100; const ap = (m) => C.mat.app[m]; const nr = (m) => C.mat.norate[m]; const pj = (m) => C.mat.proj[m];
+    const hw = [
+      ['Distribution Transformer Repairing', 'Nos', C.dT.app, '', '', C.dT.proj, '', '', C.dT.proj, '', ''],
+      ...MATS.map(([m, l, u]) => [l, u, num(D.approvedQty[m]), C.rate[m].app, L(ap(m)), C.qty[m], C.rate[m].app, L(nr(m)), C.qty[m], C.rate[m].proj, L(pj(m))]),
+      ['Cost of Insulating Materials (L.S.)', 'L.S.', '', '', L(C.ins.app), '', '', L(C.ins.proj), '', '', L(C.ins.proj)],
+      ['Expenses incurred on outsourced agencies engaged in repair work in various workshops', 'L.S.', '', '', L(C.repair.app), '', '', L(C.repair.proj), '', '', L(C.repair.proj)],
+      ['Misc workshop repair, refurbishment and T&P', 'L.S.', '', '', L(C.B.app), '', '', L(C.B.proj), '', '', L(C.B.proj)],
+    ];
+    const toCell = (v, i, row) => (v === '' ? c('') : i === 0 ? c(v, 't', 'l') : i === 1 ? c(v) : c(v, row[1] === 'Nos' ? '0' : '2', i >= 8 ? 'y' : ''));
+    const vr = (a, b) => (num(b) ? num(a) / num(b) - 1 : 0);
+    out.push({ key: 'headwise', name: 'Head-wise', title: `Cost Analysis of Materials & Works (Approved FY ${F} vs Projected FY ${F})`, unit: '₹ in Lakh', widths: [48, 8, 12, 12, 14, 12, 12, 14, 12, 12, 14],
+      head: [[c('Description', 't', 'h', 1, 2), c('Unit', 't', 'h', 1, 2), c(`FY ${F} (Approved)`, 't', 'h', 3), c(`FY ${F} (Projection with no rate change)`, 't', 'h', 3), c(`FY ${F} (Projected)`, 't', 'h', 3)],
+        [c('Qty'), c('Avg rate (₹/KG, ₹/L)'), c('Amt (₹ Lakh)'), c('Qty'), c('Avg rate (₹/KG, ₹/L)'), c('Amt (₹ Lakh)'), c('Qty'), c('Avg rate (₹/KG, ₹/L)'), c('Amt (₹ Lakh)')]],
+      rows: [...hw.map((r) => r.map((v, i) => toCell(v, i, r))),
+        [c('Sub-Total', 't', 't', 2), c('', 't', 't', 2), c(L(C.tot.app), '2', 't'), c('', 't', 't', 2), c(L(C.noRateTot), '2', 't'), c('', 't', 't', 2), c(L(C.tot.proj), '2', 't')],
+        [c('Variation (approved vs projected)', 't', 'h', 11)],
+        [c('% increase in DTR failure', 't', 'l', 5), c(vr(C.dT.proj, C.dT.app), '%', 'c', 3), c(vr(C.dT.proj, C.dT.app), '%', 'c', 3)],
+        ...MATS.map(([m, l]) => [c(l, 't', 'l', 5), c(vr(nr(m), ap(m)), '%', '', 3), c(vr(pj(m), ap(m)), '%', 'y', 3)]),
+        [c('Cost of Insulating Materials (L.S.)', 't', 'l', 5), c(vr(C.ins.proj, C.ins.app), '%', '', 3), c(vr(C.ins.proj, C.ins.app), '%', 'y', 3)],
+        [c('Outsourced repair work', 't', 'l', 5), c(vr(C.repair.proj, C.repair.app), '%', '', 3), c(vr(C.repair.proj, C.repair.app), '%', 'y', 3)],
+        [c('Misc workshop repair, refurbishment and T&P', 't', 'l', 5), c(vr(C.B.proj, C.B.app), '%', '', 3), c(vr(C.B.proj, C.B.app), '%', 'y', 3)],
+        [c('Sub-Total', 't', 't', 5), c(vr(C.noRateTot, C.tot.app), '%', 't', 3), c(vr(C.tot.proj, C.tot.app), '%', 't', 3)]] });
+    // 8 Rates used
+    out.push({ key: 'rates', name: 'Rates', title: `Rates Used for FY ${F} (period-wise)`, unit: '₹/KG for wire & strip, ₹/L for oil', widths: [22, 16, 16, 14, 12, 16],
+      head: [[c('Material'), c('From'), c('To'), c('Rate'), c('Weight'), c('Average rate')]],
+      rows: MATS.flatMap(([m, l]) => { const r = D.rates[m] || {}; const ps = (r.periods || []).filter((p) => num(p.rate) > 0); const useShare = ps.some((p) => String(p.share ?? '').trim() !== '');
+        return ps.map((p, i) => [i === 0 ? c(l, 't', 'l', 1, ps.length) : null, c(fd(p.from)), c(fd(p.to)), c(num(p.rate), '2'), c(useShare ? num(p.share) / 100 : days(p.from, p.to) + ' days', useShare ? '%' : 't'), i === 0 ? c(C.rate[m].proj, '2', 'y', 1, ps.length) : null].filter((x) => x !== null)); }),
+      notes: [`Approved rates: HV ₹${f2(C.rate.hv.app)}/KG, LV ₹${f2(C.rate.lv.app)}/KG, Oil ₹${f2(C.rate.oil.app)}/L. FY ${PF} actual: HV ₹${f2(C.rate.hv.prev)}, LV ₹${f2(C.rate.lv.prev)}, Oil ₹${f2(C.rate.oil.prev)}.`] });
+    // 9 Capex
+    if (C.cap.length) out.push({ key: 'capex', name: 'New transformers', title: 'Purchase of New Transformers against Uneconomical Transformers', unit: 'Cost in ₹ Lakh', widths: [14, 18, 14, 14, 14, 16, 16],
+      head: [[c('Capacity (KVA)'), c(`Transformers having loss more than ${num(D.capex.lossPct)}%`), c(`Required @${num(D.capex.reqPct)}%`), c('Last sanctioned'), c('Additional requirement'), c('Cost per transformer (₹)'), c('Total cost (₹ Lakh)')]],
+      rows: [...C.cap.map((r) => [c(r.kva), c(num(r.loss), '0'), c(r.req, '0'), c(num(r.last), '0'), c(num(r.add), '0', 'y'), c(num(r.cost), '0'), c(r.amt, '2', 'y')]),
+        [c('Total', 't', 't'), c(sum(C.cap.map((r) => r.loss)), '0', 't'), c(sum(C.cap.map((r) => r.req)), '0', 't'), c(sum(C.cap.map((r) => r.last)), '0', 't'), c(sum(C.cap.map((r) => r.add)), '0', 't'), c('', 't', 't'), c(sum(C.cap.map((r) => r.amt)), '2', 't')]],
+      notes: [`Capex requirement ₹${f2(C.capT)} Cr.`] });
+    // 10 MIS
+    const mis = (D.mis.rows || []).filter((r) => r.cap);
+    if (mis.length) { const Y = D.mis.years || []; const tt = Y.map((_, j) => sum(mis.map((r) => num(r.v[j]))));
+      out.push({ key: 'mis', name: 'Damage MIS', title: 'Damage Transformer MIS (same period, year-wise)', unit: 'Nos.', widths: [18, ...Y.map(() => 16), 16],
+        head: [[c('Capacity'), ...Y.map((y) => c(y)), c(`% change (${Y[0] || ''} to ${Y[Y.length - 1] || ''})`)]],
+        rows: [...mis.map((r) => [c(r.cap, 't', 'l'), ...Y.map((_, j) => c(num(r.v[j]), '0', j === Y.length - 1 ? 'y' : '')), c(num(r.v[0]) ? num(r.v[Y.length - 1]) / num(r.v[0]) - 1 : 0, '%', 'c')]),
+          [c('Total', 't', 't'), ...tt.map((v) => c(v, '0', 't')), c(tt[0] ? tt[tt.length - 1] / tt[0] - 1 : 0, '%', 't')]] }); }
+    return out;
+  }
+  const fmtCell = (x) => (x.v === '' || x.v == null ? '' : x.f === '0' ? f0(x.v) : x.f === '2' ? f2(x.v) : x.f === '%' ? pc(x.v) : esc(String(x.v)));
+  function sheetHTML(s, D, pageBreak) {
+    const td = (x, tag) => { const cls = [x.k === 'l' ? 'l' : '', x.k === 't' ? 'tt' : '', x.k === 'y' ? 'yy' : '', x.k === 's' ? 'ss' : '', x.k === 'h' ? 'hh' : '', x.k === 'c' && num(x.v) !== 0 ? (num(x.v) > 0 ? 'up' : 'dn') : ''].filter(Boolean).join(' ');
+      return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}${cls ? ` class="${cls}"` : ''}>${fmtCell(x)}</${tag}>`; };
+    return `<div class="bud-sheet"${pageBreak ? ' style="page-break-before:always;break-before:page"' : ''}>
+      <div class="bs-org">Electricity Workshop Circle, PuVVNL, Varanasi</div>
+      <div class="bs-t">${esc(s.title)}</div><div class="bs-u">${esc(s.unit || '')}</div>
+      <table><thead>${s.head.map((r) => `<tr>${r.map((x) => td(x, 'th')).join('')}</tr>`).join('')}</thead>
+      <tbody>${s.rows.map((r) => `<tr>${r.map((x) => td(x, x.k === 'h' ? 'th' : 'td')).join('')}</tr>`).join('')}</tbody></table>
+      ${(s.notes || []).map((t) => `<div class="bs-n">${esc(t)}</div>`).join('')}<div class="bs-sig">Superintending Engineer<br>Electricity Workshop Circle, PuVVNL, Varanasi</div></div>`;
+  }
+
+  /* ----------------------------- Excel (styled) ----------------------------- */
+  const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });
+  async function excel(D, C, list) {
+    if (!window.ExcelJS) await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+    const wb = new window.ExcelJS.Workbook(); wb.creator = 'SE Workshop PuVVNL';
+    const COL = { head: 'FFFFD2B8', title: 'FFC75233', tot: 'FFFFE9DA', y: 'FFFFF2CC', s: 'FFF3ECF9', ink: 'FF4A2A24', b: 'FF8C6A60' };
+    const bd = { style: 'thin', color: { argb: COL.b } }; const border = { top: bd, left: bd, bottom: bd, right: bd };
+    list.forEach((s) => {
+      const ws = wb.addWorksheet(s.name.slice(0, 31), { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } }, views: [{ showGridLines: false }] });
+      const W = s.widths.length; ws.columns = s.widths.map((w) => ({ width: w }));
+      const put = (r, txt, size, bold, color, fill) => { ws.mergeCells(r, 1, r, W); const x = ws.getCell(r, 1); x.value = txt; x.font = { name: 'Cambria', size, bold, color: { argb: color } }; x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; if (fill) x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }; };
+      put(1, 'PURVANCHAL VIDYUT VITRAN NIGAM LIMITED · Electricity Workshop Circle, Varanasi', 10, true, COL.ink);
+      put(2, s.title, 14, true, COL.title); ws.getRow(2).height = 24;
+      put(3, s.unit || '', 9, false, COL.b);
+      let r = 5; const occ = {};
+      const write = (rows, isHead) => rows.forEach((row) => {
+        let col = 1;
+        row.forEach((x) => {
+          while (occ[r + ':' + col]) col++;
+          const cs = x.cs || 1, rs = x.rs || 1;
+          for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) occ[(r + i) + ':' + (col + j)] = 1;
+          if (cs > 1 || rs > 1) ws.mergeCells(r, col, r + rs - 1, col + cs - 1);
+          const cell = ws.getCell(r, col);
+          const isNum = typeof x.v === 'number' && x.f !== 't';
+          cell.value = x.v === '' || x.v == null ? null : isNum ? (x.f === '0' ? Math.round(x.v) : x.f === '%' ? Math.round(x.v * 1e6) / 1e6 : Math.round(x.v * 100) / 100) : String(x.v);
+          if (isNum && x.f) cell.numFmt = x.f === '0' ? '#,##0' : x.f === '%' ? '0.00%' : '#,##0.00';
+          const head = isHead || x.k === 'h'; const tot = x.k === 't';
+          cell.font = { name: 'Calibri', size: 10.5, bold: head || tot, color: { argb: x.k === 'c' && isNum && x.v > 0 ? 'FFB42318' : x.k === 'c' && isNum && x.v < 0 ? 'FF2E7D62' : COL.ink } };
+          cell.alignment = { horizontal: x.k === 'l' || (!isNum && !head && String(x.v).length > 18) ? 'left' : 'center', vertical: 'middle', wrapText: true };
+          const fill = head ? COL.head : tot ? COL.tot : x.k === 'y' ? COL.y : x.k === 's' ? COL.s : null;
+          if (fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
+          for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) ws.getCell(r + i, col + j).border = border;
+          col += cs;
+        });
+        const long = Math.max(0, ...row.map((x) => (typeof x.v === 'string' ? x.v.length / Math.max(1, (x.cs || 1)) : 0)));
+        ws.getRow(r).height = isHead ? 32 : long > 45 ? 32 : 20; r++;
+      });
+      write(s.head, true); write(s.rows, false);
+      (s.notes || []).forEach((t) => { r++; ws.mergeCells(r, 1, r, W); const x = ws.getCell(r, 1); x.value = t; x.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: COL.b } }; x.alignment = { wrapText: true }; });
+      r += 2; ws.mergeCells(r, Math.max(1, W - 4), r, W); const sgc = ws.getCell(r, Math.max(1, W - 4)); sgc.value = 'Superintending Engineer\nElectricity Workshop Circle, PuVVNL, Varanasi'; sgc.font = { name: 'Calibri', size: 10, bold: true }; sgc.alignment = { horizontal: 'right', wrapText: true }; ws.getRow(r).height = 30;
+    });
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = A.safeName(`Workshop Budget FY ${D.fy}${list.length === 1 ? ' ' + list[0].name : ''}`) + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  // several sheets → one landscape page each, every sheet fitted to its page
+  async function pdfPages(list, filename) {
+    const cv = [];
+    for (const h of list) {
+      const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;background:#fff;z-index:-1;pointer-events:none';
+      host.innerHTML = h; document.body.appendChild(host); const el = host.firstElementChild; el.style.boxSizing = 'border-box'; el.style.padding = '18px 22px';
+      let W = 1100; const ratio = (297 - 16) / (210 - 16);
+      for (let k = 0; k < 5; k++) { host.style.width = W + 'px'; el.style.width = W + 'px'; const want = Math.round(Math.min(1100, Math.max(900, el.scrollHeight * ratio))); if (Math.abs(want - W) < 15) break; W = want; }
+      host.style.width = W + 'px'; el.style.width = W + 'px';
+      try { window.scrollTo(0, 0); cv.push(await window.html2pdf().set({ margin: 0, jsPDF: { unit: 'px', format: [W, 3000], orientation: 'portrait', hotfixes: ['px_scaling'] }, html2canvas: { scale: 2, scrollX: 0, scrollY: 0, x: 0, y: 0, width: W, windowWidth: W, backgroundColor: '#ffffff' } }).from(el).toCanvas().get('canvas')); } finally { host.remove(); }
+    }
+    const blank = document.createElement('div'); blank.innerHTML = '<div style="width:10px;height:10px"></div>';
+    const pdf = await window.html2pdf().set({ margin: 0, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' } }).from(blank.firstElementChild).toPdf().get('pdf');
+    const M = 8, PW = 297 - 2 * M, PH = 210 - 2 * M;
+    cv.forEach((c, i) => {
+      if (i > 0) pdf.addPage('a4', 'landscape'); else pdf.setPage(1);
+      const k = Math.min(PW / c.width, PH / c.height); const w = c.width * k, h = c.height * k;
+      pdf.addImage(c.toDataURL('image/jpeg', 0.95), 'JPEG', M + (PW - w) / 2, M, w, h);
+    });
+    pdf.save(filename);
+  }
+
+  /* ----------------------------- BOD presentation (PptxGenJS) ----------------------------- */
+  const SLIDES = [
+    ['cover', 'Cover — revised budget proposal'], ['ask', 'Additional requirement and the three drivers'], ['fail', 'Failures: previous year vs approved vs projected'],
+    ['kva', 'Repairs by capacity (KVA)'], ['matprev', `Material cost: previous year vs projected`], ['head', 'Head-wise budget: approved vs revised'],
+    ['wf', 'Approved → revised: volume and rate'], ['matapp', 'Material: approved vs projected'], ['rates', 'Rate change: approved vs projected rates'],
+    ['repair', 'Repair operations cost'], ['norms', 'Standard consumption vs net purchase'], ['mis', 'Damage trend (MIS)'], ['capex', 'New transformers against uneconomical ones (capex)'], ['approve', 'Approval sought from the Board'],
+  ];
+  const PAL = { ink: '4A2A24', mute: '85635A', acc: 'C75233', peach: 'FFD2B8', peachL: 'FFE9DA', peachD: 'F4A582', mint: 'D3EBE2', mintD: '7FB8A4', lav: 'E6DDF3', lavD: 'B7A4D6', butter: 'FBEBB8', butterD: 'E8C766', green: '2E7D62', line: 'E9D8CF' };
+  async function ppt(D, C, sel) {
+    if (!window.PptxGenJS) await loadScript('https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js');
+    const px = new window.PptxGenJS(); px.layout = 'LAYOUT_16x9'; px.title = D.title; px.company = 'PuVVNL';
+    const S = px.ShapeType; const HF = 'Cambria', BF = 'Calibri';
+    const F = D.fy, PF = D.prevFy; const add = C.tot.proj - C.tot.app; const cr = (v) => '₹' + f2(v);
+    let no = 0;
+    const base = (title, sub) => {
+      const s = px.addSlide(); no++; s.background = { color: 'FFFFFF' };
+      if (title) s.addText(title, { x: 0.45, y: 0.28, w: 9.1, h: 0.55, fontFace: HF, fontSize: 24, bold: true, color: PAL.ink });
+      if (sub) s.addText(sub, { x: 0.45, y: 0.8, w: 9.1, h: 0.3, fontFace: BF, fontSize: 11, color: PAL.mute });
+      s.addShape(S.line, { x: 0.45, y: 5.18, w: 9.1, h: 0, line: { color: PAL.line, width: 0.75 } });
+      s.addText(`PuVVNL  |  Transformer Repair Workshops: Budget FY ${F}  |  ₹ Crore unless stated`, { x: 0.45, y: 5.2, w: 8, h: 0.28, fontFace: BF, fontSize: 8, color: PAL.mute });
+      s.addText(String(no), { x: 9.05, y: 5.2, w: 0.5, h: 0.28, fontFace: BF, fontSize: 8, color: PAL.mute, align: 'right' });
+      return s;
+    };
+    const card = (s, x, y, w, h, fill, big, small, bigColor, label) => {
+      s.addShape(S.roundRect, { x, y, w, h, fill: { color: fill }, line: { color: fill }, rectRadius: 0.08 });
+      let yy = y + 0.12;
+      if (label) { s.addText(label, { x: x + 0.15, y: yy, w: w - 0.3, h: 0.25, fontFace: BF, fontSize: 8, bold: true, color: PAL.mute, charSpacing: 1 }); yy += 0.25; }
+      s.addText(big, { x: x + 0.15, y: yy, w: w - 0.3, h: 0.5, fontFace: HF, fontSize: 22, bold: true, color: bigColor || PAL.acc, valign: 'top' });
+      if (small) s.addText(small, { x: x + 0.15, y: yy + 0.5, w: w - 0.3, h: h - (yy - y) - 0.6, fontFace: BF, fontSize: 9.5, color: PAL.ink, valign: 'top' });
+    };
+    const tbl = (s, rows, opt) => {
+      const hdr = { bold: true, fill: { color: PAL.peachD }, color: PAL.ink };
+      s.addTable(rows.map((r, i) => r.map((v, j) => {
+        const o = typeof v === 'object' && v !== null && !Array.isArray(v) ? v : { text: String(v ?? '') };
+        return { text: o.text, options: { fontFace: BF, fontSize: opt.fs || 9, color: PAL.ink, align: j === 0 ? 'left' : 'center', valign: 'middle', ...(i === 0 ? hdr : {}), ...(o.tot ? { bold: true, fill: { color: PAL.peachL } } : {}), ...(o.hl ? { fill: { color: 'FFF2CC' }, bold: true } : {}), ...(o.color ? { color: o.color } : {}) } };
+      })), { x: opt.x, y: opt.y, w: opt.w, colW: opt.colW, border: { type: 'solid', pt: 0.5, color: 'E3CFC4' }, rowH: opt.rowH || 0.28 });
+    };
+    const chartBase = { fontFace: BF, catAxisLabelFontSize: 9, valAxisLabelFontSize: 8, dataLabelFontSize: 8, dataLabelColor: PAL.ink, catAxisLabelColor: PAL.ink, valAxisLabelColor: PAL.mute, valGridLine: { color: 'F1E4DC', size: 0.5 }, catGridLine: { style: 'none' }, legendFontSize: 9, legendColor: PAL.ink };
+    const on = (k) => sel.includes(k);
+    const failPct = C.dT.app ? C.dT.proj / C.dT.app - 1 : 0;
+    const ratePct = (m) => (C.rate[m].app ? C.rate[m].proj / C.rate[m].app - 1 : 0);
+
+    if (on('cover')) {
+      const s = px.addSlide(); no++; s.background = { color: PAL.peach };
+      s.addShape(S.ellipse, { x: 6.2, y: -1.2, w: 4.6, h: 4.6, fill: { color: PAL.peachL }, line: { color: PAL.peachL } });
+      s.addShape(S.ellipse, { x: 8.6, y: 0.15, w: 0.7, h: 0.7, fill: { color: PAL.mint }, line: { color: PAL.mint } });
+      s.addShape(S.ellipse, { x: 7.9, y: 3.7, w: 1.6, h: 1.6, fill: { color: PAL.peachD }, line: { color: PAL.peachD } });
+      s.addShape(S.ellipse, { x: 6.5, y: 4.1, w: 0.9, h: 0.9, fill: { color: PAL.lav }, line: { color: PAL.lav } });
+      s.addText(D.deck.org || '', { x: 0.5, y: 0.35, w: 6, h: 0.3, fontFace: BF, fontSize: 9, bold: true, color: PAL.acc, charSpacing: 2 });
+      s.addText(add >= 0 ? 'Revised Budget Proposal' : 'Budget Proposal', { x: 0.5, y: 0.9, w: 5.4, h: 1.2, fontFace: HF, fontSize: 34, bold: true, color: PAL.ink, valign: 'top' });
+      s.addText(`Transformer Repair Workshops, FY ${F}`, { x: 0.5, y: 2.1, w: 5.4, h: 0.4, fontFace: HF, fontSize: 15, color: PAL.ink });
+      s.addText(`Request for ${add >= 0 ? 'additional ' : ''}budget approval from the ${D.deck.to || 'Board of Directors'}.`, { x: 0.5, y: 2.55, w: 5.2, h: 0.5, fontFace: BF, fontSize: 11, color: PAL.ink });
+      s.addText([{ text: 'Presented by:', options: { bold: true, breakLine: true } }, { text: D.deck.presenter || '', options: { bold: true, breakLine: true } }, { text: D.deck.date ? fd(D.deck.date) : fd(today()) }], { x: 0.5, y: 3.6, w: 5, h: 1.1, fontFace: HF, fontSize: 14, color: PAL.ink });
+      s.addShape(S.roundRect, { x: 6.1, y: 1.0, w: 3.2, h: 1.75, fill: { color: 'FFFFFF' }, line: { color: 'FFFFFF' }, rectRadius: 0.08 });
+      s.addText(add >= 0 ? 'ADDITIONAL REQUIREMENT' : 'TOTAL BUDGET', { x: 6.3, y: 1.1, w: 2.9, h: 0.3, fontFace: BF, fontSize: 9, bold: true, color: PAL.mute, charSpacing: 2 });
+      s.addText(`₹${f2(add >= 0 ? add : C.tot.proj)} Cr`, { x: 6.3, y: 1.4, w: 2.9, h: 0.6, fontFace: HF, fontSize: 30, bold: true, color: PAL.acc });
+      s.addText(`over the approved ₹${f2(C.tot.app)} Cr, taking FY ${F} to ₹${f2(C.tot.proj)} Cr`, { x: 6.3, y: 2.0, w: 2.9, h: 0.6, fontFace: BF, fontSize: 10, color: PAL.ink });
+    }
+    if (on('ask')) {
+      const s = base(`${add >= 0 ? 'Additional' : 'Saving of'} ₹${f2(Math.abs(add))} Cr ${add >= 0 ? 'needed' : ''} in FY ${F}`);
+      card(s, 0.45, 1.05, 2.9, 1.45, 'FFFFFF', cr(C.tot.app), 'Crore', PAL.acc, 'APPROVED BUDGET');
+      card(s, 3.55, 1.05, 2.9, 1.45, 'FFFFFF', cr(C.tot.proj), 'Crore', PAL.acc, 'REVISED REQUIREMENT');
+      card(s, 6.65, 1.05, 2.9, 1.45, PAL.peachD, (add >= 0 ? '+' : '−') + cr(Math.abs(add)), 'Crore', 'FFFFFF', 'ADDITIONAL ASK');
+      [[PAL.mint, 'Failures', `${f0(C.dT.proj)} DTs now projected against ${f0(C.dT.app)} in the approved budget (${sg(failPct * 100, (v) => v.toFixed(0))}%)`],
+        [PAL.lav, 'Rates', `HV wire ${sg(ratePct('hv') * 100, (v) => v.toFixed(0))}%, LV strip ${sg(ratePct('lv') * 100, (v) => v.toFixed(0))}% and transformer oil ${sg(ratePct('oil') * 100, (v) => v.toFixed(0))}% over approved rates`],
+        [PAL.butter, 'Repair cost', `Repair and outsourced cost of ₹${f2(C.repair.proj)} Cr against ₹${f2(C.repair.app)} Cr approved`]].forEach(([fill, h, t], i) => {
+        const x = 0.45 + i * 3.1; s.addShape(S.roundRect, { x, y: 2.75, w: 2.9, h: 2.2, fill: { color: fill }, line: { color: fill }, rectRadius: 0.08 });
+        s.addShape(S.ellipse, { x: x + 0.15, y: 2.92, w: 0.36, h: 0.36, fill: { color: PAL.ink }, line: { color: PAL.ink } });
+        s.addText(String(i + 1), { x: x + 0.15, y: 2.92, w: 0.36, h: 0.36, fontFace: BF, fontSize: 11, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle' });
+        s.addText(h, { x: x + 0.6, y: 2.9, w: 2.2, h: 0.4, fontFace: HF, fontSize: 14, bold: true, color: PAL.ink });
+        s.addText(t, { x: x + 0.15, y: 3.4, w: 2.6, h: 1.4, fontFace: BF, fontSize: 10.5, color: PAL.ink, valign: 'top' });
+      });
+    }
+    if (on('fail')) {
+      const s = base(`Failures ${failPct >= 0 ? 'run ' + (failPct * 100).toFixed(0) + '% above' : 'are ' + (-failPct * 100).toFixed(0) + '% below'} the approved basis`);
+      s.addShape(S.roundRect, { x: 0.45, y: 1.0, w: 6.0, h: 4.0, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+      s.addText('Distribution transformers damaged / repaired (nos.)', { x: 0.6, y: 1.05, w: 5.6, h: 0.3, fontFace: BF, fontSize: 10, bold: true, color: PAL.ink });
+      s.addChart(px.ChartType.bar, [{ name: 'DTs', labels: [`FY ${PF}`, `FY ${F} approved`, `FY ${F} projected`], values: [C.dT.prev, C.dT.app, C.dT.proj] }],
+        { ...chartBase, x: 0.6, y: 1.35, w: 5.7, h: 3.55, barDir: 'col', chartColors: [PAL.peachD, PAL.lavD, PAL.acc], showValue: true, dataLabelFormatCode: '#,##0', valAxisHidden: true, barGapWidthPct: 70, varyColors: true });
+      card(s, 6.65, 1.0, 2.9, 1.25, PAL.peachL, pc(C.dT.prev ? C.dT.app / C.dT.prev : 0).replace('.00', ''), `Approved provision as a share of FY ${PF} failures`);
+      card(s, 6.65, 2.37, 2.9, 1.25, PAL.lav, sg((C.dT.prev ? C.dT.proj / C.dT.prev - 1 : 0) * 100, (v) => v.toFixed(0)) + '%', `Projected FY ${F} failures vs FY ${PF} (${f0(Math.abs(C.dT.proj - C.dT.prev))} ${C.dT.proj < C.dT.prev ? 'fewer' : 'more'} DTs)`);
+      card(s, 6.65, 3.74, 2.9, 1.25, PAL.mint, sg(C.dT.proj - C.dT.app, f0), `DTs above the approved basis (${sg(failPct * 100, (v) => v.toFixed(0))}%)`);
+    }
+    if (on('kva')) {
+      const idx = D.kva.map((k, i) => i).filter((i) => C.dmg.proj[i] || C.dmg.prev[i]);
+      const top = [...idx].sort((a, b) => C.dmg.proj[b] - C.dmg.proj[a]).slice(0, 3); const topSh = C.dT.proj ? sum(top.map((i) => C.dmg.proj[i])) / C.dT.proj : 0;
+      const s = base(`Three ratings drive ${(topSh * 100).toFixed(0)}% of repair volume`);
+      s.addShape(S.roundRect, { x: 0.45, y: 1.0, w: 6.0, h: 4.0, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+      s.addText('DTs by capacity (KVA)', { x: 0.6, y: 1.05, w: 5.6, h: 0.3, fontFace: BF, fontSize: 10, bold: true, color: PAL.ink });
+      s.addChart(px.ChartType.bar, [{ name: `FY ${F} projected`, labels: idx.map((i) => String(D.kva[i])), values: idx.map((i) => C.dmg.proj[i]) }, { name: `FY ${PF}`, labels: idx.map((i) => String(D.kva[i])), values: idx.map((i) => C.dmg.prev[i]) }],
+        { ...chartBase, x: 0.6, y: 1.35, w: 5.7, h: 3.55, barDir: 'bar', chartColors: [PAL.acc, PAL.peachD], showValue: true, dataLabelFormatCode: '#,##0', showLegend: true, legendPos: 't', valAxisHidden: true, catAxisOrientation: 'maxMin', barGapWidthPct: 40, dataLabelFontSize: 7 });
+      card(s, 6.65, 1.0, 2.9, 1.9, PAL.peachL, (topSh * 100).toFixed(0) + '%', `of projected repairs are ${top.map((i) => D.kva[i]).join(', ')} KVA transformers`);
+      const t0 = top[0]; card(s, 6.65, 3.05, 2.9, 1.9, PAL.mint, (C.dT.proj ? (C.dmg.proj[t0] / C.dT.proj) * 100 : 0).toFixed(0) + '%', `${D.kva[t0]} KVA alone: ${f0(C.dmg.proj[t0])} DTs, the single largest category`);
+    }
+    const matTable = (s, base_, lbl) => {
+      const bq = base_ === 'prev' ? D.prevQty : D.approvedQty; const V = base_ === 'prev' ? C.vPrev : C.vApp;
+      const rows = [['Material', `Qty ${lbl}`, `Qty FY ${F}`, 'Qty chg', `Rate ${lbl}`, `Rate FY ${F}`, 'Rate chg', `Cost ${lbl}`, `Cost FY ${F}`, 'Cost chg'],
+        ...MATS.map(([m, l, u, ru]) => [`${l} (${u}, ₹/${ru})`, f2(num(bq[m])), f2(C.qty[m]), pc(num(bq[m]) ? C.qty[m] / num(bq[m]) - 1 : 0), f2(C.rate[m][base_]), f2(C.rate[m].proj), pc(C.rate[m][base_] ? C.rate[m].proj / C.rate[m][base_] - 1 : 0), f2(C.mat[base_][m]), { text: f2(C.mat.proj[m]), hl: 1 }, sg(C.mat.proj[m] - C.mat[base_][m])]),
+        ['Insulating (L.S.)', '–', '–', '–', '–', '–', '–', f2(C.ins[base_]), { text: f2(C.ins.proj), hl: 1 }, sg(C.ins.proj - C.ins[base_])],
+        [{ text: 'Total material', tot: 1 }, { text: '', tot: 1 }, { text: '', tot: 1 }, { text: '', tot: 1 }, { text: '', tot: 1 }, { text: '', tot: 1 }, { text: '', tot: 1 }, { text: f2(V.base), tot: 1 }, { text: f2(C.matT.proj), tot: 1 }, { text: sg(V.net), tot: 1 }]];
+      tbl(s, rows, { x: 0.45, y: 1.2, w: 9.1, colW: [1.9, 0.8, 0.8, 0.7, 0.8, 0.8, 0.7, 0.85, 0.85, 0.9], fs: 8.5 });
+      card(s, 0.45, 3.55, 2.9, 1.45, PAL.peachL, sg(V.rateEff) + ' Cr', `Rate effect (${sg(V.base ? (V.rateEff / V.base) * 100 : 0, (v) => v.toFixed(0))}%): ${lbl} quantity at FY ${F} rates`);
+      card(s, 3.55, 3.55, 2.9, 1.45, PAL.mint, sg(V.qtyEff) + ' Cr', `Quantity effect (${sg(V.base ? (V.qtyEff / V.base) * 100 : 0, (v) => v.toFixed(0))}%): FY ${F} quantity at ${lbl} rates`);
+      card(s, 6.65, 3.55, 2.9, 1.45, PAL.lav, sg(V.net) + ' Cr', `Net change (${sg(V.base ? (V.net / V.base) * 100 : 0, (v) => v.toFixed(0))}%): ₹${f2(V.base)} Cr to ₹${f2(C.matT.proj)} Cr`);
+    };
+    if (on('matprev')) matTable(base(`Material cost: FY ${PF} vs FY ${F}`, `Actual FY ${PF} compared with projected FY ${F} (${f0(C.dT.proj)} DTs vs ${f0(C.dT.prev)} DTs)`), 'prev', PF);
+    if (on('head')) {
+      const s = base('Head-wise budget: approved vs revised');
+      const r = (l, a, b) => [l, f2(a), { text: f2(b), hl: 1 }, sg(b - a), a ? sg((b / a - 1) * 100, (v) => v.toFixed(1)) + '%' : '–'];
+      tbl(s, [['Head', 'Approved', 'Revised', 'Increase', '% rise'], r('HV wire', C.mat.app.hv, C.mat.proj.hv), r('LV strip', C.mat.app.lv, C.mat.proj.lv), r('Transformer oil', C.mat.app.oil, C.mat.proj.oil), r('Insulating materials', C.ins.app, C.ins.proj),
+        r('Repair & outsourced agencies', C.repair.app, C.repair.proj), r('Sheds & T&P', C.B.app, C.B.proj),
+        [{ text: 'Total', tot: 1 }, { text: f2(C.tot.app), tot: 1 }, { text: f2(C.tot.proj), tot: 1 }, { text: sg(add), tot: 1 }, { text: C.tot.app ? sg((C.tot.proj / C.tot.app - 1) * 100, (v) => v.toFixed(1)) + '%' : '', tot: 1 }]], { x: 0.45, y: 1.05, w: 9.1, colW: [3.5, 1.4, 1.4, 1.4, 1.4], fs: 10.5, rowH: 0.42 });
+      s.addText(`₹ Crore. Revised figures are based on ${f0(C.dT.proj)} DTs (approved: ${f0(C.dT.app)}). Figures may not add exactly due to rounding.`, { x: 0.45, y: 4.75, w: 9.1, h: 0.3, fontFace: BF, fontSize: 9, italic: true, color: PAL.mute });
+    }
+    if (on('wf')) {
+      const volSh = add ? C.volEff / (C.volEff + C.rateEff) : 0;
+      const s = base(`Volume drives ${(Math.abs(volSh) * 100).toFixed(0)}% of the change`);
+      s.addShape(S.roundRect, { x: 0.45, y: 1.0, w: 6.0, h: 4.0, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+      const vals = [C.tot.app, C.volEff, C.rateEff, C.tot.proj]; let mx = Math.max(C.tot.app, C.tot.proj, C.tot.app + Math.max(0, C.volEff), C.tot.app + C.volEff + Math.max(0, C.rateEff)) || 1;
+      const y0 = 4.45, H = 2.85, bw = 0.95, xs = [0.9, 2.25, 3.6, 4.95]; const yv = (v) => y0 - (v / mx) * H;
+      const bars = [[0, C.tot.app, PAL.peachD, cr(C.tot.app), 'Approved'], [C.tot.app, C.tot.app + C.volEff, PAL.lavD, sg(C.volEff), 'Higher failures'], [C.tot.app + C.volEff, C.tot.proj, PAL.acc, sg(C.rateEff), 'Rate revision'], [0, C.tot.proj, PAL.peach, cr(C.tot.proj), 'Revised']];
+      bars.forEach(([a, b, col, lab, cat], i) => { const top = yv(Math.max(a, b)), h = Math.max(0.02, Math.abs(yv(a) - yv(b)));
+        s.addShape(S.rect, { x: xs[i], y: top, w: bw, h, fill: { color: col }, line: { color: col } });
+        s.addText(lab, { x: xs[i] - 0.2, y: top - 0.32, w: bw + 0.4, h: 0.3, fontFace: HF, fontSize: 12, bold: true, color: PAL.ink, align: 'center' });
+        s.addText(cat, { x: xs[i] - 0.25, y: y0 + 0.05, w: bw + 0.5, h: 0.3, fontFace: BF, fontSize: 9, bold: true, color: PAL.ink, align: 'center' }); });
+      s.addShape(S.line, { x: 0.7, y: y0, w: 5.5, h: 0, line: { color: PAL.line, width: 1 } });
+      s.addText('₹ Crore', { x: 0.6, y: 1.05, w: 2, h: 0.3, fontFace: BF, fontSize: 9, color: PAL.mute }); void vals;
+      card(s, 6.65, 1.0, 2.9, 1.25, PAL.lav, `${sg(C.volEff)} Cr`, `Higher failures: ${f0(C.dT.proj)} vs ${f0(C.dT.app)} DTs, priced at the approved rates`, PAL.ink);
+      card(s, 6.65, 2.37, 2.9, 1.25, PAL.peachL, `${sg(C.rateEff)} Cr`, `Rate revision: HV ₹${f0(C.rate.hv.app)}→${f0(C.rate.hv.proj)}/kg, LV ₹${f0(C.rate.lv.app)}→${f0(C.rate.lv.proj)}/kg, oil ₹${f0(C.rate.oil.app)}→${f0(C.rate.oil.proj)}/L`, PAL.ink);
+      card(s, 6.65, 3.74, 2.9, 1.25, PAL.peach, `${sg(add)} Cr`, `Approved ₹${f2(C.tot.app)} Cr ${add >= 0 ? 'rises' : 'falls'} to ₹${f2(C.tot.proj)} Cr`, PAL.ink);
+    }
+    if (on('matapp')) matTable(base('Material: quantity and rates vs approved', `Approved FY ${F} compared with projected FY ${F}`), 'app', 'approved');
+    if (on('rates')) {
+      const s = base('Commodity rates: approved vs projected');
+      MATS.forEach(([m, l, u, ru], i) => {
+        const x = 0.45 + i * 3.1; s.addShape(S.roundRect, { x, y: 1.0, w: 2.9, h: 3.2, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+        s.addText(l, { x: x + 0.1, y: 1.05, w: 2.7, h: 0.35, fontFace: HF, fontSize: 13, bold: true, color: PAL.ink, align: 'center' });
+        s.addChart(px.ChartType.bar, [{ name: 'Rate', labels: ['Approved', 'Projected'], values: [C.rate[m].app, C.rate[m].proj] }], { ...chartBase, x: x + 0.1, y: 1.4, w: 2.7, h: 2.7, barDir: 'col', chartColors: [PAL.lavD, PAL.acc], varyColors: true, showValue: true, dataLabelFormatCode: '#,##0.00', valAxisHidden: true, barGapWidthPct: 60 });
+        const fl = ratePct(m) >= 0 ? PAL.peachL : PAL.mint;
+        s.addShape(S.roundRect, { x, y: 4.3, w: 2.9, h: 0.75, fill: { color: fl }, line: { color: fl }, rectRadius: 0.08 });
+        s.addText(sg(ratePct(m) * 100, (v) => v.toFixed(2)) + '%', { x: x + 0.1, y: 4.3, w: 1.45, h: 0.75, fontFace: HF, fontSize: 18, bold: true, color: PAL.acc, valign: 'middle' });
+        s.addText(`₹${f2(C.rate[m].app)} → ₹${f2(C.rate[m].proj)} per ${ru}`, { x: x + 1.55, y: 4.3, w: 1.3, h: 0.75, fontFace: BF, fontSize: 9, color: PAL.ink, valign: 'middle' });
+      });
+    }
+    if (on('repair')) {
+      const s = base('Repair operations scale with volume');
+      const parts = [['Repair of DTs (10–630 KVA)', C.rcT.proj], ...(D.otherWorks || []).map((o) => [o.name, num(o.proj)])];
+      const cols = [PAL.acc, PAL.peachD, PAL.lavD, PAL.mintD, PAL.butterD, PAL.peach, PAL.lav];
+      s.addShape(S.roundRect, { x: 0.45, y: 1.0, w: 6.0, h: 2.9, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+      s.addChart(px.ChartType.doughnut, [{ name: 'Cost', labels: parts.map((p) => p[0]), values: parts.map((p) => Math.round(p[1] * 100) / 100) }], { x: 0.55, y: 1.05, w: 2.8, h: 2.8, holeSize: 62, chartColors: cols, showLegend: false, showValue: false, showPercent: false, dataLabelColor: 'FFFFFF' });
+      s.addText([{ text: cr(C.repair.proj), options: { fontSize: 15, bold: true, breakLine: true } }, { text: 'Crore', options: { fontSize: 9 } }], { x: 1.25, y: 2.1, w: 1.4, h: 0.7, fontFace: HF, color: PAL.ink, align: 'center' });
+      parts.forEach((p, i) => { const y = 1.25 + i * 0.48; s.addShape(S.ellipse, { x: 3.55, y: y + 0.08, w: 0.16, h: 0.16, fill: { color: cols[i] }, line: { color: cols[i] } });
+        s.addText(p[0], { x: 3.8, y, w: 1.9, h: 0.34, fontFace: BF, fontSize: 9, color: PAL.ink }); s.addText(f2(p[1]), { x: 5.6, y, w: 0.75, h: 0.34, fontFace: BF, fontSize: 9.5, bold: true, color: PAL.ink, align: 'right' }); });
+      card(s, 6.65, 1.0, 2.9, 2.9, PAL.peach, sg(C.repair.app ? (C.repair.proj / C.repair.app - 1) * 100 : 0, (v) => v.toFixed(0)) + '%', `₹${f2(C.repair.app)} Cr approved to ₹${f2(C.repair.proj)} Cr, in line with ${sg(failPct * 100, (v) => v.toFixed(0))}% DTs`);
+      card(s, 0.45, 4.0, 2.9, 1.05, PAL.mint, f0(C.dT.proj), 'DTs to be repaired across the workshops', PAL.ink);
+      const rr = D.kva.map((k, i) => (num(D.repairRate.prev[i]) ? num(D.repairRate.proj[i]) / num(D.repairRate.prev[i]) - 1 : null)).filter((v) => v !== null);
+      card(s, 3.55, 4.0, 2.9, 1.05, PAL.lav, rr.length ? `${sg(Math.min(...rr) * 100, (v) => v.toFixed(1))}% to ${sg(Math.max(...rr) * 100, (v) => v.toFixed(1))}%` : '–', `Per-DT repair rate revision over FY ${PF}, by rating`, PAL.ink);
+      card(s, 6.65, 4.0, 2.9, 1.05, PAL.butter, cr(C.B.proj) + ' Cr', 'Workshop refurbishment and T&P provision', PAL.ink);
+    }
+    if (on('norms')) {
+      const s = base('Estimate built on norms, with reuse built in');
+      s.addShape(S.roundRect, { x: 0.45, y: 1.0, w: 9.1, h: 2.4, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+      s.addText(`Standard consumption vs net purchase for ${f0(C.repT)} DTs`, { x: 0.6, y: 1.05, w: 8, h: 0.3, fontFace: BF, fontSize: 10, bold: true, color: PAL.ink });
+      const rows = [['HV wire', C.consT.hv / 1000, C.qty.hv, 'MT', PAL.acc], ['LV strip', C.consT.lv / 1000, C.qty.lv, 'MT', PAL.peachD], ['Transformer oil', C.consT.oil / 1000, C.qty.oil, 'KL', PAL.lavD]];
+      rows.forEach(([l, std, buy, u, col], i) => { const y = 1.5 + i * 0.6; const W = 5.2; const fr = std ? Math.min(1, buy / std) : 0;
+        s.addText(l, { x: 0.6, y, w: 1.7, h: 0.4, fontFace: BF, fontSize: 11, bold: true, color: PAL.ink });
+        s.addShape(S.rect, { x: 2.3, y: y + 0.05, w: W, h: 0.32, fill: { color: 'F3E9E3' }, line: { color: 'F3E9E3' } });
+        s.addShape(S.rect, { x: 2.3, y: y + 0.05, w: W * fr, h: 0.32, fill: { color: col }, line: { color: col } });
+        s.addText([{ text: `${f0(buy)} ${u}`, options: { bold: true, breakLine: true } }, { text: `of ${f0(std)} ${u} (${(fr * 100).toFixed(0)}%)`, options: { fontSize: 8 } }], { x: 7.65, y: y - 0.04, w: 1.8, h: 0.5, fontFace: BF, fontSize: 10.5, color: PAL.ink }); });
+      s.addText('Shaded bar: standard consumption. Coloured bar: net purchase after reuse and reclamation.', { x: 0.6, y: 3.05, w: 8.5, h: 0.3, fontFace: BF, fontSize: 8.5, italic: true, color: PAL.mute });
+      const i25 = D.kva.indexOf(25);
+      [[PAL.butter, 'Rating-wise norms', i25 >= 0 ? `Standard use per DT is fixed by rating, e.g. 25 KVA: ${num(D.std.hv[i25])} kg HV wire, ${num(D.std.lv[i25])} kg LV strip, ${num(D.std.oil[i25])} L oil` : 'Standard use per DT is fixed by rating'],
+        [PAL.peachL, 'Reuse and reclamation', `Purchase is limited to ${num(D.purchase.hv)}% of HV, ${num(D.purchase.lv)}% of LV and ${num(D.purchase.oil)}% of oil requirement`],
+        [PAL.lav, 'Oil for distribution', `Net oil includes ${f0(num(D.purchase.oilDist))} KL of fresh oil to be supplied to distribution`]].forEach(([fill, h, t], i) => {
+        const x = 0.45 + i * 3.1; s.addShape(S.roundRect, { x, y: 3.6, w: 2.9, h: 1.45, fill: { color: fill }, line: { color: fill }, rectRadius: 0.08 });
+        s.addText(h, { x: x + 0.15, y: 3.68, w: 2.6, h: 0.3, fontFace: HF, fontSize: 11.5, bold: true, color: PAL.ink }); s.addText(t, { x: x + 0.15, y: 4.0, w: 2.6, h: 1.0, fontFace: BF, fontSize: 9.5, color: PAL.ink, valign: 'top' }); });
+    }
+    const mis = (D.mis.rows || []).filter((r) => r.cap);
+    if (on('mis') && mis.length) {
+      const Y = D.mis.years; const tt = Y.map((_, j) => sum(mis.map((r) => num(r.v[j])))); const ch = tt[0] ? tt[tt.length - 1] / tt[0] - 1 : 0;
+      const s = base(`A steady ${ch <= 0 ? 'decline' : 'rise'} in transformer failures`, 'Damaged transformers in the same period of each year (MIS)');
+      s.addShape(S.roundRect, { x: 0.45, y: 1.15, w: 6.0, h: 3.85, fill: { color: 'FFFFFF' }, line: { color: PAL.line }, rectRadius: 0.05 });
+      s.addChart(px.ChartType.line, [{ name: 'Total', labels: Y, values: tt }], { ...chartBase, x: 0.6, y: 1.25, w: 5.7, h: 3.65, chartColors: [PAL.acc], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 8, showValue: true, dataLabelFormatCode: '#,##0', dataLabelPosition: 't', catAxisLabelFontSize: 8 });
+      card(s, 6.65, 1.15, 2.9, 1.2, PAL.peachL, sg(ch * 100, (v) => v.toFixed(2)) + '%', `Total failures, ${Y[0]} to ${Y[Y.length - 1]}`);
+      const best = mis.map((r) => ({ r, c: num(r.v[0]) ? num(r.v[Y.length - 1]) / num(r.v[0]) - 1 : 0 })).sort((a, b) => a.c - b.c);
+      card(s, 6.65, 2.47, 2.9, 1.2, PAL.mint, sg(best[0].c * 100, (v) => v.toFixed(2)) + '%', `${best[0].r.cap}: the largest reduction`);
+      if (best[1]) card(s, 6.65, 3.79, 2.9, 1.2, PAL.lav, sg(best[1].c * 100, (v) => v.toFixed(2)) + '%', `${best[1].r.cap}`);
+    }
+    if (on('capex') && C.cap.length) {
+      const s = base('Capex: new transformers against uneconomical ones', `Transformers with loss above ${num(D.capex.lossPct)}% cross the economical repair limit`);
+      tbl(s, [['KVA', `Loss >${num(D.capex.lossPct)}%`, `Required @${num(D.capex.reqPct)}%`, 'Last sanctioned', 'Additional', 'Cost / DT (₹)', 'Total (₹ Lakh)'],
+        ...C.cap.map((r) => [String(r.kva), f0(r.loss), f0(r.req), f0(r.last), { text: f0(r.add), hl: 1 }, f0(r.cost), f2(r.amt)]),
+        [{ text: 'Total', tot: 1 }, { text: f0(sum(C.cap.map((r) => r.loss))), tot: 1 }, { text: f0(sum(C.cap.map((r) => r.req))), tot: 1 }, { text: f0(sum(C.cap.map((r) => r.last))), tot: 1 }, { text: f0(sum(C.cap.map((r) => r.add))), tot: 1 }, { text: '', tot: 1 }, { text: f2(C.capT * 100), tot: 1 }]],
+      { x: 0.45, y: 1.2, w: 5.9, colW: [0.6, 0.85, 0.9, 0.9, 0.85, 0.9, 0.9], fs: 8.5, rowH: 0.3 });
+      const top = [...C.cap].sort((a, b) => b.amt - a.amt).slice(0, 4);
+      s.addChart(px.ChartType.doughnut, [{ name: 'Lakh', labels: top.map((r) => r.kva + ' KVA'), values: top.map((r) => Math.round(r.amt)) }], { x: 6.5, y: 1.15, w: 3.0, h: 2.6, holeSize: 55, chartColors: [PAL.acc, PAL.peachD, PAL.lavD, PAL.mintD], showLegend: true, legendPos: 'b', legendFontSize: 8, showPercent: true, dataLabelColor: 'FFFFFF', dataLabelFontSize: 8 });
+      card(s, 6.6, 3.85, 2.95, 1.2, PAL.peach, cr(C.capT) + ' Cr', `for ${f0(sum(C.cap.map((r) => r.add)))} new transformers`);
+    }
+    if (on('approve')) {
+      const s = px.addSlide(); no++; s.background = { color: PAL.peach };
+      s.addText('Approval sought from the Board', { x: 0.45, y: 0.3, w: 9, h: 0.6, fontFace: HF, fontSize: 26, bold: true, color: PAL.ink });
+      const pts = [`Approve ${add >= 0 ? 'an additional' : 'a revised'} budget of ₹${f2(Math.abs(add))} Cr for FY ${F}, ${add >= 0 ? 'raising' : 'bringing'} the total to ₹${f2(C.tot.proj)} Cr`,
+        `Approve the revised head-wise provision: ₹${f2(C.matT.proj - C.matT.app)} Cr ${C.matT.proj >= C.matT.app ? 'more' : 'less'} for materials and ₹${f2(C.repair.proj - C.repair.app)} Cr ${C.repair.proj >= C.repair.app ? 'more' : 'less'} for repair and outsourced cost`,
+        'Enable timely procurement of HV wire, LV strip and oil so that transformer repairs continue without interruption'];
+      pts.forEach((t, i) => { const y = 1.1 + i * 1.3; s.addShape(S.roundRect, { x: 0.45, y, w: 5.6, h: 1.15, fill: { color: 'FFFFFF' }, line: { color: 'FFFFFF' }, rectRadius: 0.08 });
+        s.addShape(S.ellipse, { x: 0.6, y: y + 0.32, w: 0.5, h: 0.5, fill: { color: PAL.acc }, line: { color: PAL.acc } });
+        s.addText(String(i + 1), { x: 0.6, y: y + 0.32, w: 0.5, h: 0.5, fontFace: BF, fontSize: 14, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle' });
+        s.addText(t, { x: 1.25, y: y + 0.1, w: 4.7, h: 0.95, fontFace: BF, fontSize: 11, color: PAL.ink, valign: 'middle' }); });
+      s.addShape(S.roundRect, { x: 6.3, y: 1.1, w: 3.25, h: 3.75, fill: { color: 'FFFFFF' }, line: { color: 'FFFFFF' }, rectRadius: 0.08 });
+      s.addText(add >= 0 ? 'ADDITIONAL REQUIREMENT' : 'REVISED BUDGET', { x: 6.45, y: 1.2, w: 3, h: 0.3, fontFace: BF, fontSize: 9, bold: true, color: PAL.mute, charSpacing: 2 });
+      s.addText(cr(Math.abs(add)), { x: 6.45, y: 1.5, w: 3, h: 0.65, fontFace: HF, fontSize: 30, bold: true, color: PAL.acc });
+      s.addText('Crore', { x: 6.45, y: 2.1, w: 3, h: 0.3, fontFace: BF, fontSize: 10, color: PAL.ink });
+      const mm = C.matT.proj - C.matT.app, rp = C.repair.proj - C.repair.app; const mx = Math.max(Math.abs(mm), Math.abs(rp), 0.01);
+      [['Materials', mm, PAL.lavD], ['Repair & outsourced', rp, PAL.peachD]].forEach(([l, v, col], i) => { const y = 2.7 + i * 0.95;
+        s.addText(l, { x: 6.45, y, w: 1.9, h: 0.3, fontFace: BF, fontSize: 10, color: PAL.ink }); s.addText(cr(v), { x: 8.3, y, w: 1.1, h: 0.3, fontFace: BF, fontSize: 10, bold: true, color: PAL.ink, align: 'right' });
+        s.addShape(S.rect, { x: 6.45, y: y + 0.35, w: 2.95, h: 0.18, fill: { color: PAL.peachL }, line: { color: PAL.peachL } });
+        s.addShape(S.rect, { x: 6.45, y: y + 0.35, w: (2.95 * Math.abs(v)) / mx, h: 0.18, fill: { color: col }, line: { color: col } }); });
+      s.addText(`PuVVNL  |  Transformer Repair Workshops: Budget FY ${F}  |  ₹ Crore unless stated`, { x: 0.45, y: 5.2, w: 8, h: 0.28, fontFace: BF, fontSize: 8, color: PAL.mute });
+      s.addText(String(no), { x: 9.05, y: 5.2, w: 0.5, h: 0.28, fontFace: BF, fontSize: 8, color: PAL.mute, align: 'right' });
+    }
+    await px.writeFile({ fileName: A.safeName(`Workshop Budget FY ${F} BOD`) + '.pptx' });
+  }
+
+  /* ----------------------------- page ----------------------------- */
+  P.budget = {
+    title: 'Budget',
+    async render(el, prm) {
+      const admin = A.isAdmin(); const tab = prm.tab || 'damage';
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions']];
+      let list = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
+      let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
+      let D = merge(cur ? cur.data : null);
+      let dirty = false;
+      const link = (t, id) => `#/budget?tab=${t}${id ? '&id=' + id : ''}`;
+      $('#ptools').innerHTML = `<select class="sel" id="bver" style="min-width:230px">${list.map((b) => `<option value="${b.id}" ${cur && b.id === cur.id ? 'selected' : ''}>FY ${esc(b.fy)} · R${b.version}${b.status === 'final' ? ' · Final' : ''} · ${esc(b.title || '')}</option>`).join('') || '<option value="">New budget</option>'}</select>
+        ${admin ? '<button class="btn" id="bsave">Save</button><button class="btn pri" id="brev">Save as revision</button>' : ''}`;
+      const inp = (path, v, w = 90, step = 'any', type = 'number') => `<input class="inp bi" data-p="${path}" type="${type}" step="${step}" value="${esc(v ?? '')}" style="width:${w}px;text-align:${type === 'number' ? 'right' : 'left'}" ${admin ? '' : 'disabled'}>`;
+      const pills = `<div class="pills" style="margin-bottom:12px">${TABS.map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="${link(k, cur && cur.id)}">${t}</a>`).join('')}</div>`;
+      const setP = (path, val) => { const ks = path.split('.'); let o = D; for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? Number(ks[i]) : ks[i]; if (o[k] == null) o[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; o = o[k]; } const lk = ks[ks.length - 1]; o[/^\d+$/.test(lk) ? Number(lk) : lk] = val; };
+      const C0 = () => compute(D);
+      const card = (lbl, v, sub, cls = '') => `<div class="kpi ${cls}"><div class="k">${lbl}</div><span class="v">${v}</span><div class="n">${sub || ''}</div></div>`;
+      const kpis = () => { const C = C0(); const add = C.tot.proj - C.tot.app; return `<div class="kpis bk" style="margin-bottom:14px">${card('Approved budget', '₹' + f2(C.tot.app) + ' Cr', `FY ${esc(D.fy)}`)}${card('Projected requirement', '₹' + f2(C.tot.proj) + ' Cr', `${f0(C.dT.proj)} DTs`)}${card('Additional requirement', (add >= 0 ? '+' : '−') + '₹' + f2(Math.abs(add)) + ' Cr', C.tot.app ? pc(add / C.tot.app) + ' over approved' : '', 'hot')}${card(`FY ${esc(D.prevFy)} actual`, '₹' + f2(C.tot.prev) + ' Cr', `${f0(C.dT.prev)} DTs`)}</div>`; };
+
+      function body() {
+        const K = D.kva; const C = C0();
+        if (tab === 'damage') {
+          const rowsD = [['prev', `Transformer damage FY ${D.prevFy} (actual)`], ['approved', `Transformer damage FY ${D.fy} (approved)`], ['projected', `Expected transformer damage FY ${D.fy}*`]];
+          return `${kpis()}<div class="panel"><div class="ph">Damage details <small>Nos.</small></div>
+            <div class="row" style="align-items:flex-end;margin-bottom:10px">
+              <label class="f">Financial year${inp('fy', D.fy, 110, '', 'text')}</label><label class="f">Previous year${inp('prevFy', D.prevFy, 110, '', 'text')}</label>
+              <label class="f" style="flex:1 1 280px">Title${inp('title', D.title, 360, '', 'text')}</label></div>
+            ${admin ? `<div class="row" style="align-items:flex-end;margin-bottom:12px"><label class="f" style="flex:1 1 520px">Paste damage rows from Excel<textarea class="inp" id="dpaste" rows="4" style="width:100%;font-family:monospace;font-size:12px"></textarea></label>
+              <label class="f">Paste into<select class="sel" id="dinto"><option value="auto">Match by row name</option><option value="prev">FY ${esc(D.prevFy)} row</option><option value="approved">Approved row</option><option value="projected">Projected row</option></select></label>
+              <button class="btn pri" id="dapply">Apply paste</button></div>` : ''}
+            <div class="tw"><table class="t bud-in"><thead><tr><th>Capacity KVA</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+              ${rowsD.map(([k, l]) => `<tr><th>${esc(l)}</th>${K.map((_, i) => `<td>${inp(`damage.${k}.${i}`, D.damage[k][i], 78)}</td>`).join('')}<td class="n"><b>${f0(sum(D.damage[k]))}</b></td></tr>`).join('')}
+              <tr class="tot"><th>% change (projected vs FY ${esc(D.prevFy)})</th>${K.map((_, i) => `<td class="n">${C.dmg.prev[i] ? pc(C.dmg.proj[i] / C.dmg.prev[i] - 1) : ''}</td>`).join('')}<td class="n"><b>${C.dT.prev ? pc(C.dT.proj / C.dT.prev - 1) : ''}</b></td></tr>
+              <tr class="tot"><th>% change (projected vs approved)</th>${K.map((_, i) => `<td class="n">${C.dmg.app[i] ? pc(C.dmg.proj[i] / C.dmg.app[i] - 1) : ''}</td>`).join('')}<td class="n"><b>${C.dT.app ? pc(C.dT.proj / C.dT.app - 1) : ''}</b></td></tr>
+              <tr><th>Expected repair DTs <span style="font-weight:400">(blank = ${num(D.repairPct)}% of damage)</span></th>${K.map((_, i) => `<td>${inp(`repairDT.${i}`, (D.repairDT || [])[i], 78)}</td>`).join('')}<td class="n"><b>${f0(C.repT)}</b></td></tr>
+            </tbody></table></div></div>
+            <div class="panel"><div class="ph">Damage MIS <small>same period of each year</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity</th>${(D.mis.years || []).map((y, j) => `<th>${inp(`mis.years.${j}`, y, 150, '', 'text')}</th>`).join('')}</tr></thead><tbody>
+              ${(D.mis.rows || []).map((r, i) => `<tr><th>${inp(`mis.rows.${i}.cap`, r.cap, 130, '', 'text')}</th>${(D.mis.years || []).map((_, j) => `<td>${inp(`mis.rows.${i}.v.${j}`, (r.v || [])[j], 100)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+              ${admin ? '<div class="row" style="margin-top:8px"><button class="btn sm" id="misadd">+ Row</button><button class="btn sm" id="misyr">+ Year</button></div>' : ''}</div>`;
+        }
+        if (tab === 'rates') {
+          const per = (m, l, u) => `<div class="panel"><div class="ph">${l} <small>₹ per ${u}</small></div>
+            <div class="row" style="margin-bottom:8px"><label class="f">FY ${esc(D.prevFy)} qty (${m === 'oil' ? 'KL' : 'MT'})${inp(`prevQty.${m}`, D.prevQty[m])}</label><label class="f">FY ${esc(D.prevFy)} rate${inp(`rates.${m}.prev`, D.rates[m].prev)}</label>
+              <label class="f">Approved qty${inp(`approvedQty.${m}`, D.approvedQty[m])}</label><label class="f">Approved rate${inp(`rates.${m}.approved`, D.rates[m].approved)}</label>
+              <label class="f">Average rate FY ${esc(D.fy)}<div class="inp" style="width:110px;background:#fff2cc;font-weight:700;text-align:right">${f2(C.rate[m].proj)}</div></label></div>
+            <table class="t bud-in"><thead><tr><th>Period from</th><th>To</th><th>Rate</th><th>Share % (optional)</th><th>Days</th><th></th></tr></thead><tbody>
+              ${(D.rates[m].periods || []).map((p, i) => `<tr><td>${inp(`rates.${m}.periods.${i}.from`, p.from, 150, '', 'date')}</td><td>${inp(`rates.${m}.periods.${i}.to`, p.to, 150, '', 'date')}</td><td>${inp(`rates.${m}.periods.${i}.rate`, p.rate, 100)}</td><td>${inp(`rates.${m}.periods.${i}.share`, p.share, 90)}</td><td class="n">${f0(days(p.from, p.to))}</td><td>${admin ? `<button class="btn sm" data-pdel="${m}.${i}">✕</button>` : ''}</td></tr>`).join('')}
+            </tbody></table>${admin ? `<button class="btn sm" style="margin-top:8px" data-padd="${m}">+ Rate period</button>` : ''}</div>`;
+          return `${kpis()}${MATS.map(([m, l, , u]) => per(m, l, u)).join('')}
+            <div class="panel"><div class="ph">Consumption norms & purchase</div>
+              <div class="row" style="margin-bottom:10px"><label class="f">Repair DTs % of damage${inp('repairPct', D.repairPct)}</label><label class="f">New wire purchase %${inp('purchase.hv', D.purchase.hv)}</label><label class="f">New strip purchase %${inp('purchase.lv', D.purchase.lv)}</label><label class="f">Fresh oil purchase %${inp('purchase.oil', D.purchase.oil)}</label><label class="f">Oil to distribution (KL)${inp('purchase.oilDist', D.purchase.oilDist)}</label></div>
+              <div class="tw"><table class="t bud-in"><thead><tr><th>KVA</th>${D.kva.map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>
+                ${[['hv', 'HV standard (KG)'], ['lv', 'LV standard (KG)'], ['oil', 'Oil standard (L)']].map(([m, l]) => `<tr><th>${l}</th>${D.kva.map((_, i) => `<td>${inp(`std.${m}.${i}`, D.std[m][i], 70)}</td>`).join('')}</tr>`).join('')}
+                <tr><th>Repair rate FY ${esc(D.prevFy)} (₹)</th>${D.kva.map((_, i) => `<td>${inp(`repairRate.prev.${i}`, D.repairRate.prev[i], 70)}</td>`).join('')}</tr>
+                <tr><th>Repair rate FY ${esc(D.fy)} (₹)</th>${D.kva.map((_, i) => `<td>${inp(`repairRate.proj.${i}`, D.repairRate.proj[i], 70)}</td>`).join('')}</tr>
+              </tbody></table></div><div class="row" style="margin-top:8px"><label class="f">GST on repair %${inp('repairRate.gst', D.repairRate.gst)}</label></div></div>
+            <div class="panel"><div class="ph">Repair & other works <small>₹ Crore</small></div><table class="t bud-in"><thead><tr><th>Work</th><th>FY ${esc(D.prevFy)}</th><th>FY ${esc(D.fy)}</th><th></th></tr></thead><tbody>
+              <tr><th>Repairing 10–630 KVA transformers (from rates above)</th><td class="n">${f2(C.rcT.prev)}</td><td class="n">${f2(C.rcT.proj)}</td><td></td></tr>
+              ${(D.otherWorks || []).map((o, i) => `<tr><td>${inp(`otherWorks.${i}.name`, o.name, 420, '', 'text')}</td><td>${inp(`otherWorks.${i}.prev`, o.prev)}</td><td>${inp(`otherWorks.${i}.proj`, o.proj)}</td><td>${admin ? `<button class="btn sm" data-odel="${i}">✕</button>` : ''}</td></tr>`).join('')}
+              <tr class="tot"><th>Total repair cost</th><td class="n">${f2(C.repair.prev)}</td><td class="n">${f2(C.repair.proj)}</td><td></td></tr></tbody></table>
+              <div class="row" style="margin-top:8px">${admin ? '<button class="btn sm" id="oadd">+ Work</button>' : ''}<label class="f">Approved repair cost FY ${esc(D.fy)}${inp('approvedRepair', D.approvedRepair)}</label>
+                <label class="f">Insulating FY ${esc(D.prevFy)}${inp('insulating.prev', D.insulating.prev)}</label><label class="f">Insulating approved${inp('insulating.approved', D.insulating.approved)}</label><label class="f">Insulating FY ${esc(D.fy)}${inp('insulating.proj', D.insulating.proj)}</label></div></div>
+            <div class="panel"><div class="ph">Part B — sheds, T&P <small>₹ Crore</small></div><table class="t bud-in"><thead><tr><th>Item</th><th>FY ${esc(D.prevFy)}</th><th>Approved</th><th>FY ${esc(D.fy)}</th><th></th></tr></thead><tbody>
+              ${(D.partB || []).map((o, i) => `<tr><td>${inp(`partB.${i}.name`, o.name, 380, '', 'text')}</td><td>${inp(`partB.${i}.prev`, o.prev)}</td><td>${inp(`partB.${i}.approved`, o.approved)}</td><td>${inp(`partB.${i}.proj`, o.proj)}</td><td>${admin ? `<button class="btn sm" data-bdel="${i}">✕</button>` : ''}</td></tr>`).join('')}</tbody></table>${admin ? '<button class="btn sm" style="margin-top:8px" id="badd">+ Item</button>' : ''}</div>
+            <div class="panel"><div class="ph">New transformers against uneconomical ones (capex)</div>
+              <div class="row" style="margin-bottom:8px"><label class="f">Loss more than %${inp('capex.lossPct', D.capex.lossPct)}</label><label class="f">Required %${inp('capex.reqPct', D.capex.reqPct)}</label></div>
+              <table class="t bud-in"><thead><tr><th>KVA</th><th>Loss more than limit</th><th>Required</th><th>Last sanctioned</th><th>Additional</th><th>Cost per DT (₹)</th><th>Total (₹ Lakh)</th><th></th></tr></thead><tbody>
+              ${(D.capex.rows || []).map((r, i) => `<tr><td>${inp(`capex.rows.${i}.kva`, r.kva, 70)}</td><td>${inp(`capex.rows.${i}.loss`, r.loss)}</td><td class="n">${f0(C.cap[i] ? C.cap[i].req : 0)}</td><td>${inp(`capex.rows.${i}.last`, r.last)}</td><td>${inp(`capex.rows.${i}.add`, r.add)}</td><td>${inp(`capex.rows.${i}.cost`, r.cost, 100)}</td><td class="n">${f2(C.cap[i] ? C.cap[i].amt : 0)}</td><td>${admin ? `<button class="btn sm" data-cdel="${i}">✕</button>` : ''}</td></tr>`).join('')}
+              <tr class="tot"><th colspan="6">Total</th><td class="n">${f2(C.capT * 100)}</td><td></td></tr></tbody></table>${admin ? '<button class="btn sm" style="margin-top:8px" id="cadd">+ Row</button>' : ''}</div>`;
+        }
+        if (tab === 'sheets') {
+          const S = sheets(D, C); const pick = prm.sheet || 'all';
+          return `${kpis()}<div class="panel"><div class="row" style="align-items:flex-end"><label class="f">Sheet<select class="sel" id="bsh"><option value="all">All sheets</option>${S.map((s) => `<option value="${s.key}" ${s.key === pick ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+              <button class="btn pri" id="bxl">Excel</button><button class="btn" id="bpr">Print</button><button class="btn" id="bpdf">PDF</button></div></div>
+            <div class="panel" style="background:#fff">${S.filter((s) => pick === 'all' || s.key === pick).map((s) => sheetHTML(s, D)).join('<div style="height:28px"></div>')}</div>`;
+        }
+        if (tab === 'ppt') {
+          const sel = (k) => D.deck.slides[k] !== false; const add = C.tot.proj - C.tot.app;
+          return `${kpis()}<div class="panel"><div class="ph">BOD presentation</div>
+            <div class="row" style="align-items:flex-end;margin-bottom:10px"><label class="f" style="flex:1 1 300px">Organisation${inp('deck.org', D.deck.org, 360, '', 'text')}</label><label class="f" style="flex:1 1 240px">Presented by${inp('deck.presenter', D.deck.presenter, 280, '', 'text')}</label>
+              <label class="f" style="flex:1 1 220px">Presented to${inp('deck.to', D.deck.to, 240, '', 'text')}</label><label class="f">Date${inp('deck.date', D.deck.date || today(), 150, '', 'date')}</label></div>
+            <div class="slgrid">${SLIDES.map(([k, t], i) => `<label class="slc ${sel(k) ? 'on' : ''}"><input type="checkbox" data-sl="${k}" ${sel(k) ? 'checked' : ''} ${admin ? '' : 'disabled'}><span class="sn">${i + 1}</span><span class="st">${esc(t)}</span><span class="sx">${slideHint(k, C, D, add)}</span></label>`).join('')}</div>
+            <div class="row" style="margin-top:14px"><button class="btn pri" id="bppt">Download PPT</button></div></div>`;
+        }
+        if (tab === 'versions') {
+          return `<div class="panel"><div class="ph">Budget versions <small>${list.length}</small></div>${A.table([{ t: 'FY', k: 'a' }, { t: 'Revision', k: 'b' }, { t: 'Title', k: 'c' }, { t: 'Status', k: 'd' }, { t: 'Approved (₹ Cr)', k: 'e', n: 1 }, { t: 'Projected (₹ Cr)', k: 'f', n: 1 }, { t: 'Additional (₹ Cr)', k: 'g', n: 1 }, { t: 'Updated', k: 'h' }, { t: 'Remarks', k: 'r' }, { t: '', k: 'i' }],
+            list.map((b) => { const Cx = compute(merge(b.data)); return { a: esc(b.fy), b: 'R' + b.version, c: esc(b.title || ''), d: b.status === 'final' ? '<span class="chip g">Final</span>' : '<span class="chip a">Draft</span>', e: f2(Cx.tot.app), f: f2(Cx.tot.proj), g: f2(Cx.tot.proj - Cx.tot.app), h: fd(String(b.updated_at || '').slice(0, 10)), r: esc(b.remarks || ''),
+              i: `<a class="btn sm" style="text-decoration:none" href="${link('sheets', b.id)}">Open</a>${admin ? ` <button class="btn sm" data-vfin="${b.id}">${b.status === 'final' ? 'Mark draft' : 'Mark final'}</button> <button class="btn sm" data-vdel="${b.id}">Delete</button>` : ''}` }; }))}</div>`;
+        }
+        return '';
+      }
+      const el2 = () => { el.innerHTML = pills + `<div id="bbody">${body()}</div>`; bind(); };
+      function bind() {
+        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v); dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
+        const lst = (path) => path.split('.').reduce((o, k) => o[k], D);
+        const btn = (id, fn) => { const b = $('#' + id); if (b) b.onclick = () => { fn(); dirty = true; el2(); }; };
+        btn('misadd', () => D.mis.rows.push({ cap: '', v: [] })); btn('misyr', () => D.mis.years.push('FY'));
+        btn('oadd', () => D.otherWorks.push({ name: '', prev: 0, proj: 0 })); btn('badd', () => D.partB.push({ name: '', prev: 0, approved: 0, proj: 0 })); btn('cadd', () => D.capex.rows.push({ kva: '', loss: 0, last: 0, add: 0, cost: 0 }));
+        $$('[data-padd]').forEach((b) => { b.onclick = () => { const ps = D.rates[b.dataset.padd].periods; const last = ps[ps.length - 1] || {}; ps.push({ from: last.to || '', to: '', rate: last.rate || '', share: '' }); dirty = true; el2(); }; });
+        $$('[data-pdel]').forEach((b) => { b.onclick = () => { const [m, i] = b.dataset.pdel.split('.'); D.rates[m].periods.splice(Number(i), 1); dirty = true; el2(); }; });
+        [['odel', 'otherWorks'], ['bdel', 'partB'], ['cdel', 'capex.rows']].forEach(([a, p]) => $$(`[data-${a}]`).forEach((b) => { b.onclick = () => { lst(p).splice(Number(b.dataset[a]), 1); dirty = true; el2(); }; }));
+        $$('[data-sl]').forEach((c) => { c.onchange = () => { D.deck.slides[c.dataset.sl] = c.checked; dirty = true; c.closest('.slc').classList.toggle('on', c.checked); }; });
+        if ($('#dapply')) $('#dapply').onclick = () => { try { applyPaste($('#dpaste').value, $('#dinto').value); dirty = true; el2(); A.toast('Damage details updated'); } catch (e) { A.toast(e.message, true); } };
+        if ($('#bsh')) $('#bsh').onchange = () => { location.hash = link('sheets', cur && cur.id) + '&sheet=' + $('#bsh').value; };
+        const pickS = () => { const S = sheets(D, compute(D)); const p = $('#bsh') ? $('#bsh').value : 'all'; return S.filter((s) => p === 'all' || s.key === p); };
+        const doc = (S) => `<div class="bud-doc">${S.map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`;
+        if ($('#bxl')) $('#bxl').onclick = (e) => A.busy(e.target, () => excel(D, compute(D), pickS()));
+        if ($('#bpr')) $('#bpr').onclick = () => { const S = pickS(); A.print(doc(S), { multi: S.length > 1 }); };
+        if ($('#bpdf')) $('#bpdf').onclick = (e) => A.busy(e.target, () => { const S = pickS(); const fn = A.safeName(`Workshop Budget FY ${D.fy}${S.length === 1 ? ' ' + S[0].name : ''}`) + '.pdf'; return S.length === 1 ? A.pdf(sheetHTML(S[0], D), fn) : pdfPages(S.map((s) => sheetHTML(s, D)), fn); });
+        if ($('#bppt')) $('#bppt').onclick = (e) => A.busy(e.target, () => ppt(D, compute(D), SLIDES.map((s) => s[0]).filter((k) => D.deck.slides[k] !== false)));
+        $$('[data-vfin]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const x = list.find((y) => y.id === Number(b.dataset.vfin)); await DB.update('budgets', { status: x.status === 'final' ? 'draft' : 'final', updated_at: new Date().toISOString() }, { id: x.id }); A.route(); }); });
+        $$('[data-vdel]').forEach((b) => { b.onclick = () => { const x = list.find((y) => y.id === Number(b.dataset.vdel)); if (confirm(`Delete FY ${x.fy} R${x.version}?`)) A.busy(b, async () => { await DB.del('budgets', { id: x.id }); location.hash = '#/budget?tab=versions'; A.route(); }); }; });
+      }
+      function applyPaste(txt, into) {
+        const lines = String(txt || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean); const n = D.kva.length; const got = [];
+        lines.forEach((l) => {
+          const cells = l.split(/\t|\s{2,}|,(?=\s*\d)/).map((x) => x.trim()).filter((x) => x !== '');
+          const nums = cells.filter((x) => /^-?[\d,]+(\.\d+)?$/.test(x)).map(num); const label = cells.filter((x) => !/^-?[\d,]+(\.\d+)?%?$/.test(x)).join(' ');
+          if (/capacity|kva/i.test(label) && !/damage/i.test(label)) return; if (/%|reduction|change/i.test(l)) return;
+          if (nums.length >= Math.min(n, 9)) got.push({ label, v: nums.slice(0, n) });
+        });
+        if (!got.length) throw new Error('No damage rows found');
+        if (into !== 'auto') { D.damage[into] = got[0].v; if (into === 'projected') D.repairDT = []; return; }
+        const used = new Set();
+        got.forEach((g, i) => {
+          let k = /approv/i.test(g.label) ? 'approved' : /expect|project|\*/i.test(g.label) ? 'projected' : new RegExp(D.prevFy.slice(2).replace('-', '.?') + '|' + D.prevFy.slice(0, 4) + '|actual|previous', 'i').test(g.label) ? 'prev' : null;
+          if (!k) k = ['prev', 'projected', 'approved'].find((x) => !used.has(x)) || ['prev', 'approved', 'projected'][i % 3];
+          used.add(k); D.damage[k] = g.v; if (k === 'projected') D.repairDT = [];
+        });
+      }
+      async function save(asNew) {
+        const C = compute(D);
+        if (asNew || !cur) {
+          const same = list.filter((b) => b.fy === D.fy); const v = same.length ? Math.max(...same.map((b) => b.version)) + 1 : 1;
+          const remarks = asNew && cur ? (prompt('Reason for revision', '') || '') : '';
+          const r = await DB.insert('budgets', [{ fy: D.fy, version: v, title: D.title, status: 'draft', data: D, remarks, updated_at: new Date().toISOString() }]);
+          A.toast(`Saved as FY ${D.fy} R${v}`); dirty = false; location.hash = link(tab, (r && r[0] && r[0].id) || ''); if (!(r && r[0])) A.route();
+        } else {
+          await DB.update('budgets', { data: D, title: D.title, fy: D.fy, updated_at: new Date().toISOString() }, { id: cur.id }); dirty = false; A.toast(`Saved · projected ₹${f2(C.tot.proj)} Cr`);
+          list = await DB.all('budgets', { order: ['updated_at', false] }); cur = list.find((b) => b.id === cur.id) || cur;
+        }
+      }
+      if ($('#bsave')) $('#bsave').onclick = (e) => A.busy(e.target, () => { if (cur && cur.status === 'final' && !confirm('This version is final. Save changes anyway?')) return; return save(false); });
+      if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
+      $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; location.hash = link(tab, $('#bver').value); };
+      el2();
+    },
+  };
+  function slideHint(k, C, D, add) {
+    const m = { cover: `₹${f2(add)} Cr ask`, ask: `₹${f2(C.tot.app)} → ₹${f2(C.tot.proj)} Cr`, fail: `${f0(C.dT.prev)} / ${f0(C.dT.app)} / ${f0(C.dT.proj)} DTs`, kva: 'Bar chart by KVA',
+      matprev: `₹${f2(C.vPrev.base)} → ₹${f2(C.matT.proj)} Cr`, head: 'Approved vs revised by head', wf: `Volume ${sg(C.volEff)} · rate ${sg(C.rateEff)} Cr`, matapp: `₹${f2(C.vApp.base)} → ₹${f2(C.matT.proj)} Cr`,
+      rates: `HV ₹${f0(C.rate.hv.app)}→${f0(C.rate.hv.proj)}`, repair: `₹${f2(C.repair.proj)} Cr`, norms: `${f0(C.qty.hv)} MT HV · ${f0(C.qty.oil)} KL oil`, mis: 'Trend line', capex: `₹${f2(C.capT)} Cr`, approve: 'Decisions sought' };
+    return esc(m[k] || '');
+  }
+  A.budget = { compute, sheets, merge, DEF };
 })();
 
 </script>
