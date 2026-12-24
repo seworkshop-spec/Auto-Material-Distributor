@@ -4536,10 +4536,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     // 10 MIS
     const mis = (D.mis.rows || []).filter((r) => r.cap);
     if (mis.length) { const Y = D.mis.years || []; const tt = Y.map((_, j) => sum(mis.map((r) => num(r.v[j]))));
-      out.push({ key: 'mis', name: 'Damage MIS', title: 'Damage Transformer MIS (year-wise, capacity-wise)', unit: 'Nos.', widths: [18, ...Y.map(() => 16), 16],
-        head: [[c('Capacity'), ...Y.map((y) => c(y)), c(`% change (${Y[0] || ''} to ${/till/i.test(Y[Y.length - 1] || '') ? 'till date' : Y[Y.length - 1] || ''})`)]],
-        rows: [...mis.map((r) => [c(r.cap, 't', 'l'), ...Y.map((_, j) => c(num(r.v[j]), '0', j === Y.length - 1 ? 'y' : '')), c(num(r.v[0]) ? num(r.v[Y.length - 1]) / num(r.v[0]) - 1 : 0, '%', 'c')]),
-          [c('Total', 't', 't'), ...tt.map((v) => c(v, '0', 't')), c(tt[0] ? tt[tt.length - 1] / tt[0] - 1 : 0, '%', 't')]] });
+      const yc = (a, b, k) => (j) => (j ? [c(b - a, '0', k || 'c'), c(a ? (b - a) / a : 0, '%', k || 'c')] : []);
+      out.push({ key: 'mis', name: 'Damage MIS', title: 'Damage Transformer MIS (year-wise, capacity-wise, YoY change)', unit: 'Nos.', widths: [18, ...Y.flatMap((_, j) => (j ? [13, 10, 10] : [13])), 14],
+        head: [[c('Capacity', 't', 'h', 1, 2), ...Y.map((y, j) => c(y, 't', 'h', j ? 3 : 1)), c(`% change (${Y[0] || ''} to ${/till/i.test(Y[Y.length - 1] || '') ? 'till date' : Y[Y.length - 1] || ''})`, 't', 'h', 1, 2)],
+          Y.flatMap((_, j) => (j ? [c('Nos.'), c('Inc / Dec'), c('YoY %')] : [c('Nos.')]))],
+        rows: [...mis.map((r) => [c(r.cap, 't', 'l'), ...Y.flatMap((_, j) => [c(num(r.v[j]), '0', j === Y.length - 1 ? 'y' : ''), ...yc(num(r.v[j - 1]), num(r.v[j]))(j)]), c(num(r.v[0]) ? num(r.v[Y.length - 1]) / num(r.v[0]) - 1 : 0, '%', 'c')]),
+          [c('Total', 't', 't'), ...tt.flatMap((v, j) => [c(v, '0', 't'), ...yc(tt[j - 1], v, 't')(j)]), c(tt[0] ? tt[tt.length - 1] / tt[0] - 1 : 0, '%', 't')]] });
       const ds = (D.mis.dist || []).filter((r) => r.name);
       if (ds.length) out.push({ key: 'misd', name: 'Damage MIS district', title: 'Damage Transformer MIS (district-wise)', unit: 'Nos.', widths: [24, ...Y.map(() => 16)],
         head: [[c('District'), ...Y.map((y) => c(y))]],
@@ -5116,6 +5118,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       function body() {
         const K = D.kva; const C = C0();
         if (tab === 'damage') {
+          const yoy = (a, b) => { const d = b - a; const cl = d > 0 ? '#b42318' : d < 0 ? '#2e7d62' : 'inherit'; return `<td class="n" style="color:${cl};font-weight:700;white-space:nowrap">${d > 0 ? '+' : ''}${f0(d)}<br><span style="font-size:12px">${a ? (d > 0 ? 'Inc ' : d < 0 ? 'Dec ' : '') + pc(Math.abs(d / a)) : ''}</span></td>`; };
           const rowsD = [['prev', `Transformer damage FY ${D.prevFy} (actual)`], ['approved', `Transformer damage FY ${D.fy} (approved)`], ['projected', `Expected transformer damage FY ${D.fy}*`]];
           return `${kpis()}<div class="panel"><div class="ph">Damage details <small>Nos.</small></div>
             <div class="row" style="align-items:flex-end;margin-bottom:10px">
@@ -5136,8 +5139,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             <div class="panel"><div class="ph">Damage MIS</div>
               ${admin ? `<div class="row" style="align-items:flex-end;margin-bottom:10px"><label class="f">Upload MIS Excel<input type="file" id="mfile" accept=".xls,.xlsx"></label>
                 ${UP.mis ? `<label class="f" style="flex:1 1 420px">Sheet<select class="sel" id="msel">${UP.mis.map((o, i) => `<option value="${i}" ${i === UP.misDef ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label><button class="btn pri" id="mapply">Apply to MIS</button>` : ''}</div>` : ''}
-              <div class="tw"><table class="t bud-in"><thead><tr><th>Capacity</th>${(D.mis.years || []).map((y, j) => `<th>${inp(`mis.years.${j}`, y, 150, '', 'text')}</th>`).join('')}</tr></thead><tbody>
-              ${(D.mis.rows || []).map((r, i) => `<tr><th>${inp(`mis.rows.${i}.cap`, r.cap, 130, '', 'text')}</th>${(D.mis.years || []).map((_, j) => `<td>${inp(`mis.rows.${i}.v.${j}`, (r.v || [])[j], 100)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+              <div class="tw"><table class="t bud-in"><thead><tr><th>Capacity</th>${(D.mis.years || []).map((y, j) => `<th>${inp(`mis.years.${j}`, y, 150, '', 'text')}</th>${j ? '<th>YoY change</th>' : ''}`).join('')}</tr></thead><tbody>
+              ${(D.mis.rows || []).map((r, i) => `<tr><th>${inp(`mis.rows.${i}.cap`, r.cap, 130, '', 'text')}</th>${(D.mis.years || []).map((_, j) => `<td>${inp(`mis.rows.${i}.v.${j}`, (r.v || [])[j], 100)}</td>${j ? yoy(num((r.v || [])[j - 1]), num((r.v || [])[j])) : ''}`).join('')}</tr>`).join('')}
+              <tr class="tot"><th>Total</th>${(D.mis.years || []).map((_, j) => { const t = (k) => sum((D.mis.rows || []).map((r) => num((r.v || [])[k]))); return `<td class="n"><b>${f0(t(j))}</b></td>${j ? yoy(t(j - 1), t(j)) : ''}`; }).join('')}</tr></tbody></table></div>
               ${admin ? '<div class="row" style="margin-top:8px"><button class="btn sm" id="misadd">+ Row</button><button class="btn sm" id="misyr">+ Year</button></div>' : ''}
               ${(D.mis.dist || []).length ? `<div class="ph" style="margin-top:14px">District-wise <small>G. Total</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>District</th>${D.mis.years.map((y) => `<th>${esc(y)}</th>`).join('')}</tr></thead><tbody>
                 ${D.mis.dist.map((r, i) => `<tr class="${r.type === 'z' ? 'tot' : ''}"><th>${esc(r.name)}</th>${D.mis.years.map((_, j) => `<td>${inp(`mis.dist.${i}.v.${j}`, (r.v || [])[j], 100)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div>`;
@@ -5200,11 +5204,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             ${fs.map((f) => `<tr><td style="text-align:left">${esc(f.name || '')}</td><td>${fd(f.d1)}</td><td>${fd(f.d2)}</td><td class="n">${f0(f.rows_in)}</td><td class="n">${f0(f.rows_saved)}</td><td>${fd(String(f.created_at || '').slice(0, 10))}</td>${admin ? `<td><button class="btn sm" data-fdel="${f.id}">Delete</button></td>` : ''}</tr>`).join('')}</tbody></table>` : '<div style="margin-top:10px;color:var(--muted)">No data</div>'; };
           const fyCover = (kind) => { const fs = F.filter((f) => f.kind === kind && f.d1); const by = {}; fs.forEach((f) => { const k = A.erp.fyOf(f.d1); by[k] = by[k] || [f.d1, f.d2]; if (f.d1 < by[k][0]) by[k][0] = f.d1; if (f.d2 > by[k][1]) by[k][1] = f.d2; }); return Object.entries(by).sort().map(([k, [a, b]]) => `<span class="chip g" style="margin-right:6px">FY ${k}: ${fd(a)} – ${fd(b)}</span>`).join(''); };
           return `<div class="row" style="align-items:stretch;gap:14px">
-            <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">Material expenditure data <small>ERP material receipt export</small></div>
+            <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">1S RECEIVE DATA</div>
               ${admin ? `<div class="row" style="align-items:flex-end"><label class="f">Upload Excel<input type="file" id="upm" accept=".xlsx,.xls,.csv" multiple></label><button class="btn sm" id="upmp">Paste</button></div>
               ${UP.mpaste ? `<textarea class="inp" id="upmt" rows="5" style="width:100%;margin-top:8px;font-family:monospace;font-size:12px"></textarea><div class="row" style="margin-top:6px"><button class="btn pri sm" id="upmpa">Save pasted data</button></div>` : ''}` : ''}
               <div style="margin-top:10px">${fyCover('material')}</div>${ftab('material')}</div>
-            <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">Labour expenditure data <small>ERP payment export</small></div>
+            <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">ZFI_INVOICE VENDOR PAYMENT DATA</div>
               ${admin ? `<div class="row" style="align-items:flex-end"><label class="f">Upload Excel<input type="file" id="upl" accept=".xlsx,.xls" multiple></label></div>` : ''}
               <div class="row" style="align-items:flex-end;margin-top:8px">
                 <label class="f">Amount<select class="sel" data-cfg="pay.amt" ${admin ? '' : 'disabled'}>${[['tax', 'Invoice Amount (inc. tax)'], ['base', 'Invoice Amount'], ['net', 'Net payable amount'], ['paid', 'Payment Amount']].map(([k, t]) => `<option value="${k}" ${C.pay.amt === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
