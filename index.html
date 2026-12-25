@@ -230,6 +230,7 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 
 #refresh.spin svg{animation:rspin .8s linear infinite}@keyframes rspin{to{transform:rotate(360deg)}}
 @media (max-width:700px){#refresh .rtx{display:none}}
+.bud-sheet.wide table{font-size:13px}.bud-sheet.wide th,.bud-sheet.wide td{padding:4px 4px}.bud-sheet.wide thead th{min-width:0}.bud-sheet.wide .bs-t{font-size:20px}
 
 </style>
 </head>
@@ -4240,8 +4241,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const d = iso(row[c.d]); if (!d) continue; all++; if (!first || d < first) first = d; if (!last || d > last) last = d;
       if (String(row[c.mv] ?? '').trim() !== '101') continue;
       const vs = /^VS/i.test(String(row[c.snd] ?? '').trim());
-      if ((isTF(code) || isScrap(code)) && !vs) continue;   // transformers and scrap only when received from store
       const rp = String(row[c.rp] ?? '').trim(), ip = String(row[c.ip] ?? '').trim();
+      // transformers and scrap only when received from store, or transformers received at a store from a workshop
+      if ((isTF(code) || isScrap(code)) && !vs && !(isTF(code) && !/^EWC/i.test(rp) && /^EWC/i.test(ip))) continue;
       const k = [d, code, rp, ip, vs ? 1 : 0].join('\u0001'); const x = agg.get(k);
       if (x) { x.qty += num(row[c.q]); x.total += num(row[c.t]); x.cnt++; }
       else agg.set(k, { d, code, descr: String(row[c.desc] ?? '').trim(), unit: String(row[c.unit] ?? '').trim(), recv: rp, issued: ip, vs, qty: num(row[c.q]), total: num(row[c.t]), cnt: 1, src });
@@ -4378,6 +4380,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     fy: '2026-27', prevFy: '2025-26',
     title: 'Revised Budget 2026-27 Aug',
     kva: [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000],
+    // New & old DTs received from store: declared uneconomical (division × KVA) and business plan (circle total × KVA)
+    dtr: {
+      unec: {
+        '2025-26': { AZM: [159, 66, 248, 99, 62, 0, 12, 3, 0, 0], BASTI: [70, 0, 216, 80, 34, 0, 4, 0, 0, 0], GKP: [190, 0, 632, 4, 370, 179, 33, 6, 1, 0], MZP: [111, 2, 166, 89, 26, 1, 6, 0, 0, 0], PYG: [50, 4, 267, 103, 43, 0, 27, 27, 8, 0], VNS: [60, 12, 391, 190, 46, 21, 24, 0, 0, 0] },
+        '2026-27': { AZM: [117, 0, 156, 59, 48, 3, 2, 4, 0, 0], BASTI: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], GKP: [1, 0, 7, 0, 35, 42, 20, 11, 0, 0], MZP: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], PYG: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], VNS: [18, 0, 97, 52, 19, 0, 0, 0, 0, 0] },
+      },
+      bp: { '2025-26': [100, 100, 320, 510, 150, 4, 50, 0, 0, 0], '2026-27': [1249, 1236, 2135, 534, 178, 3, 40, 0, 0, 0] },
+    },
     damage: {
       prev: [21074, 3580, 41087, 11027, 4017, 28, 777, 779, 80, 1],
       approved: [13395, 1482, 19600, 5042, 1537.5, 13, 333, 318, 43, 0],
@@ -4414,7 +4424,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       { cap: '63 KVA', v: [12183, 11224, 10222, 7967] }, { cap: '100 KVA', v: [5328, 4059, 3117, 2623] }, { cap: 'Above 100 KVA', v: [2861, 2199, 1445, 957] }], dist: [] },
     deck: { org: 'PURVANCHAL VIDYUT VITRAN NIGAM LIMITED', presenter: 'Director (Technical), PuVVNL', date: '', to: 'Board of Directors, UPPCL', slides: {} },
   });
-  const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; o.oilRecl = { ...b.oilRecl, ...((d || {}).oilRecl || {}) };
+  const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; o.oilRecl = { ...b.oilRecl, ...((d || {}).oilRecl || {}) }; const dd = (d || {}).dtr || {}; o.dtr = { unec: { ...b.dtr.unec, ...(dd.unec || {}) }, bp: { ...b.dtr.bp, ...(dd.bp || {}) } };
     o.otherWorks = (o.otherWorks || []).filter((w) => !/reclamation/i.test(w.name || '')); delete o.exp; return o; };
 
   /* ----------------------------- calculation ----------------------------- */
@@ -4590,9 +4600,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
   const fmtCell = (x) => (x.v === '' || x.v == null ? '' : x.f === '0' ? f0(x.v) : x.f === '2' ? f2(x.v) : x.f === '%' ? pc(x.v) : esc(String(x.v)));
   function sheetHTML(s, D, pageBreak) {
+    if (s.wide) pageBreak = pageBreak ? 'wide' : 'w0';
     const td = (x, tag) => { const cls = [x.k === 'l' ? 'l' : '', x.k === 't' ? 'tt' : '', x.k === 'y' ? 'yy' : '', x.k === 's' ? 'ss' : '', x.k === 'h' ? 'hh' : '', x.k === 'c' && num(x.v) !== 0 ? (num(x.v) > 0 ? 'up' : 'dn') : ''].filter(Boolean).join(' ');
       return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}${cls ? ` class="${cls}"` : ''}>${fmtCell(x)}</${tag}>`; };
-    return `<div class="bud-sheet"${pageBreak ? ' style="page-break-before:always;break-before:page"' : ''}>
+    const pb = pageBreak && pageBreak !== 'w0';
+    return `<div class="bud-sheet${s.wide ? ' wide' : ''}"${pb ? ' style="page-break-before:always;break-before:page"' : ''}>
       <div class="bs-org">Electricity Workshop Circle, PuVVNL, Varanasi</div>
       <div class="bs-t">${esc(s.title)}</div><div class="bs-u">${esc(s.unit || '')}</div>
       <table><thead>${s.head.map((r) => `<tr>${r.map((x) => td(x, 'th')).join('')}</tr>`).join('')}</thead>
@@ -4602,7 +4614,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   /* ----------------------------- Excel (styled) ----------------------------- */
   const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });
-  async function excel(D, C, list) {
+  async function excel(D, C, list, fname) {
     if (!window.ExcelJS) await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
     const wb = new window.ExcelJS.Workbook(); wb.creator = 'SE Workshop PuVVNL';
     const COL = { head: 'FFFFD2B8', title: 'FFC75233', tot: 'FFFFE9DA', y: 'FFFFF2CC', s: 'FFF3ECF9', ink: 'FF4A2A24', b: 'FF8C6A60' };
@@ -4644,7 +4656,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     });
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = A.safeName(`Workshop Budget FY ${D.fy}${list.length === 1 ? ' ' + list[0].name : ''}`) + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    a.download = (fname || A.safeName(`Workshop Budget FY ${D.fy}${list.length === 1 ? ' ' + list[0].name : ''}`)) + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
 
   // several sheets → one landscape page each, every sheet fitted to its page
@@ -4656,6 +4668,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       let W = 1100; host.style.width = W + 'px'; el.style.width = W + 'px';
       const portrait = ((cols[li] || 99) <= 9 || el.scrollHeight > 1500) && el.scrollHeight * ((297 - 16) / (210 - 16)) > 1250; const ratio = portrait ? (210 - 16) / (297 - 16) : (297 - 16) / (210 - 16);
       for (let k = 0; k < 6; k++) { host.style.width = W + 'px'; el.style.width = W + 'px'; const want = Math.round(Math.min(1100, Math.max(820, el.scrollHeight * ratio))); if (Math.abs(want - W) < 15) break; W = want; }
+      if (el.scrollWidth > W + 2) W = Math.min(1700, el.scrollWidth + 4);
       orient.push(portrait ? 'portrait' : 'landscape');
       host.style.width = W + 'px'; el.style.width = W + 'px';
       try { window.scrollTo(0, 0); cv.push(await window.html2pdf().set({ margin: 0, jsPDF: { unit: 'px', format: [W, 3000], orientation: 'portrait', hotfixes: ['px_scaling'] }, html2canvas: { scale: 2, scrollX: 0, scrollY: 0, x: 0, y: 0, width: W, windowWidth: W, backgroundColor: '#ffffff' } }).from(el).toCanvas().get('canvas')); } finally { host.remove(); }
@@ -5152,12 +5165,87 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ov.querySelector('#pwo').onclick = ok; ov.querySelector('#pwc').onclick = () => done(false); inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') done(false); };
     });
   }
+
+  /* --------------- New & old DTs received from store (from 1S RECEIVE DATA) --------------- */
+  const DTR = { rows: null };
+  const DTDIV = { AZM: 'AZAMGARH', BASTI: 'BASTI', GKP: 'GORAKHPUR', MZP: 'MIRZAPUR', PYG: 'PRAYAGRAJ', VNS: 'VARANASI' };
+  window.addEventListener('app-refresh', () => { DTR.rows = null; });
+  async function dtLoad(force) {
+    if (DTR.rows && !force) return;
+    const o = { select: 'd,code,descr,recv,issued,vs,qty', gte: { code: '0000000020' }, lt: { code: '0000000021' } };
+    DTR.rows = await DB.all('erp_material', { ...o, eq: { del: false } }).catch(() => DB.all('erp_material', o).catch(() => []));
+  }
+  const dtKind = (s) => { s = String(s || '').toUpperCase().replace(/\u00a0/g, ' '); if (/\bNEW\b/.test(s) || /(ALUMINIUM|AL\.?|COPPER)\s*WOUND\s*$/.test(s)) return 'N'; if (/O\s*&\s*U|\bOLD\b/.test(s)) return 'O'; return null; };
+  const dtCap = (s) => { const m = String(s || '').toUpperCase().replace(/\u00a0/g, ' ').match(/(\d+(?:\.\d+)?)\s*K\s*V\s*A?/); return m ? Number(m[1]) : null; };
+  // largest remainder: whole numbers that add up to the total
+  const splitWhole = (total, w) => { const s = sum(w); if (!s || !total) return w.map(() => 0); const raw = w.map((x) => (total * x) / s); const fl = raw.map(Math.floor); let left = Math.round(total - sum(fl)); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { fl[i]++; left--; } }); return fl; };
+  function dtrCompute(D) {
+    const X = A.erp, C = erpCfg(), K = D.kva, FYS = [D.prevFy, D.fy];
+    const z = () => K.map(() => 0);
+    const T = {}; const cov = {}; const skip = {};
+    FYS.forEach((fy) => { T[fy] = {}; X.DIVS.forEach(([d]) => { T[fy][d] = { E: z(), F: z(), H: z() }; }); });
+    (DTR.rows || []).forEach((r) => {
+      const fy = X.fyOf(r.d); if (!T[fy]) return;
+      const ci = K.indexOf(dtCap(r.descr));
+      if (r.vs) {
+        const k = dtKind(r.descr); if (!k) return;
+        const dv = X.wsDiv(C, r.recv); if (!dv || ci < 0) { skip[r.descr] = (skip[r.descr] || 0) + num(r.qty); return; }
+        T[fy][dv][k === 'N' ? 'E' : 'F'][ci] += num(r.qty);
+      } else if (!/^EWC/i.test(String(r.recv || ''))) {
+        const dv = X.wsDiv(C, r.issued); if (!dv || ci < 0) return; T[fy][dv].H[ci] += num(r.qty);
+      } else return;
+      const c0 = cov[fy] || (cov[fy] = [r.d, r.d]); if (r.d < c0[0]) c0[0] = r.d; if (r.d > c0[1]) c0[1] = r.d;
+    });
+    // business plan of the circle shared to divisions in the ratio of capacity-wise damage
+    const M = (A.M && A.M.damage) || [];
+    const shareFy = (fy) => { const fys = [...new Set(M.map((x) => x.fy))].sort(); return fys.includes(fy) ? fy : fys.filter((f) => f <= fy).pop() || fys.pop(); };
+    const BP = {}; const usedFy = {};
+    FYS.forEach((fy) => {
+      const sf = shareFy(fy); usedFy[fy] = sf; const rows = M.filter((x) => x.fy === sf);
+      const w = (d, kva) => { const r = rows.find((x) => x.division_id === DTDIV[d] && Number(x.kva) === kva) || rows.find((x) => x.division_id === DTDIV[d] && Number(x.kva) === 0); return r ? num(r.share) : 0; };
+      BP[fy] = {}; X.DIVS.forEach(([d]) => { BP[fy][d] = z(); });
+      K.forEach((kva, i) => { const tot = num(((D.dtr.bp || {})[fy] || [])[i]); const parts = splitWhole(tot, X.DIVS.map(([d]) => w(d, kva))); X.DIVS.forEach(([d], j) => { BP[fy][d][i] = parts[j]; }); });
+    });
+    const U = (fy, d) => K.map((_, i) => num((((D.dtr.unec || {})[fy] || {})[d] || [])[i]));
+    // rows per division: [C, D, E, F, G, H, I, J] for each FY
+    const blk = (fy, d) => K.map((_, i) => { const t = T[fy][d]; const g = t.E[i] + t.F[i]; const net = g - t.H[i]; return [U(fy, d)[i], BP[fy][d][i], t.E[i], t.F[i], g, t.H[i], net, BP[fy][d][i] - net]; });
+    const out = {}; X.DIVS.forEach(([d]) => { out[d] = { a: blk(FYS[0], d), b: blk(FYS[1], d) }; });
+    const addUp = (list) => K.map((_, i) => [0, 1].map((p) => list[0][p ? 'b' : 'a'][i].map((_, j) => list.reduce((s, x) => s + x[p ? 'b' : 'a'][i][j], 0))));
+    const all = addUp(Object.values(out)); out.ALL = { a: all.map((x) => x[0]), b: all.map((x) => x[1]) };
+    return { out, cov, FYS, usedFy, skip, last: [cov[FYS[1]], cov[FYS[0]]].filter(Boolean).map((x) => x[1])[0] || '' };
+  }
+  function dtrSheets(D, R, opt = {}) {
+    const X = A.erp, K = D.kva, [F1, F2] = R.FYS, s2 = (fy) => fy.replace(/^20/, '');
+    const W = [opt.one ? 0 : 22, 10, 13, 11, 10, 10, 10, 11, 10, 11, 13, 11, 10, 10, 10, 11, 10, 11, 13].filter((x, i) => !(opt.one && i === 0));
+    const H = (t, rs, cs) => c(t, 't', 'h', cs || 1, rs || 1);
+    const head = [[...(opt.one ? [] : [H('Division', 3)]), H('Capacity (KVA)', 3), H(`FY ${F1}`, 1, 8), H(`FY ${F2}`, 1, 8), H('Total requirement as on date', 3)], [ H('Declared uneconomical / scrapped', 2), H('Business plan', 2), H('Allotted against uneconomical', 1, 3), H(`Issued to store from workshop`, 2), H('Net DT', 2), H('Difference', 2),
+      H('Declared uneconomical / scrapped', 2), H('Business plan', 2), H('Allotted against uneconomical', 1, 3), H(`Issued to store from workshop`, 2), H('Net DT', 2), H('Difference', 2)],
+      [H('New DT'), H('Old & used'), H('Total'), H('New DT'), H('Old & used'), H('Total')],
+      [...(opt.one ? [] : [c('')]), c('1'), c('2'), c('3'), c('4'), c('5'), c('6=4+5'), c('7'), c('8=6-7'), c('9=3-8'), c('10'), c('11'), c('12'), c('13'), c('14=12+13'), c('15'), c('16=14-15'), c('17=11-16'), c('17+9')].map((x) => ({ ...x, k: 's' }))];
+    const line = (lbl, a, b, tot, first, n) => { const k = tot ? 't' : ''; const ck = (v) => (tot ? 't' : 'c'); const cells = [];
+      if (!opt.one && first) cells.push(c(first, 't', 'h', 1, n)); cells.push(c(String(lbl), 't', tot ? 't' : 's'));
+      a.forEach((v, j) => cells.push(c(v, '0', j === 7 ? ck(v) : j === 2 || j === 3 || j === 5 ? (tot ? 't' : 'y') : k)));
+      b.forEach((v, j) => cells.push(c(v, '0', j === 7 ? ck(v) : j === 2 || j === 3 || j === 5 ? (tot ? 't' : 'y') : k)));
+      cells.push(c(a[7] + b[7], '0', tot ? 't' : 'c')); return cells; };
+    const block = (key, name) => { const B = R.out[key]; const rows = K.map((kva, i) => line(kva, B.a[i], B.b[i], false, i === 0 ? name : null, K.length + 1));
+      const ta = B.a[0].map((_, j) => sum(B.a.map((r) => r[j]))), tb = B.b[0].map((_, j) => sum(B.b.map((r) => r[j])));
+      rows.push(line('TOTAL', ta, tb, true)); return rows; };
+    const till = R.last ? fd(R.last) : '';
+    const notes = [`Columns 4, 5, 12, 13: New and old & used transformers received from stores (Sender Code VS) in 1S RECEIVE DATA. Column 7, 15: received at store from workshop in 1S RECEIVE DATA.`,
+      `1S data used: ${R.FYS.map((fy) => `FY ${fy} ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : 'no data'}`).join(' · ')}.`,
+      `Business plan of divisions = circle business plan × capacity-wise damage share of the division (damage share FY ${[...new Set(R.FYS.map((f) => R.usedFy[f]).filter(Boolean))].join(', ') || '—'}).`];
+    const mk = (key, name, title, one) => ({ key: 'dtr' + key, name, title, unit: 'Nos.', widths: W, head, rows: block(key, name), notes, wide: true });
+    const T0 = `Detail of New & Old Transformers Received from Store${till ? ' — till ' + till : ''}`;
+    if (opt.one) return [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi'), ...X.DIVS.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
+    const rows = []; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase()))); rows.push(...block('ALL', 'ELECTRICITY WORKSHOP CIRCLE VARANASI'));
+    return [{ key: 'dtrall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes, wide: true }];
+  }
   let DRAFT = null;
   P.budget = {
     title: 'Budget',
     async render(el, prm) {
       const admin = A.isAdmin(); const tab = prm.tab || 'damage';
-      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['versions', 'Versions']];
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store'], ['versions', 'Versions']];
       const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let list = allList.filter((b) => b.status !== 'deleted');
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
@@ -5316,6 +5404,21 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               ${(C.rates || []).map((l, i) => `<tr><td><input class="inp" data-rl="${i}|remark" value="${esc(l.remark || '')}" style="width:150px" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|from" value="${l.from || ''}" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|to" value="${l.to || ''}" ${admin ? '' : 'disabled'}></td>${X.RTYPES.map((t) => `<td><input class="inp" type="number" step="any" data-rl="${i}|r|${esc(t)}" value="${(l.r || {})[t] ?? ''}" style="width:85px;text-align:right" ${admin ? '' : 'disabled'}></td>`).join('')}<td>${admin ? `<button class="btn sm" data-rldel="${i}">✕</button>` : ''}</td></tr>`).join('')}
             </tbody></table></div>${admin ? '<button class="btn sm" style="margin-top:8px" id="rladd">+ Rate line</button>' : ''}</div>`;
         }
+        if (tab === 'dtr') {
+          const R = dtrCompute(D); const X = A.erp; const [F1, F2] = R.FYS;
+          const ui = (fy, d, i) => inp(`dtr.unec.${fy}.${d}.${i}`, num((((D.dtr.unec || {})[fy] || {})[d] || [])[i]), 70, '1');
+          const bi = (fy, i) => inp(`dtr.bp.${fy}.${i}`, num(((D.dtr.bp || {})[fy] || [])[i]), 80, '1');
+          const sk = Object.entries(R.skip);
+          return `<div class="panel"><div class="row" style="align-items:flex-end">
+              <label class="f">1S data<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : '—'}`).join(' · ')}</div></label>
+              <button class="btn pri" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button></div></div>
+            <div class="panel"><div class="ph">Business plan · Electricity Workshop Circle <small>Nos.</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity (KVA)</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+              ${[F1, F2].map((fy) => `<tr><th>Business plan ${esc(fy)}</th>${K.map((_, i) => `<td>${bi(fy, i)}</td>`).join('')}<td class="n"><b>${f0(sum((D.dtr.bp[fy] || [])))}</b></td></tr>`).join('')}</tbody></table></div></div>
+            <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+              ${X.DIVS.map(([d, n]) => [F1, F2].map((fy, j) => `<tr>${j ? '' : `<th rowspan="2">EWD ${esc(n)}</th>`}<td>${esc(fy)}</td>${K.map((_, i) => `<td>${ui(fy, d, i)}</td>`).join('')}<td class="n"><b>${f0(sum((((D.dtr.unec || {})[fy] || {})[d] || [])))}</b></td></tr>`).join('')).join('')}</tbody></table></div></div>
+            ${sk.length ? `<div class="panel"><div class="ph">Not counted</div><table class="t bud-in"><thead><tr><th>Description</th><th>Qty</th></tr></thead><tbody>${sk.map(([k, v]) => `<tr><td style="text-align:left">${esc(k)}</td><td class="n">${f0(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1500px">${dtrSheets(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>`;
+        }
         if (tab === 'versions') {
           return `<div class="panel"><div class="ph">Budget versions <small>${list.length}</small></div>${A.table([{ t: 'FY', k: 'a' }, { t: 'Revision', k: 'b' }, { t: 'Title', k: 'c' }, { t: 'Status', k: 'd' }, { t: 'Approved (₹ Cr)', k: 'e', n: 1 }, { t: 'Projected (₹ Cr)', k: 'f', n: 1 }, { t: 'Additional (₹ Cr)', k: 'g', n: 1 }, { t: 'Updated', k: 'h' }, { t: 'Remarks', k: 'r' }, { t: '', k: 'i' }],
             list.map((b) => { const Cx = compute(merge(b.data)); return { a: esc(b.fy), b: 'R' + b.version, c: esc(b.title || ''), d: b.status === 'final' ? '<span class="chip g">Final</span>' : '<span class="chip a">Draft</span>', e: f2(Cx.tot.app), f: f2(Cx.tot.proj), g: f2(Cx.tot.proj - Cx.tot.app), h: fd(String(b.updated_at || '').slice(0, 10)), r: esc(b.remarks || ''),
@@ -5403,6 +5506,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if ($('#epr')) $('#epr').onclick = () => A.print(`<div class="bud-doc">${sheetsNow().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
           if ($('#epdf')) $('#epdf').onclick = (e) => A.busy(e.target, () => { const S = sheetsNow(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm('') + '.pdf', S.map((s) => s.widths.length)); });
         }
+        if (tab === 'dtr') {
+          const S1 = () => dtrSheets(D, dtrCompute(D), { one: true });
+          const nm = () => A.safeName(`New and Old DTs Received from Store${dtrCompute(D).last ? ' till ' + fd(dtrCompute(D).last) : ''}`);
+          if ($('#dxl')) $('#dxl').onclick = (e) => A.busy(e.target, () => { const R = dtrCompute(D); return excel(D, null, [...S1(), ...dtrSheets(D, R)], nm()); });
+          if ($('#dpr')) $('#dpr').onclick = () => A.print(`<div class="bud-doc">${S1().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
+          if ($('#dpdf')) $('#dpdf').onclick = (e) => A.busy(e.target, () => { const S = S1(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm() + '.pdf', S.map((s) => s.widths.length)); });
+        }
         if ($('#bsh')) $('#bsh').onchange = () => { location.hash = link('sheets', cur && cur.id) + '&sheet=' + $('#bsh').value; };
         const pickS = () => { const S = sheets(D, compute(D)); const p = $('#bsh') ? $('#bsh').value : 'all'; return S.filter((s) => p === 'all' || s.key === p); };
         const doc = (S) => `<div class="bud-doc">${S.map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`;
@@ -5449,6 +5559,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
       $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
       if (['upload', 'exp', 'recv'].includes(tab)) await erpLoad();
+      if (tab === 'dtr') { erpCfg(); await dtLoad(); }
       el2();
     },
   };
