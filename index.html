@@ -4424,7 +4424,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       { cap: '63 KVA', v: [12183, 11224, 10222, 7967] }, { cap: '100 KVA', v: [5328, 4059, 3117, 2623] }, { cap: 'Above 100 KVA', v: [2861, 2199, 1445, 957] }], dist: [] },
     deck: { org: 'PURVANCHAL VIDYUT VITRAN NIGAM LIMITED', presenter: 'Director (Technical), PuVVNL', date: '', to: 'Board of Directors, UPPCL', slides: {} },
   });
-  const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; o.oilRecl = { ...b.oilRecl, ...((d || {}).oilRecl || {}) }; const dd = (d || {}).dtr || {}; o.dtr = { unec: { ...b.dtr.unec, ...(dd.unec || {}) }, bp: { ...b.dtr.bp, ...(dd.bp || {}) } };
+  const merge = (d) => { const b = DEF(); const o = { ...b, ...(d || {}) }; ['damage', 'std', 'purchase', 'prevQty', 'approvedQty', 'repairRate', 'insulating', 'capex', 'mis', 'deck'].forEach((k) => { o[k] = { ...b[k], ...((d || {})[k] || {}) }; }); o.rates = { ...b.rates, ...((d || {}).rates || {}) }; o.oilRecl = { ...b.oilRecl, ...((d || {}).oilRecl || {}) }; const dd = (d || {}).dtr || {}; o.dtr = { unec: { ...b.dtr.unec, ...(dd.unec || {}) }, bp: { ...b.dtr.bp, ...(dd.bp || {}) }, fys: dd.fys || null };
     o.otherWorks = (o.otherWorks || []).filter((w) => !/reclamation/i.test(w.name || '')); delete o.exp; return o; };
 
   /* ----------------------------- calculation ----------------------------- */
@@ -5180,7 +5180,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   // largest remainder: whole numbers that add up to the total
   const splitWhole = (total, w) => { const s = sum(w); if (!s || !total) return w.map(() => 0); const raw = w.map((x) => (total * x) / s); const fl = raw.map(Math.floor); let left = Math.round(total - sum(fl)); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { fl[i]++; left--; } }); return fl; };
   function dtrCompute(D) {
-    const X = A.erp, C = erpCfg(), K = D.kva, FYS = [D.prevFy, D.fy];
+    const X = A.erp, C = erpCfg(), K = D.kva, FYS = (D.dtr.fys && D.dtr.fys[0] && D.dtr.fys[1]) ? D.dtr.fys.slice(0, 2) : [D.prevFy, D.fy];
     const z = () => K.map(() => 0);
     const T = {}; const cov = {}; const skip = {};
     FYS.forEach((fy) => { T[fy] = {}; X.DIVS.forEach(([d]) => { T[fy][d] = { E: z(), F: z(), H: z() }; }); });
@@ -5239,6 +5239,60 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     if (opt.one) return [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi'), ...X.DIVS.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
     const rows = []; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase()))); rows.push(...block('ALL', 'ELECTRICITY WORKSHOP CIRCLE VARANASI'));
     return [{ key: 'dtrall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes, wide: true }];
+  }
+
+  // reads any layout: divisions × capacity rows with FY-wise columns, or capacity across the top
+  async function dtBook(file) {
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    return wb.SheetNames.map((n) => { const ws = wb.Sheets[n]; const aoa = window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+      (ws['!merges'] || []).forEach((m) => { const v = (aoa[m.s.r] || [])[m.s.c]; for (let r = m.s.r; r <= m.e.r; r++) { aoa[r] = aoa[r] || []; for (let c2 = m.s.c; c2 <= m.e.c; c2++) if (r !== m.s.r || c2 !== m.s.c) aoa[r][c2] = v; } });
+      return { name: n.trim(), aoa }; });
+  }
+  const DTNAMES = [['AZM', /azam/i], ['BASTI', /basti/i], ['GKP', /gorakh/i], ['MZP', /mirza/i], ['PYG', /prayag|allahabad/i], ['VNS', /varanasi|banaras/i]];
+  const dtFy = (s) => { const re = /(?:^|[^\d./])(20\d{2}|\d{2})\s*[-–/]\s*(20\d{2}|\d{2})(?![\d.])/g; let m; while ((m = re.exec(String(s || '')))) { const a = Number(m[1]) % 100, b = Number(m[2]) % 100; if ((a + 1) % 100 === b && a >= 15 && a <= 60) return `20${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`; } return null; };
+  const dtDiv = (s) => { s = String(s || ''); if (/circle|overall|puvvnl|grand/i.test(s) && !DTNAMES.some(([, r]) => r.test(s.replace(/varanasi/i, '')))) return 'CIRCLE'; const h = DTNAMES.find(([, r]) => r.test(s)); return h ? h[0] : null; };
+  const isTxt = (v) => typeof v === 'string' && v.trim() !== '' && !/^[\d.,\s-]+$/.test(v);
+  function dtParse(sheets, want, K, defFy) {
+    // want: 'bp' or 'unec'; result: { fy: { div|CIRCLE: [per KVA] } }
+    const typeOf = (t) => { t = String(t || '').toLowerCase(); if (/differ|net\s*dt|requirement|allot|issued|total\s*req/.test(t)) return null; if (/uneconom|scrap/.test(t)) return 'unec'; if (/bus\w*\.?\s*plan|\bb\.?\s?p\b|\bbp[\s\-_]?\d/.test(t)) return 'bp'; return null; };
+    const out = {}; let n = 0;
+    const put = (fy, d, i, v) => { if (!fy || !d || i < 0) return; const x = num(v); if (v === '' || v == null || !isFinite(x)) return; ((out[fy] = out[fy] || {})[d] = (out[fy][d] || K.map(() => null)))[i] = x; n++; };
+    const kOf = (v) => { const s = String(v ?? '').replace(/kva/i, '').trim(); if (!/^\d+(\.\d+)?$/.test(s)) return -1; return K.indexOf(Number(s)); };
+    sheets.forEach(({ name, aoa }) => {
+      const sFy = dtFy(name) || dtFy((aoa.slice(0, 3).flat().join(' '))); const sType = typeOf(name) || typeOf(aoa.slice(0, 2).flat().join(' '));
+      const W = Math.max(0, ...aoa.map((r) => r.length));
+      // layout A: a capacity column going down
+      let best = -1, bestN = 0;
+      for (let j = 0; j < W; j++) { let c0 = 0; aoa.forEach((r) => { if (kOf(r[j]) >= 0) c0++; }); if (c0 > bestN) { bestN = c0; best = j; } }
+      // layout B: a capacity row going across
+      let brow = -1, browN = 0; aoa.forEach((r, i) => { const c0 = r.filter((v) => kOf(v) >= 0).length; if (c0 > browN) { browN = c0; brow = i; } });
+      if (bestN >= 3 && bestN >= browN) {
+        const rows = aoa.map((r, i) => i).filter((i) => kOf(aoa[i][best]) >= 0); const first = rows[0];
+        const hdr = (j) => aoa.slice(Math.max(0, first - 6), first).map((r) => r[j]).filter(isTxt).join(' ');
+        const cols = []; for (let j = 0; j < W; j++) { if (j === best) continue; const h = hdr(j); const t = typeOf(h) || (sType && !h ? null : null); if (t === want) cols.push({ j, fy: dtFy(h) || sFy || defFy }); }
+        let div = null;
+        for (let i = 0; i < aoa.length; i++) {
+          const r = aoa[i]; const txt = r.filter((v, j) => j !== best && isTxt(v)).join(' ');
+          const d = dtDiv(txt); if (d) div = d;
+          const ki = kOf(r[best]); if (ki < 0) continue;
+          if (/total/i.test(txt) && !d) continue;
+          cols.forEach(({ j, fy }) => put(fy, div || (want === 'bp' ? 'CIRCLE' : null), ki, r[j]));
+        }
+      } else if (browN >= 3) {
+        const cap = aoa[brow].map(kOf); const top = aoa.slice(Math.max(0, brow - 3), brow + 1).flat().join(' ');
+        let div = null, fy0 = dtFy(top) || sFy;
+        for (let i = brow + 1; i < aoa.length; i++) {
+          const r = aoa[i]; const lab = r.filter((v, j) => cap[j] < 0 && isTxt(v)).join(' ') + ' ' + r.filter((v, j) => cap[j] < 0 && !isTxt(v) && String(v).trim()).join(' ');
+          if (/total/i.test(lab) && !dtDiv(lab)) continue;
+          const d = dtDiv(lab); if (d) div = d; const t = typeOf(lab) || sType || typeOf(top);
+          const fy = dtFy(lab) || fy0 || defFy;
+          if (t && t !== want) continue; if (!t && !sType && !typeOf(top) && want === 'bp' && d && d !== 'CIRCLE') continue;
+          const tgt = d || (want === 'bp' ? 'CIRCLE' : div); if (!tgt) continue;
+          cap.forEach((ki, j) => { if (ki >= 0) put(fy, tgt, ki, r[j]); });
+        }
+      }
+    });
+    return { out, n };
   }
   let DRAFT = null;
   P.budget = {
@@ -5411,10 +5465,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const sk = Object.entries(R.skip);
           return `<div class="panel"><div class="row" style="align-items:flex-end">
               <label class="f">1S data<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : '—'}`).join(' · ')}</div></label>
+              ${(() => { const nx = (f) => { const y = Number(f.slice(0, 4)) + 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; }; let fs = [...new Set([D.prevFy, D.fy, ...Object.keys(D.dtr.bp || {}), ...Object.keys(D.dtr.unec || {}), ...Object.keys(R.cov)].filter((f) => /^\d{4}-\d{2}$/.test(f)))].sort(); fs.push(nx(fs[fs.length - 1])); fs = [...new Set(fs)];
+                return [0, 1].map((k) => `<label class="f">${k ? 'Second FY' : 'First FY'}<select class="sel" data-dfy="${k}" ${admin ? '' : 'disabled'}>${fs.map((f) => `<option ${R.FYS[k] === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>`).join(''); })()}
               <button class="btn pri" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button></div></div>
-            <div class="panel"><div class="ph">Business plan · Electricity Workshop Circle <small>Nos.</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity (KVA)</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+            ${UP.dtmsg ? `<div class="panel" style="border-color:#2e7d62"><div class="ph">Updated from Excel</div>${UP.dtmsg}</div>` : ''}
+            <div class="panel"><div class="ph">Business plan · Electricity Workshop Circle <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="dbpf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity (KVA)</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
               ${[F1, F2].map((fy) => `<tr><th>Business plan ${esc(fy)}</th>${K.map((_, i) => `<td>${bi(fy, i)}</td>`).join('')}<td class="n"><b>${f0(sum((D.dtr.bp[fy] || [])))}</b></td></tr>`).join('')}</tbody></table></div></div>
-            <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+            <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="duf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
               ${X.DIVS.map(([d, n]) => [F1, F2].map((fy, j) => `<tr>${j ? '' : `<th rowspan="2">EWD ${esc(n)}</th>`}<td>${esc(fy)}</td>${K.map((_, i) => `<td>${ui(fy, d, i)}</td>`).join('')}<td class="n"><b>${f0(sum((((D.dtr.unec || {})[fy] || {})[d] || [])))}</b></td></tr>`).join('')).join('')}</tbody></table></div></div>
             ${sk.length ? `<div class="panel"><div class="ph">Not counted</div><table class="t bud-in"><thead><tr><th>Description</th><th>Qty</th></tr></thead><tbody>${sk.map(([k, v]) => `<tr><td style="text-align:left">${esc(k)}</td><td class="n">${f0(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
             <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1500px">${dtrSheets(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>`;
@@ -5507,6 +5564,27 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if ($('#epdf')) $('#epdf').onclick = (e) => A.busy(e.target, () => { const S = sheetsNow(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm('') + '.pdf', S.map((s) => s.widths.length)); });
         }
         if (tab === 'dtr') {
+          $$('[data-dfy]').forEach((s) => { s.onchange = () => { const R = dtrCompute(D); const f = R.FYS.slice(); f[Number(s.dataset.dfy)] = s.value; D.dtr.fys = f; dirty = true; el2(); }; });
+          const upl = (id, want) => { const f0i = $('#' + id); if (!f0i) return; f0i.onchange = (e) => A.busy(null, async () => {
+            const file = e.target.files[0]; if (!file) return; e.target.value = '';
+            const R0 = dtrCompute(D); const { out, n } = dtParse(await dtBook(file), want, D.kva, R0.FYS[1]);
+            if (!n) throw new Error(want === 'bp' ? 'No business plan figures found (capacity and business plan headings needed)' : 'No uneconomical / scrapped figures found (division, capacity and heading needed)');
+            const msg = [];
+            Object.entries(out).sort().forEach(([fy, byD]) => {
+              if (want === 'bp') {
+                let v = byD.CIRCLE; const fromDiv = !v; if (!v) v = D.kva.map((_, i) => { const xs = Object.entries(byD).filter(([d]) => d !== 'CIRCLE').map(([, a]) => a[i]); return xs.some((x) => x != null) ? sum(xs.map((x) => x || 0)) : null; });
+                const old = (D.dtr.bp[fy] || D.kva.map(() => 0)).slice(); D.dtr.bp[fy] = D.kva.map((_, i) => (v[i] == null ? num(old[i]) : v[i]));
+                msg.push(`<tr><td>${esc(fy)}</td><td>${fromDiv ? 'Sum of divisions' : 'Circle'}</td>${D.kva.map((_, i) => `<td class="n">${v[i] == null ? '' : f0(v[i])}</td>`).join('')}<td class="n"><b>${f0(sum(D.dtr.bp[fy]))}</b></td></tr>`);
+              } else {
+                Object.entries(byD).filter(([d]) => d !== 'CIRCLE').forEach(([d, v]) => { const u = (D.dtr.unec[fy] = D.dtr.unec[fy] || {}); const old = (u[d] || D.kva.map(() => 0)).slice(); u[d] = D.kva.map((_, i) => (v[i] == null ? num(old[i]) : v[i]));
+                  msg.push(`<tr><td>${esc(fy)}</td><td>EWD ${esc((A.erp.DIVS.find((x) => x[0] === d) || [, d])[1])}</td>${D.kva.map((_, i) => `<td class="n">${v[i] == null ? '' : f0(v[i])}</td>`).join('')}<td class="n"><b>${f0(sum(u[d]))}</b></td></tr>`); });
+              }
+            });
+            if (!msg.length) throw new Error('No matching division / capacity / FY found');
+            UP.dtmsg = `<div class="tw"><table class="t bud-in"><thead><tr><th>FY</th><th>${want === 'bp' ? 'Business plan' : 'Uneconomical / scrapped'}</th>${D.kva.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>${msg.join('')}</tbody></table></div>`;
+            const fys = Object.keys(out).sort(); const R1 = dtrCompute(D); if (!fys.every((f) => R1.FYS.includes(f))) { const last = fys[fys.length - 1]; if (!R1.FYS.includes(last)) { const prev = `${Number(last.slice(0, 4)) - 1}-${last.slice(2, 4)}`; D.dtr.fys = [prev, last]; } }
+            dirty = true; A.toast(`${file.name}: updated · press Save to keep`); el2(); }); };
+          upl('dbpf', 'bp'); upl('duf', 'unec');
           const S1 = () => dtrSheets(D, dtrCompute(D), { one: true });
           const nm = () => A.safeName(`New and Old DTs Received from Store${dtrCompute(D).last ? ' till ' + fd(dtrCompute(D).last) : ''}`);
           if ($('#dxl')) $('#dxl').onclick = (e) => A.busy(e.target, () => { const R = dtrCompute(D); return excel(D, null, [...S1(), ...dtrSheets(D, R)], nm()); });
