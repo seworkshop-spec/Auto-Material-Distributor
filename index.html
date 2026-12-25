@@ -4315,21 +4315,24 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const H = aoa[h].map(norm); const ix = (n) => H.indexOf(norm(n));
     const c = { d: ix('Received Date'), code: ix('Mat Code'), desc: ix('Mat Description'), unit: ix('Unit'), rp: ix('Received Plant Name'), ip: ix('Issued Plant Name'), q: ix('Qty'), t: ix('Total'), mv: ix('Movement type'), snd: ix('Sender Code') };
     if (c.mv < 0 || c.rp < 0 || c.q < 0) throw new Error('Columns "Movement type", "Received Plant Name" and "Qty" are needed');
-    const agg = new Map(); let all = 0, first = '', last = '';
+    const agg = new Map(); let all = 0, first = '', last = '', nst = 0, nws = 0;
     for (let r = h + 1; r < aoa.length; r++) {
       const row = aoa[r] || []; const code = String(row[c.code] ?? '').trim(); if (!code) continue;
       const d = iso(row[c.d]); if (!d) continue; all++; if (!first || d < first) first = d; if (!last || d > last) last = d;
       if (String(row[c.mv] ?? '').trim() !== '101') continue;
       const vs = /^VS/i.test(String(row[c.snd] ?? '').trim());
       const rp = String(row[c.rp] ?? '').trim(), ip = String(row[c.ip] ?? '').trim();
-      // transformers and scrap only when received from store, or transformers received at a store from a workshop
-      if ((isTF(code) || isScrap(code)) && !vs && !(isTF(code) && !/^EWC/i.test(rp) && /^EWC/i.test(ip))) continue;
+      // receipts at workshops; at a store only transformers coming from a workshop (issued to store from workshop)
+      const atStore = !/^EWC/i.test(rp);
+      if (atStore) { if (!(isTF(code) && /^EWC/i.test(ip))) continue; }
+      else if ((isTF(code) || isScrap(code)) && !vs) continue;   // transformers and scrap only when received from store
+      nst += atStore ? 1 : 0; nws += atStore ? 0 : 1;
       const k = [d, code, rp, ip, vs ? 1 : 0].join('\u0001'); const x = agg.get(k);
       if (x) { x.qty += num(row[c.q]); x.total += num(row[c.t]); x.cnt++; }
       else agg.set(k, { d, code, descr: String(row[c.desc] ?? '').trim(), unit: String(row[c.unit] ?? '').trim(), recv: rp, issued: ip, vs, qty: num(row[c.q]), total: num(row[c.t]), cnt: 1, src });
     }
     const rows = [...agg.values()].map((r) => ({ ...r, qty: Math.round(r.qty * 1e4) / 1e4, total: Math.round(r.total * 100) / 100 }));
-    return { rows, all, first, last };
+    return { rows, all, first, last, store: nst > 0 && nws === 0 };
   }
   function parseLabour(aoa, src) {
     const h = findHeader(aoa, ['Profit Center name']); if (h < 0) throw new Error('Heading row with "Profit Center name" not found');
@@ -5262,7 +5265,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   function dtrCompute(D) {
     const X = A.erp, C = erpCfg(), K = D.kva, FYS = (D.dtr.fys && D.dtr.fys[0] && D.dtr.fys[1]) ? D.dtr.fys.slice(0, 2) : [D.prevFy, D.fy];
     const z = () => K.map(() => 0);
-    const T = {}; const cov = {}; const skip = {};
+    const T = {}; const cov = {}; const covH = {}; const skip = {};
     FYS.forEach((fy) => { T[fy] = {}; X.DIVS.forEach(([d]) => { T[fy][d] = { E: z(), F: z(), H: z() }; }); });
     (DTR.rows || []).forEach((r) => {
       const fy = X.fyOf(r.d); if (!T[fy]) return;
@@ -5272,7 +5275,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const dv = X.wsDiv(C, r.recv); if (!dv || ci < 0) { skip[r.descr] = (skip[r.descr] || 0) + num(r.qty); return; }
         T[fy][dv][k === 'N' ? 'E' : 'F'][ci] += num(r.qty);
       } else if (!/^EWC/i.test(String(r.recv || ''))) {
+        if (!/\bREP/i.test(String(r.descr || ''))) return;   // repaired transformers sent by the workshop to the store
         const dv = X.wsDiv(C, r.issued); if (!dv || ci < 0) return; T[fy][dv].H[ci] += num(r.qty);
+        const h0 = covH[fy] || (covH[fy] = [r.d, r.d]); if (r.d < h0[0]) h0[0] = r.d; if (r.d > h0[1]) h0[1] = r.d; return;
       } else return;
       const c0 = cov[fy] || (cov[fy] = [r.d, r.d]); if (r.d < c0[0]) c0[0] = r.d; if (r.d > c0[1]) c0[1] = r.d;
     });
@@ -5292,7 +5297,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const out = {}; X.DIVS.forEach(([d]) => { out[d] = { a: blk(FYS[0], d), b: blk(FYS[1], d) }; });
     const addUp = (list) => K.map((_, i) => [0, 1].map((p) => list[0][p ? 'b' : 'a'][i].map((_, j) => list.reduce((s, x) => s + x[p ? 'b' : 'a'][i][j], 0))));
     const all = addUp(Object.values(out)); out.ALL = { a: all.map((x) => x[0]), b: all.map((x) => x[1]) };
-    return { out, cov, FYS, usedFy, skip, last: [cov[FYS[1]], cov[FYS[0]]].filter(Boolean).map((x) => x[1])[0] || '' };
+    return { out, cov, covH, FYS, usedFy, skip, last: [cov[FYS[1]], cov[FYS[0]]].filter(Boolean).map((x) => x[1])[0] || '' };
   }
   function dtrSheets(D, R, opt = {}) {
     const X = A.erp, K = D.kva, [F1, F2] = R.FYS, s2 = (fy) => fy.replace(/^20/, '');
@@ -5311,8 +5316,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const ta = B.a[0].map((_, j) => sum(B.a.map((r) => r[j]))), tb = B.b[0].map((_, j) => sum(B.b.map((r) => r[j])));
       rows.push(line('TOTAL', ta, tb, true)); if (key === 'ALL') rows.forEach((r) => r.forEach((x) => { x.big = true; })); return rows; };
     const till = R.last ? fd(R.last) : '';
-    const notes = [`Columns 4, 5, 12, 13: New and old & used transformers received from stores (Sender Code VS) in 1S RECEIVE DATA. Column 7, 15: received at store from workshop in 1S RECEIVE DATA.`,
-      `1S data used: ${R.FYS.map((fy) => `FY ${fy} ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : 'no data'}`).join(' · ')}.`,
+    const notes = [`Columns 4, 5, 12, 13: New and old & used transformers received from stores (Sender Code VS) in 1S RECEIVE DATA. Columns 7, 15: repaired transformers received at stores from workshops in 1S RECEIVE DATA.`,
+      `1S data used: ${R.FYS.map((fy) => `FY ${fy} ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : 'no data'}`).join(' · ')}. Issued to store: ${R.FYS.map((fy) => `FY ${fy} ${R.covH[fy] ? fd(R.covH[fy][0]) + ' – ' + fd(R.covH[fy][1]) : 'no data'}`).join(' · ')}.`,
       `Business plan of divisions = circle business plan × capacity-wise damage share of the division (damage share FY ${[...new Set(R.FYS.map((f) => R.usedFy[f]).filter(Boolean))].join(', ') || '—'}).`];
     const mk = (key, name, title, one) => ({ key: 'dtr' + key, name, title, unit: 'Nos.', widths: W, head, rows: block(key, name), notes, wide: true });
     const T0 = `Detail of New & Old Transformers Received from Store${till ? ' — till ' + till : ''}`;
@@ -5485,11 +5490,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }
         if (tab === 'upload') {
           const C = erpCfg(); const F = ERP.files || [];
-          const act = (kind) => F.filter((f) => f.kind === kind && !f.deleted_at), gone = (kind) => F.filter((f) => f.kind === kind && f.deleted_at);
+          const kOk = (f, kind) => f.kind === kind || (kind === 'material' && f.kind === 'store'); const act = (kind) => F.filter((f) => kOk(f, kind) && !f.deleted_at), gone = (kind) => F.filter((f) => kOk(f, kind) && f.deleted_at);
           const ftab = (fs, del) => (fs.length ? `<table class="t" style="margin-top:10px"><thead><tr><th>File</th><th>From</th><th>To</th><th>Rows in file</th><th>Rows saved</th><th>Uploaded</th>${del ? '<th>Deleted</th>' : ''}${admin ? '<th></th>' : ''}</tr></thead><tbody>
-            ${fs.map((f) => `<tr><td style="text-align:left">${esc(f.name || '')}${f.note ? `<br><small>${esc(f.note)}</small>` : ''}</td><td>${fd(f.d1)}</td><td>${fd(f.d2)}</td><td class="n">${f0(f.rows_in)}</td><td class="n">${f0(f.rows_saved)}</td><td>${fd(String(f.created_at || '').slice(0, 10))}</td>${del ? `<td>${fd(String(f.deleted_at || '').slice(0, 10))}${f.deleted_by ? `<br><small>${esc(f.deleted_by)}</small>` : ''}</td>` : ''}
+            ${fs.map((f) => `<tr><td style="text-align:left">${esc(f.name || '')}${f.kind === 'store' ? ' <span class="chip">Store receipt</span>' : ''}${f.note ? `<br><small>${esc(f.note)}</small>` : ''}</td><td>${fd(f.d1)}</td><td>${fd(f.d2)}</td><td class="n">${f0(f.rows_in)}</td><td class="n">${f0(f.rows_saved)}</td><td>${fd(String(f.created_at || '').slice(0, 10))}</td>${del ? `<td>${fd(String(f.deleted_at || '').slice(0, 10))}${f.deleted_by ? `<br><small>${esc(f.deleted_by)}</small>` : ''}</td>` : ''}
               ${admin ? `<td>${del ? `<button class="btn sm pri" data-frst="${f.id}">Restore</button> <button class="btn sm" data-fpurge="${f.id}">Delete permanently</button>` : `<button class="btn sm" data-fdel="${f.id}">Delete</button>`}</td>` : ''}</tr>`).join('')}</tbody></table>` : '<div style="margin-top:10px;color:var(--muted)">No data</div>');
-          const fyCover = (kind) => { const fs = act(kind).filter((f) => f.d1); const by = {}; fs.forEach((f) => { const k = A.erp.fyOf(f.d1); by[k] = by[k] || [f.d1, f.d2]; if (f.d1 < by[k][0]) by[k][0] = f.d1; if (f.d2 > by[k][1]) by[k][1] = f.d2; }); return Object.entries(by).sort().map(([k, [a, b]]) => `<span class="chip g" style="margin-right:6px">FY ${k}: ${fd(a)} – ${fd(b)}</span>`).join(''); };
+          const fyCover = (kind) => { const fs = act(kind).filter((f) => f.d1 && f.kind === kind); const by = {}; fs.forEach((f) => { const k = A.erp.fyOf(f.d1); by[k] = by[k] || [f.d1, f.d2]; if (f.d1 < by[k][0]) by[k][0] = f.d1; if (f.d2 > by[k][1]) by[k][1] = f.d2; }); return Object.entries(by).sort().map(([k, [a, b]]) => `<span class="chip g" style="margin-right:6px">FY ${k}: ${fd(a)} – ${fd(b)}</span>`).join(''); };
           const lists = (kind) => `<div class="row" style="margin-top:12px"><button class="btn sm ${UP['show' + kind] ? 'pri' : ''}" data-show="${kind}">Uploaded data (${act(kind).length})</button>${gone(kind).length ? `<button class="btn sm ${UP['gone' + kind] ? 'pri' : ''}" data-gone="${kind}">Deleted data (${gone(kind).length})</button>` : ''}</div>
             ${UP['show' + kind] ? `<div style="margin-top:10px">${fyCover(kind)}</div>${ftab(act(kind), false)}` : ''}${UP['gone' + kind] ? ftab(gone(kind), true) : ''}`;
           return `<div class="row" style="align-items:stretch;gap:14px">
@@ -5547,6 +5552,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const sk = Object.entries(R.skip);
           return `<div class="panel"><div class="row" style="align-items:flex-end">
               <label class="f">1S data<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : '—'}`).join(' · ')}</div></label>
+              <label class="f">Issued to store<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.covH[fy] ? fd(R.covH[fy][0]) + ' – ' + fd(R.covH[fy][1]) : '—'}`).join(' · ')}</div></label>
               ${(() => { const nx = (f) => { const y = Number(f.slice(0, 4)) + 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; }; let fs = [...new Set([D.prevFy, D.fy, ...Object.keys(D.dtr.bp || {}), ...Object.keys(D.dtr.unec || {}), ...Object.keys(R.cov)].filter((f) => /^\d{4}-\d{2}$/.test(f)))].sort(); fs.push(nx(fs[fs.length - 1])); fs = [...new Set(fs)];
                 return [0, 1].map((k) => `<label class="f">${k ? 'Second FY' : 'First FY'}<select class="sel" data-dfy="${k}" ${admin ? '' : 'disabled'}>${fs.map((f) => `<option ${R.FYS[k] === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>`).join(''); })()}
               <button class="btn pri" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button></div></div>
@@ -5586,17 +5592,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         /* ---------- ERP tabs ---------- */
         const readAoa = (f) => A.erp.readAoa(f);
         const who = () => ((A.user && (A.user.email || A.user.id)) || '');
-        const setAside = async (f, note) => { await DB.updateWhere(f.kind === 'material' ? 'erp_material' : 'erp_labour', { del: true }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: new Date().toISOString(), deleted_by: who(), note: note || null }, { id: f.id }); };
+        const setAside = async (f, note) => { await DB.updateWhere(f.kind === 'labour' ? 'erp_labour' : 'erp_material', { del: true }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: new Date().toISOString(), deleted_by: who(), note: note || null }, { id: f.id }); };
         const saveMaterial = async (res, name) => {
           if (!res.rows.length) { A.toast(`${name}: no rows of movement 101`, true); return; }
-          const old = (ERP.files || []).filter((f) => f.kind === 'material' && !f.deleted_at && f.d1 <= res.last && f.d2 >= res.first);
+          const kind = res.store ? 'store' : 'material';
+          const old = (ERP.files || []).filter((f) => f.kind === kind && !f.deleted_at && f.d1 <= res.last && f.d2 >= res.first);
           if (old.length && !confirm(`Data from ${fd(res.first)} to ${fd(res.last)} is already saved (${old.map((f) => f.name).join(', ')}). Replace it with ${name}?`)) return;
           // replaced data is kept aside, so it can be restored
           for (const f of old) { if (f.d1 >= res.first && f.d2 <= res.last) await setAside(f, `Replaced by ${name}`); else await DB.updateWhere('erp_material', { del: true }, { file_id: f.id }, 'd', res.first, res.last); }
-          await DB.updateWhere('erp_material', { del: true }, { del: false }, 'd', res.first, res.last);
-          const fr = await DB.insert('erp_files', [{ kind: 'material', name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
+          if (!res.store) await DB.updateWhere('erp_material', { del: true }, { del: false, file_id: null }, 'd', res.first, res.last);
+          const fr = await DB.insert('erp_files', [{ kind, name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
           await DB.insertMany('erp_material', res.rows.map((r) => ({ ...r, file_id: fid, del: false })), (n, t) => A.toast(`${name}: saving ${f0(n)} / ${f0(t)}`));
-          A.toast(`${name}: ${fd(res.first)} – ${fd(res.last)} saved`);
+          A.toast(`${name}: ${fd(res.first)} – ${fd(res.last)} saved${res.store ? ' · transformers received at store from workshop' : ''}`);
         };
         if ($('#upm')) $('#upm').onchange = (e) => A.busy(null, async () => { for (const f of e.target.files) { A.toast(`Reading ${f.name}…`); await saveMaterial(A.erp.parseMaterial(await readAoa(f), f.name), f.name); ERP.files = await DB.all('erp_files', { order: ['d1', true] }); } ERP.cache = null; if (ERP.range && ERP.range.auto) ERP.range = null; await erpLoad(true); el2(); });
         if ($('#upmp')) $('#upmp').onclick = () => { UP.mpaste = !UP.mpaste; el2(); };
@@ -5610,17 +5617,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         $$('[data-show]').forEach((b) => { b.onclick = () => { UP['show' + b.dataset.show] = !UP['show' + b.dataset.show]; el2(); }; });
         $$('[data-gone]').forEach((b) => { b.onclick = () => { UP['gone' + b.dataset.gone] = !UP['gone' + b.dataset.gone]; el2(); }; });
         $$('[data-fdel]').forEach((b) => { b.onclick = async () => { const f = fileOf(b.dataset.fdel); if (!f) return;
-          if (!(await askPassword(f.kind === 'material' ? `Delete 1S data ${f.name} (${fd(f.d1)} – ${fd(f.d2)})` : `Delete payment data ${f.name}`))) return;
+          if (!(await askPassword(f.kind !== 'labour' ? `Delete 1S data ${f.name} (${fd(f.d1)} – ${fd(f.d2)})` : `Delete payment data ${f.name}`))) return;
           A.busy(b, async () => { await setAside(f, 'Deleted'); A.toast('Deleted · can be restored from Deleted data'); ERP.cache = null; await erpLoad(true); el2(); }); }; });
         $$('[data-frst]').forEach((b) => { b.onclick = () => { const f = fileOf(b.dataset.frst); if (!f) return;
-          const clash = f.kind === 'material' ? (ERP.files || []).filter((x) => x.kind === 'material' && !x.deleted_at && x.d1 <= f.d2 && x.d2 >= f.d1) : [];
+          const clash = f.kind !== 'labour' ? (ERP.files || []).filter((x) => x.kind === f.kind && !x.deleted_at && x.d1 <= f.d2 && x.d2 >= f.d1) : [];
           if (clash.length && !confirm(`Data from ${fd(f.d1)} to ${fd(f.d2)} is in use (${clash.map((x) => x.name).join(', ')}). It will be moved to Deleted data and ${f.name} restored. Continue?`)) return;
           A.busy(b, async () => { for (const x of clash) await setAside(x, `Replaced by ${f.name}`);
-            await DB.updateWhere(f.kind === 'material' ? 'erp_material' : 'erp_labour', { del: false }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: null, deleted_by: null, note: null }, { id: f.id });
+            await DB.updateWhere(f.kind === 'labour' ? 'erp_labour' : 'erp_material', { del: false }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: null, deleted_by: null, note: null }, { id: f.id });
             A.toast(`${f.name} restored`); ERP.cache = null; await erpLoad(true); el2(); }); }; });
         $$('[data-fpurge]').forEach((b) => { b.onclick = async () => { const f = fileOf(b.dataset.fpurge); if (!f) return;
           if (!(await askPassword(`Delete ${f.name} permanently (cannot be restored)`))) return;
-          A.busy(b, async () => { await DB.del(f.kind === 'material' ? 'erp_material' : 'erp_labour', { file_id: f.id, del: true }); await DB.del('erp_files', { id: f.id }); A.toast('Deleted permanently'); await erpLoad(true); el2(); }); }; });
+          A.busy(b, async () => { await DB.del(f.kind === 'labour' ? 'erp_labour' : 'erp_material', { file_id: f.id, del: true }); await DB.del('erp_files', { id: f.id }); A.toast('Deleted permanently'); await erpLoad(true); el2(); }); }; });
         $$('[data-cfg]').forEach((i) => { i.onchange = () => A.busy(null, async () => { const [a, b] = i.dataset.cfg.split('.'); ERP.cfg[a][b] = i.value; await erpSaveCfg(); el2(); }); });
         $$('[data-map]').forEach((s) => { s.onchange = () => { if (!s.value) return; A.busy(null, async () => { ERP.cfg[s.dataset.map] = { ...(ERP.cfg[s.dataset.map] || {}), [s.dataset.key]: s.value }; await erpSaveCfg(); el2(); }); }; });
         const reRange = () => A.busy(null, async () => { const a = $('#erf').value, b = $('#ert').value; if (!a || !b || a > b) throw new Error('Check the dates'); ERP.range = { from: a, to: b }; await erpLoad(); el2(); });
