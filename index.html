@@ -5237,7 +5237,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const mk = (key, name, title, one) => ({ key: 'dtr' + key, name, title, unit: 'Nos.', widths: W, head, rows: block(key, name), notes, wide: true });
     const T0 = `Detail of New & Old Transformers Received from Store${till ? ' — till ' + till : ''}`;
     if (opt.one) return [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi'), ...X.DIVS.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
-    const rows = []; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase()))); rows.push(...block('ALL', 'ELECTRICITY WORKSHOP CIRCLE VARANASI'));
+    const rows = [...block('ALL', 'PUVVNL TOTAL · ELECTRICITY WORKSHOP CIRCLE VARANASI')]; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase())));
     return [{ key: 'dtrall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes, wide: true }];
   }
 
@@ -5469,12 +5469,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
                 return [0, 1].map((k) => `<label class="f">${k ? 'Second FY' : 'First FY'}<select class="sel" data-dfy="${k}" ${admin ? '' : 'disabled'}>${fs.map((f) => `<option ${R.FYS[k] === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>`).join(''); })()}
               <button class="btn pri" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button></div></div>
             ${UP.dtmsg ? `<div class="panel" style="border-color:#2e7d62"><div class="ph">Updated from Excel</div>${UP.dtmsg}</div>` : ''}
+            ${sk.length ? `<div class="panel"><div class="ph">Not counted</div><table class="t bud-in"><thead><tr><th>Description</th><th>Qty</th></tr></thead><tbody>${sk.map(([k, v]) => `<tr><td style="text-align:left">${esc(k)}</td><td class="n">${f0(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1500px">${dtrSheets(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>
             <div class="panel"><div class="ph">Business plan · Electricity Workshop Circle <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="dbpf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity (KVA)</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
               ${[F1, F2].map((fy) => `<tr><th>Business plan ${esc(fy)}</th>${K.map((_, i) => `<td>${bi(fy, i)}</td>`).join('')}<td class="n"><b>${f0(sum((D.dtr.bp[fy] || [])))}</b></td></tr>`).join('')}</tbody></table></div></div>
             <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="duf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-              ${X.DIVS.map(([d, n]) => [F1, F2].map((fy, j) => `<tr>${j ? '' : `<th rowspan="2">EWD ${esc(n)}</th>`}<td>${esc(fy)}</td>${K.map((_, i) => `<td>${ui(fy, d, i)}</td>`).join('')}<td class="n"><b>${f0(sum((((D.dtr.unec || {})[fy] || {})[d] || [])))}</b></td></tr>`).join('')).join('')}</tbody></table></div></div>
-            ${sk.length ? `<div class="panel"><div class="ph">Not counted</div><table class="t bud-in"><thead><tr><th>Description</th><th>Qty</th></tr></thead><tbody>${sk.map(([k, v]) => `<tr><td style="text-align:left">${esc(k)}</td><td class="n">${f0(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1500px">${dtrSheets(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>`;
+              ${X.DIVS.map(([d, n]) => [F1, F2].map((fy, j) => `<tr>${j ? '' : `<th rowspan="2">EWD ${esc(n)}</th>`}<td>${esc(fy)}</td>${K.map((_, i) => `<td>${ui(fy, d, i)}</td>`).join('')}<td class="n"><b>${f0(sum((((D.dtr.unec || {})[fy] || {})[d] || [])))}</b></td></tr>`).join('')).join('')}</tbody></table></div></div>`;
         }
         if (tab === 'versions') {
           return `<div class="panel"><div class="ph">Budget versions <small>${list.length}</small></div>${A.table([{ t: 'FY', k: 'a' }, { t: 'Revision', k: 'b' }, { t: 'Title', k: 'c' }, { t: 'Status', k: 'd' }, { t: 'Approved (₹ Cr)', k: 'e', n: 1 }, { t: 'Projected (₹ Cr)', k: 'f', n: 1 }, { t: 'Additional (₹ Cr)', k: 'g', n: 1 }, { t: 'Updated', k: 'h' }, { t: 'Remarks', k: 'r' }, { t: '', k: 'i' }],
