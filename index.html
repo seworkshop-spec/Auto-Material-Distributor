@@ -228,6 +228,9 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .bud-sheet thead th{white-space:normal;overflow-wrap:normal;word-break:keep-all}
 .bud-sheet.onep table{font-size:13px}.bud-sheet.onep th,.bud-sheet.onep td{padding:4px 6px}
 
+#refresh.spin svg{animation:rspin .8s linear infinite}@keyframes rspin{to{transform:rotate(360deg)}}
+@media (max-width:700px){#refresh .rtx{display:none}}
+
 </style>
 </head>
 <body>
@@ -1407,7 +1410,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       </aside>
       <div class="backdrop" id="bdrop"></div>
       <div class="main"><header class="top"><div class="row" style="align-items:center"><button class="btn sm mob" id="mob" aria-label="Menu">☰</button><h1 id="ptitle"></h1></div>
-        <div class="tools"><div class="tools" id="ptools"></div><button class="btn sm" id="logout">${DB.mode === 'demo' ? 'Reset demo' : 'Logout'}</button></div></header>
+        <div class="tools"><div class="tools" id="ptools"></div><button class="btn sm" id="refresh" title="Refresh" aria-label="Refresh"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span class="rtx"> Refresh</span></button><button class="btn sm" id="logout">${DB.mode === 'demo' ? 'Reset demo' : 'Logout'}</button></div></header>
       <div class="content" id="page"></div></div>
       <nav class="bnav" aria-label="Quick">${App.ROLE_BNAV[r].map(([k, t]) => `<a href="#/${k}" data-k="${k}">${icon(k)}<span>${t}</span></a>`).join('')}<button type="button" id="bmore">${icon('masters')}<span>More</span></button></nav></div>`;
     $('#coll').onclick = () => $('#side').classList.toggle('collapsed');
@@ -1420,6 +1423,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       location.hash = ''; location.reload();
     };
     App.bindInstall();
+    $('#refresh').onclick = async () => { const rb = $('#refresh'); if (rb.disabled) return; rb.disabled = true; rb.classList.add('spin'); try {
+      // new app version on GitHub → reload the page; otherwise reload data from the server
+      try { const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration()); if (reg) { await reg.update(); const nw = reg.installing || reg.waiting; if (nw) { App.toast('Updating app…'); await new Promise((r) => { if (nw.state === 'activated') r(); nw.addEventListener('statechange', () => { if (nw.state === 'activated') r(); }); setTimeout(r, 6000); }); location.reload(); return; } } } catch (er) {}
+      if (DB.refreshSession) await DB.refreshSession().catch(() => {});
+      window.dispatchEvent(new Event('app-refresh'));
+      await App.loadMasters(); await App.route(); App.toast('Refreshed');
+    } catch (er) { App.fail(er); } finally { rb.disabled = false; rb.classList.remove('spin'); } };
     $('#logout').onclick = async () => {
       if (DB.mode === 'demo') { if (confirm('Reset all demo data?')) DB.resetDemo(); return; }
       await DB.signOut(); location.reload();
@@ -5013,6 +5023,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ----------------------------- page ----------------------------- */
   /* ============================ ERP data: shared state ============================ */
   const ERP = { cfg: null, range: null, cache: null, files: null };
+  window.addEventListener('app-refresh', () => { ERP.cfg = null; ERP.cache = null; ERP.files = null; });
   const erpCfg = () => { if (!ERP.cfg) { let c = {}; try { c = JSON.parse((A.M.set || {}).erp_cfg || '{}'); } catch (e) { c = {}; } ERP.cfg = A.erp.mergeCfg(c); } return ERP.cfg; };
   async function erpSaveCfg() { const v = JSON.stringify(ERP.cfg); await DB.upsert('settings', [{ key: 'erp_cfg', value: v }], 'key'); if (A.M.set) A.M.set.erp_cfg = v; }
   async function erpLoad(force) {
