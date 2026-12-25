@@ -5593,19 +5593,27 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const readAoa = (f) => A.erp.readAoa(f);
         const who = () => ((A.user && (A.user.email || A.user.id)) || '');
         const setAside = async (f, note) => { await DB.updateWhere(f.kind === 'labour' ? 'erp_labour' : 'erp_material', { del: true }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: new Date().toISOString(), deleted_by: who(), note: note || null }, { id: f.id }); };
-        const saveMaterial = async (res, name) => {
-          if (!res.rows.length) { A.toast(`${name}: no rows of movement 101`, true); return; }
-          const kind = res.store ? 'store' : 'material';
-          const old = (ERP.files || []).filter((f) => f.kind === kind && !f.deleted_at && f.d1 <= res.last && f.d2 >= res.first);
-          if (old.length && !confirm(`Data from ${fd(res.first)} to ${fd(res.last)} is already saved (${old.map((f) => f.name).join(', ')}). Replace it with ${name}?`)) return;
-          // replaced data is kept aside, so it can be restored
-          for (const f of old) { if (f.d1 >= res.first && f.d2 <= res.last) await setAside(f, `Replaced by ${name}`); else await DB.updateWhere('erp_material', { del: true }, { file_id: f.id }, 'd', res.first, res.last); }
-          if (!res.store) await DB.updateWhere('erp_material', { del: true }, { del: false, file_id: null }, 'd', res.first, res.last);
-          const fr = await DB.insert('erp_files', [{ kind, name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
-          await DB.insertMany('erp_material', res.rows.map((r) => ({ ...r, file_id: fid, del: false })), (n, t) => A.toast(`${name}: saving ${f0(n)} / ${f0(t)}`));
-          A.toast(`${name}: ${fd(res.first)} – ${fd(res.last)} saved${res.store ? ' · transformers received at store from workshop' : ''}`);
+        // files chosen together are parts of one upload: they never replace each other
+        const saveMaterials = async (list) => {
+          list = list.filter(({ res, name }) => { if (!res.rows.length) { A.toast(`${name}: no rows of movement 101`, true); return false; } return true; });
+          for (const kind of ['material', 'store']) {
+            const L = list.filter(({ res }) => (res.store ? 'store' : 'material') === kind); if (!L.length) continue;
+            const first = L.map((x) => x.res.first).sort()[0], last = L.map((x) => x.res.last).sort().pop(), names = L.map((x) => x.name).join(', ');
+            const old = (ERP.files || []).filter((f) => f.kind === kind && !f.deleted_at && f.d1 <= last && f.d2 >= first);
+            if (old.length && !confirm(`Data from ${fd(first)} to ${fd(last)} is already saved (${old.map((f) => f.name).join(', ')}). Replace it with ${names}?`)) continue;
+            // replaced data is kept aside, so it can be restored
+            for (const f of old) { if (f.d1 >= first && f.d2 <= last) await setAside(f, `Replaced by ${names}`); else await DB.updateWhere('erp_material', { del: true }, { file_id: f.id }, 'd', first, last); }
+            if (kind === 'material') await DB.updateWhere('erp_material', { del: true }, { del: false, file_id: null }, 'd', first, last);
+            for (const { res, name } of L) {
+              const fr = await DB.insert('erp_files', [{ kind, name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
+              await DB.insertMany('erp_material', res.rows.map((r) => ({ ...r, file_id: fid, del: false })), (n, t) => A.toast(`${name}: saving ${f0(n)} / ${f0(t)}`));
+              A.toast(`${name}: ${fd(res.first)} – ${fd(res.last)} saved${res.store ? ' · transformers received at store from workshop' : ''}`);
+            }
+          }
+          ERP.files = await DB.all('erp_files', { order: ['d1', true] });
         };
-        if ($('#upm')) $('#upm').onchange = (e) => A.busy(null, async () => { for (const f of e.target.files) { A.toast(`Reading ${f.name}…`); await saveMaterial(A.erp.parseMaterial(await readAoa(f), f.name), f.name); ERP.files = await DB.all('erp_files', { order: ['d1', true] }); } ERP.cache = null; if (ERP.range && ERP.range.auto) ERP.range = null; await erpLoad(true); el2(); });
+        const saveMaterial = (res, name) => saveMaterials([{ res, name }]);
+        if ($('#upm')) $('#upm').onchange = (e) => A.busy(null, async () => { const files = [...e.target.files]; e.target.value = ''; const list = []; for (const f of files) { A.toast(`Reading ${f.name}…`); list.push({ res: A.erp.parseMaterial(await readAoa(f), f.name), name: f.name }); } await saveMaterials(list); ERP.cache = null; if (ERP.range && ERP.range.auto) ERP.range = null; await erpLoad(true); el2(); });
         if ($('#upmp')) $('#upmp').onclick = () => { UP.mpaste = !UP.mpaste; el2(); };
         if ($('#upmpa')) $('#upmpa').onclick = (e) => A.busy(e.target, async () => { const aoa = $('#upmt').value.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split('\t')); await saveMaterial(A.erp.parseMaterial(aoa, 'Pasted data'), 'Pasted data'); UP.mpaste = false; ERP.cache = null; await erpLoad(true); el2(); });
         if ($('#upl')) $('#upl').onchange = (e) => A.busy(null, async () => {
