@@ -919,6 +919,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       },
       async session() { const { data } = await sb.auth.getSession(); return data.session; },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; return data.session; },
+      async verifyPassword(pw) { const { data } = await sb.auth.getSession(); const email = data.session && data.session.user && data.session.user.email; if (!email || !pw) return false; const { error } = await sb.auth.signInWithPassword({ email, password: pw }); return !error; },
+      async updateWhere(table, patch, eq, col, a, b) { await ensure(); let r = sb.from(table).update(patch); for (const [c, v] of Object.entries(eq || {})) r = v === null ? r.is(c, null) : r.eq(c, v); if (col) r = r.gte(col, a).lte(col, b); const { error } = await r; if (error) throw rls(error); },
       async signOut() { await sb.auth.signOut(); },
       async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }); if (error) throw error; },
       async profile(uid) { const r = await this.all('profiles', { eq: { user_id: uid } }); return r[0] || { role: 'viewer' }; },
@@ -1022,6 +1024,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       },
       async session() { return { user: { id: 'demo', email: 'demo@local' } }; },
       async signIn() { return this.session(); },
+      async verifyPassword(pw) { return !!pw; },
+      async updateWhere(table, patch, eq, col, a, b) { tbl(table).forEach((r) => { if (Object.entries(eq || {}).every(([c, v]) => (v === null ? r[c] == null : r[c] === v)) && (!col || (r[col] >= a && r[col] <= b))) Object.assign(r, patch); }); save(); },
       async signOut() {},
       async resetPassword() {},
       async profile() { return tbl('profiles')[0]; },
@@ -5014,7 +5018,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   async function erpLoad(force) {
     erpCfg(); const X = A.erp;
     if (!ERP.files || force) ERP.files = await DB.all('erp_files', { order: ['d1', true] }).catch(() => []);
-    const mf = ERP.files.filter((f) => f.kind === 'material' && f.d1 && f.d2);
+    const mf = ERP.files.filter((f) => f.kind === 'material' && f.d1 && f.d2 && !f.deleted_at);
     const cov = (fy) => { const fs = mf.filter((f) => X.fyOf(f.d1) === fy || X.fyOf(f.d2) === fy); if (!fs.length) return null; return [fs.reduce((m, f) => (f.d1 < m ? f.d1 : m), '9999'), fs.reduce((m, f) => (f.d2 > m ? f.d2 : m), '')]; };
     if (!ERP.range || ERP.range.auto) { const to = mf.reduce((m, f) => (f.d2 > m ? f.d2 : m), '') || today(); const c2 = cov(X.fyOf(to)); ERP.range = { from: c2 ? (c2[0] > X.fyStart(to) ? c2[0] : X.fyStart(to)) : X.fyStart(to), to, auto: true }; }
     // compare only the dates for which data is there in both years
@@ -5025,7 +5029,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const { from, to } = ERP.eff; const key = from + '|' + to;
     if (force || !ERP.cache || ERP.cache.key !== key) {
       const f1 = X.shiftYear(from, -1), t1 = X.shiftYear(to, -1);
-      const [m1, m2, l] = await Promise.all([DB.all('erp_material', { gte: { d: f1 }, lte: { d: t1 } }).catch(() => []), DB.all('erp_material', { gte: { d: from }, lte: { d: to } }).catch(() => []), DB.all('erp_labour').catch(() => [])]);
+      const q = (t, o) => DB.all(t, { ...o, eq: { del: false } }).catch(() => DB.all(t, o).catch(() => []));
+    const [m1, m2, l] = await Promise.all([q('erp_material', { gte: { d: f1 }, lte: { d: t1 } }), q('erp_material', { gte: { d: from }, lte: { d: to } }), q('erp_labour', {})]);
       ERP.cache = { key, m: [...m1, ...m2], l };
     }
   }
@@ -5123,13 +5128,25 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       <table><thead><tr><th>Material</th><th>Unit</th><th>${fyL(V.f1)}</th><th>${fyL(V.from)}</th><th>Difference</th><th>% Change</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+  // asks for the login password again; resolves true only when it is correct
+  function askPassword(title) {
+    return new Promise((resolve) => {
+      const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;background:rgba(40,20,10,.45);z-index:9999;display:flex;align-items:center;justify-content:center';
+      ov.innerHTML = `<div class="panel" style="width:380px;max-width:92vw;margin:0"><div class="ph">${esc(title)}</div><label class="f" style="width:100%">Login password<input class="inp" type="password" id="pwq" autocomplete="current-password" style="width:100%"></label><div id="pwe" style="color:#b42318;font-weight:700;min-height:18px;margin-top:6px"></div><div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="pwc">Cancel</button><button class="btn pri" id="pwo">Delete</button></div></div>`;
+      document.body.appendChild(ov); const inp = ov.querySelector('#pwq'); inp.focus();
+      const done = (v) => { ov.remove(); resolve(v); };
+      const ok = async () => { const b = ov.querySelector('#pwo'); b.disabled = true; let good = false; try { good = await DB.verifyPassword(inp.value); } catch (e) { good = false; } if (good) done(true); else { ov.querySelector('#pwe').textContent = 'Wrong password'; b.disabled = false; inp.select(); } };
+      ov.querySelector('#pwo').onclick = ok; ov.querySelector('#pwc').onclick = () => done(false); inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') done(false); };
+    });
+  }
   let DRAFT = null;
   P.budget = {
     title: 'Budget',
     async render(el, prm) {
       const admin = A.isAdmin(); const tab = prm.tab || 'damage';
       const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['versions', 'Versions']];
-      let list = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
+      const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
+      let list = allList.filter((b) => b.status !== 'deleted');
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
       const curKey = cur ? cur.id : 'new';
       // unsaved changes stay while moving between the budget tabs
@@ -5231,21 +5248,25 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }
         if (tab === 'upload') {
           const C = erpCfg(); const F = ERP.files || [];
-          const ftab = (kind) => { const fs = F.filter((f) => f.kind === kind); return fs.length ? `<table class="t" style="margin-top:10px"><thead><tr><th>File</th><th>From</th><th>To</th><th>Rows in file</th><th>Rows saved</th><th>Uploaded</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
-            ${fs.map((f) => `<tr><td style="text-align:left">${esc(f.name || '')}</td><td>${fd(f.d1)}</td><td>${fd(f.d2)}</td><td class="n">${f0(f.rows_in)}</td><td class="n">${f0(f.rows_saved)}</td><td>${fd(String(f.created_at || '').slice(0, 10))}</td>${admin ? `<td><button class="btn sm" data-fdel="${f.id}">Delete</button></td>` : ''}</tr>`).join('')}</tbody></table>` : '<div style="margin-top:10px;color:var(--muted)">No data</div>'; };
-          const fyCover = (kind) => { const fs = F.filter((f) => f.kind === kind && f.d1); const by = {}; fs.forEach((f) => { const k = A.erp.fyOf(f.d1); by[k] = by[k] || [f.d1, f.d2]; if (f.d1 < by[k][0]) by[k][0] = f.d1; if (f.d2 > by[k][1]) by[k][1] = f.d2; }); return Object.entries(by).sort().map(([k, [a, b]]) => `<span class="chip g" style="margin-right:6px">FY ${k}: ${fd(a)} – ${fd(b)}</span>`).join(''); };
+          const act = (kind) => F.filter((f) => f.kind === kind && !f.deleted_at), gone = (kind) => F.filter((f) => f.kind === kind && f.deleted_at);
+          const ftab = (fs, del) => (fs.length ? `<table class="t" style="margin-top:10px"><thead><tr><th>File</th><th>From</th><th>To</th><th>Rows in file</th><th>Rows saved</th><th>Uploaded</th>${del ? '<th>Deleted</th>' : ''}${admin ? '<th></th>' : ''}</tr></thead><tbody>
+            ${fs.map((f) => `<tr><td style="text-align:left">${esc(f.name || '')}${f.note ? `<br><small>${esc(f.note)}</small>` : ''}</td><td>${fd(f.d1)}</td><td>${fd(f.d2)}</td><td class="n">${f0(f.rows_in)}</td><td class="n">${f0(f.rows_saved)}</td><td>${fd(String(f.created_at || '').slice(0, 10))}</td>${del ? `<td>${fd(String(f.deleted_at || '').slice(0, 10))}${f.deleted_by ? `<br><small>${esc(f.deleted_by)}</small>` : ''}</td>` : ''}
+              ${admin ? `<td>${del ? `<button class="btn sm pri" data-frst="${f.id}">Restore</button> <button class="btn sm" data-fpurge="${f.id}">Delete permanently</button>` : `<button class="btn sm" data-fdel="${f.id}">Delete</button>`}</td>` : ''}</tr>`).join('')}</tbody></table>` : '<div style="margin-top:10px;color:var(--muted)">No data</div>');
+          const fyCover = (kind) => { const fs = act(kind).filter((f) => f.d1); const by = {}; fs.forEach((f) => { const k = A.erp.fyOf(f.d1); by[k] = by[k] || [f.d1, f.d2]; if (f.d1 < by[k][0]) by[k][0] = f.d1; if (f.d2 > by[k][1]) by[k][1] = f.d2; }); return Object.entries(by).sort().map(([k, [a, b]]) => `<span class="chip g" style="margin-right:6px">FY ${k}: ${fd(a)} – ${fd(b)}</span>`).join(''); };
+          const lists = (kind) => `<div class="row" style="margin-top:12px"><button class="btn sm ${UP['show' + kind] ? 'pri' : ''}" data-show="${kind}">Uploaded data (${act(kind).length})</button>${gone(kind).length ? `<button class="btn sm ${UP['gone' + kind] ? 'pri' : ''}" data-gone="${kind}">Deleted data (${gone(kind).length})</button>` : ''}</div>
+            ${UP['show' + kind] ? `<div style="margin-top:10px">${fyCover(kind)}</div>${ftab(act(kind), false)}` : ''}${UP['gone' + kind] ? ftab(gone(kind), true) : ''}`;
           return `<div class="row" style="align-items:stretch;gap:14px">
             <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">1S RECEIVE DATA</div>
               ${admin ? `<div class="row" style="align-items:flex-end"><label class="f">Upload Excel<input type="file" id="upm" accept=".xlsx,.xls,.csv" multiple></label><button class="btn sm" id="upmp">Paste</button></div>
               ${UP.mpaste ? `<textarea class="inp" id="upmt" rows="5" style="width:100%;margin-top:8px;font-family:monospace;font-size:12px"></textarea><div class="row" style="margin-top:6px"><button class="btn pri sm" id="upmpa">Save pasted data</button></div>` : ''}` : ''}
-              <div style="margin-top:10px">${fyCover('material')}</div>${ftab('material')}</div>
+              ${lists('material')}</div>
             <div class="panel" style="flex:1 1 520px;margin:0"><div class="ph">ZFI_INVOICE VENDOR PAYMENT DATA</div>
               ${admin ? `<div class="row" style="align-items:flex-end"><label class="f">Upload Excel<input type="file" id="upl" accept=".xlsx,.xls" multiple></label></div>` : ''}
               <div class="row" style="align-items:flex-end;margin-top:8px">
                 <label class="f">Amount<select class="sel" data-cfg="pay.amt" ${admin ? '' : 'disabled'}>${[['tax', 'Invoice Amount (inc. tax)'], ['base', 'Invoice Amount'], ['net', 'Net payable amount'], ['paid', 'Payment Amount']].map(([k, t]) => `<option value="${k}" ${C.pay.amt === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
                 <label class="f">Date<select class="sel" data-cfg="pay.date" ${admin ? '' : 'disabled'}>${[['inv', 'Invoice Posting Date'], ['pay', 'Payment Posting Date']].map(([k, t]) => `<option value="${k}" ${C.pay.date === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
                 <label class="f">Fund starts with<input class="inp" data-cfg="pay.fund" value="${esc(C.pay.fund)}" style="width:110px" ${admin ? '' : 'disabled'}></label></div>
-              <div style="margin-top:10px">${fyCover('labour')}</div>${ftab('labour')}</div></div>`;
+              ${lists('labour')}</div></div>`;
         }
         if (tab === 'exp' || tab === 'recv') {
           const X = A.erp; const C = erpCfg(); const { from, to } = ERP.eff; const f1 = X.shiftYear(from, -1), t1 = X.shiftYear(to, -1);
@@ -5285,7 +5306,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if (tab === 'versions') {
           return `<div class="panel"><div class="ph">Budget versions <small>${list.length}</small></div>${A.table([{ t: 'FY', k: 'a' }, { t: 'Revision', k: 'b' }, { t: 'Title', k: 'c' }, { t: 'Status', k: 'd' }, { t: 'Approved (₹ Cr)', k: 'e', n: 1 }, { t: 'Projected (₹ Cr)', k: 'f', n: 1 }, { t: 'Additional (₹ Cr)', k: 'g', n: 1 }, { t: 'Updated', k: 'h' }, { t: 'Remarks', k: 'r' }, { t: '', k: 'i' }],
             list.map((b) => { const Cx = compute(merge(b.data)); return { a: esc(b.fy), b: 'R' + b.version, c: esc(b.title || ''), d: b.status === 'final' ? '<span class="chip g">Final</span>' : '<span class="chip a">Draft</span>', e: f2(Cx.tot.app), f: f2(Cx.tot.proj), g: f2(Cx.tot.proj - Cx.tot.app), h: fd(String(b.updated_at || '').slice(0, 10)), r: esc(b.remarks || ''),
-              i: `<a class="btn sm" style="text-decoration:none" href="${link('sheets', b.id)}">Open</a>${admin ? ` <button class="btn sm" data-vfin="${b.id}">${b.status === 'final' ? 'Mark draft' : 'Mark final'}</button> <button class="btn sm" data-vdel="${b.id}">Delete</button>` : ''}` }; }))}</div>`;
+              i: `<a class="btn sm" style="text-decoration:none" href="${link('sheets', b.id)}">Open</a>${admin ? ` <button class="btn sm" data-vfin="${b.id}">${b.status === 'final' ? 'Mark draft' : 'Mark final'}</button> <button class="btn sm" data-vdel="${b.id}">Delete</button>` : ''}` }; }))}${(() => { const g = allList.filter((b) => b.status === 'deleted'); if (!g.length || !admin) return ''; return `<div class="row" style="margin-top:12px"><button class="btn sm ${UP.vgone ? 'pri' : ''}" data-vgone="1">Deleted versions (${g.length})</button></div>${UP.vgone ? `<table class="t" style="margin-top:10px"><thead><tr><th>FY</th><th>Revision</th><th>Title</th><th>Deleted</th><th></th></tr></thead><tbody>${g.map((b) => `<tr><td>${esc(b.fy)}</td><td>R${b.version}</td><td style="text-align:left">${esc(b.title || '')}</td><td>${fd(String(b.updated_at || '').slice(0, 10))}</td><td><button class="btn sm pri" data-vrst="${b.id}">Restore</button></td></tr>`).join('')}</tbody></table>` : ''}`; })()}</div>`;
         }
         return '';
       }
@@ -5309,14 +5330,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
         /* ---------- ERP tabs ---------- */
         const readAoa = (f) => A.erp.readAoa(f);
+        const who = () => ((A.user && (A.user.email || A.user.id)) || '');
+        const setAside = async (f, note) => { await DB.updateWhere(f.kind === 'material' ? 'erp_material' : 'erp_labour', { del: true }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: new Date().toISOString(), deleted_by: who(), note: note || null }, { id: f.id }); };
         const saveMaterial = async (res, name) => {
           if (!res.rows.length) { A.toast(`${name}: no rows of movement 101`, true); return; }
-          const old = (ERP.files || []).filter((f) => f.kind === 'material' && f.d1 <= res.last && f.d2 >= res.first);
+          const old = (ERP.files || []).filter((f) => f.kind === 'material' && !f.deleted_at && f.d1 <= res.last && f.d2 >= res.first);
           if (old.length && !confirm(`Data from ${fd(res.first)} to ${fd(res.last)} is already saved (${old.map((f) => f.name).join(', ')}). Replace it with ${name}?`)) return;
-          await DB.delRange('erp_material', 'd', res.first, res.last);
-          for (const f of old) if (f.d1 >= res.first && f.d2 <= res.last) await DB.del('erp_files', { id: f.id });
-          await DB.insertMany('erp_material', res.rows, (n, t) => A.toast(`${name}: saving ${f0(n)} / ${f0(t)}`));
-          await DB.insert('erp_files', [{ kind: 'material', name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]);
+          // replaced data is kept aside, so it can be restored
+          for (const f of old) { if (f.d1 >= res.first && f.d2 <= res.last) await setAside(f, `Replaced by ${name}`); else await DB.updateWhere('erp_material', { del: true }, { file_id: f.id }, 'd', res.first, res.last); }
+          await DB.updateWhere('erp_material', { del: true }, { del: false }, 'd', res.first, res.last);
+          const fr = await DB.insert('erp_files', [{ kind: 'material', name, d1: res.first, d2: res.last, rows_in: res.all, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
+          await DB.insertMany('erp_material', res.rows.map((r) => ({ ...r, file_id: fid, del: false })), (n, t) => A.toast(`${name}: saving ${f0(n)} / ${f0(t)}`));
           A.toast(`${name}: ${fd(res.first)} – ${fd(res.last)} saved`);
         };
         if ($('#upm')) $('#upm').onchange = (e) => A.busy(null, async () => { for (const f of e.target.files) { A.toast(`Reading ${f.name}…`); await saveMaterial(A.erp.parseMaterial(await readAoa(f), f.name), f.name); ERP.files = await DB.all('erp_files', { order: ['d1', true] }); } ERP.cache = null; if (ERP.range && ERP.range.auto) ERP.range = null; await erpLoad(true); el2(); });
@@ -5324,10 +5348,24 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if ($('#upmpa')) $('#upmpa').onclick = (e) => A.busy(e.target, async () => { const aoa = $('#upmt').value.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split('\t')); await saveMaterial(A.erp.parseMaterial(aoa, 'Pasted data'), 'Pasted data'); UP.mpaste = false; ERP.cache = null; await erpLoad(true); el2(); });
         if ($('#upl')) $('#upl').onchange = (e) => A.busy(null, async () => {
           for (const f of e.target.files) { const res = A.erp.parseLabour(await readAoa(f), f.name); if (!res.rows.length) { A.toast(`${f.name}: no bills`, true); continue; }
-            await DB.upsert('erp_labour', res.rows, 'key'); await DB.insert('erp_files', [{ kind: 'labour', name: f.name, d1: res.first || null, d2: res.last || null, rows_in: res.rows.length, rows_saved: res.rows.length }]); A.toast(`${f.name}: ${res.rows.length} bills saved`); }
+            const fr = await DB.insert('erp_files', [{ kind: 'labour', name: f.name, d1: res.first || null, d2: res.last || null, rows_in: res.rows.length, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
+            await DB.upsert('erp_labour', res.rows.map((r) => ({ ...r, file_id: fid, del: false })), 'key'); A.toast(`${f.name}: ${res.rows.length} bills saved`); }
           ERP.cache = null; await erpLoad(true); el2(); });
-        $$('[data-fdel]').forEach((b) => { b.onclick = () => { const f = (ERP.files || []).find((x) => x.id === Number(b.dataset.fdel)); if (!f || !confirm(f.kind === 'material' ? `Delete all material data from ${fd(f.d1)} to ${fd(f.d2)}?` : `Delete bills of ${f.name}?`)) return;
-          A.busy(b, async () => { if (f.kind === 'material') await DB.delRange('erp_material', 'd', f.d1, f.d2); else await DB.del('erp_labour', { src: f.name }); await DB.del('erp_files', { id: f.id }); ERP.cache = null; await erpLoad(true); el2(); }); }; });
+        const fileOf = (id) => (ERP.files || []).find((x) => x.id === Number(id));
+        $$('[data-show]').forEach((b) => { b.onclick = () => { UP['show' + b.dataset.show] = !UP['show' + b.dataset.show]; el2(); }; });
+        $$('[data-gone]').forEach((b) => { b.onclick = () => { UP['gone' + b.dataset.gone] = !UP['gone' + b.dataset.gone]; el2(); }; });
+        $$('[data-fdel]').forEach((b) => { b.onclick = async () => { const f = fileOf(b.dataset.fdel); if (!f) return;
+          if (!(await askPassword(f.kind === 'material' ? `Delete 1S data ${f.name} (${fd(f.d1)} – ${fd(f.d2)})` : `Delete payment data ${f.name}`))) return;
+          A.busy(b, async () => { await setAside(f, 'Deleted'); A.toast('Deleted · can be restored from Deleted data'); ERP.cache = null; await erpLoad(true); el2(); }); }; });
+        $$('[data-frst]').forEach((b) => { b.onclick = () => { const f = fileOf(b.dataset.frst); if (!f) return;
+          const clash = f.kind === 'material' ? (ERP.files || []).filter((x) => x.kind === 'material' && !x.deleted_at && x.d1 <= f.d2 && x.d2 >= f.d1) : [];
+          if (clash.length && !confirm(`Data from ${fd(f.d1)} to ${fd(f.d2)} is in use (${clash.map((x) => x.name).join(', ')}). It will be moved to Deleted data and ${f.name} restored. Continue?`)) return;
+          A.busy(b, async () => { for (const x of clash) await setAside(x, `Replaced by ${f.name}`);
+            await DB.updateWhere(f.kind === 'material' ? 'erp_material' : 'erp_labour', { del: false }, { file_id: f.id }); await DB.update('erp_files', { deleted_at: null, deleted_by: null, note: null }, { id: f.id });
+            A.toast(`${f.name} restored`); ERP.cache = null; await erpLoad(true); el2(); }); }; });
+        $$('[data-fpurge]').forEach((b) => { b.onclick = async () => { const f = fileOf(b.dataset.fpurge); if (!f) return;
+          if (!(await askPassword(`Delete ${f.name} permanently (cannot be restored)`))) return;
+          A.busy(b, async () => { await DB.del(f.kind === 'material' ? 'erp_material' : 'erp_labour', { file_id: f.id, del: true }); await DB.del('erp_files', { id: f.id }); A.toast('Deleted permanently'); await erpLoad(true); el2(); }); }; });
         $$('[data-cfg]').forEach((i) => { i.onchange = () => A.busy(null, async () => { const [a, b] = i.dataset.cfg.split('.'); ERP.cfg[a][b] = i.value; await erpSaveCfg(); el2(); }); });
         $$('[data-map]').forEach((s) => { s.onchange = () => { if (!s.value) return; A.busy(null, async () => { ERP.cfg[s.dataset.map] = { ...(ERP.cfg[s.dataset.map] || {}), [s.dataset.key]: s.value }; await erpSaveCfg(); el2(); }); }; });
         const reRange = () => A.busy(null, async () => { const a = $('#erf').value, b = $('#ert').value; if (!a || !b || a > b) throw new Error('Check the dates'); ERP.range = { from: a, to: b }; await erpLoad(); el2(); });
@@ -5360,7 +5398,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if ($('#bpdf')) $('#bpdf').onclick = (e) => A.busy(e.target, () => { const S = pickS(); const fn = A.safeName(`Workshop Budget FY ${D.fy}${S.length === 1 ? ' ' + S[0].name : ''}`) + '.pdf'; return S.length === 1 ? A.pdf(sheetHTML(S[0], D), fn) : pdfPages(S.map((s) => sheetHTML(s, D)), fn, S.map((s) => s.widths.length)); });
         if ($('#bppt')) $('#bppt').onclick = (e) => A.busy(e.target, () => ppt(D, compute(D), SLIDES.map((s) => s[0]).filter((k) => D.deck.slides[k] !== false)));
         $$('[data-vfin]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const x = list.find((y) => y.id === Number(b.dataset.vfin)); await DB.update('budgets', { status: x.status === 'final' ? 'draft' : 'final', updated_at: new Date().toISOString() }, { id: x.id }); A.route(); }); });
-        $$('[data-vdel]').forEach((b) => { b.onclick = () => { const x = list.find((y) => y.id === Number(b.dataset.vdel)); if (confirm(`Delete FY ${x.fy} R${x.version}?`)) A.busy(b, async () => { await DB.del('budgets', { id: x.id }); location.hash = '#/budget?tab=versions'; A.route(); }); }; });
+        $$('[data-vdel]').forEach((b) => { b.onclick = async () => { const x = list.find((y) => y.id === Number(b.dataset.vdel)); if (!x || !(await askPassword(`Delete FY ${x.fy} R${x.version} · ${x.title || ''}`))) return; A.busy(b, async () => { await DB.update('budgets', { status: 'deleted', remarks: [x.remarks, x.status === 'final' ? 'was final' : ''].filter(Boolean).join(' · ') || null, updated_at: new Date().toISOString() }, { id: x.id }); DRAFT = null; location.hash = '#/budget?tab=versions'; A.route(); }); }; });
+        $$('[data-vrst]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const x = allList.find((y) => y.id === Number(b.dataset.vrst)); await DB.update('budgets', { status: /was final/.test(x.remarks || '') ? 'final' : 'draft', remarks: (x.remarks || '').replace(/\s*·?\s*was final/, '') || null, updated_at: new Date().toISOString() }, { id: x.id }); A.toast(`FY ${x.fy} R${x.version} restored`); A.route(); }); });
+        $$('[data-vgone]').forEach((b) => { b.onclick = () => { UP.vgone = !UP.vgone; el2(); }; });
       }
       function applyPaste(txt, into) {
         const lines = String(txt || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean); const n = D.kva.length; const got = [];
@@ -5382,14 +5422,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       async function save(asNew) {
         const C = compute(D);
         if (asNew || !cur) {
-          const same = list.filter((b) => b.fy === D.fy); const v = same.length ? Math.max(...same.map((b) => b.version)) + 1 : 1;
+          const same = allList.filter((b) => b.fy === D.fy); const v = same.length ? Math.max(...same.map((b) => b.version)) + 1 : 1;
           const remarks = asNew && cur ? (prompt('Reason for revision', '') || '') : '';
           if (asNew && cur) D.title = `Revised Budget ${D.fy} ${fd(today())}`;
           const r = await DB.insert('budgets', [{ fy: D.fy, version: v, title: D.title, status: 'draft', data: D, remarks, updated_at: new Date().toISOString() }]);
           A.toast(`Saved as FY ${D.fy} R${v}`); dirty = false; DRAFT = null; location.hash = link(tab, (r && r[0] && r[0].id) || ''); if (!(r && r[0])) A.route();
         } else {
           await DB.update('budgets', { data: D, title: D.title, fy: D.fy, updated_at: new Date().toISOString() }, { id: cur.id }); dirty = false; DRAFT = { key: curKey, D, dirty: false }; A.toast(`Saved · projected ₹${f2(C.tot.proj)} Cr`);
-          list = await DB.all('budgets', { order: ['updated_at', false] }); cur = list.find((b) => b.id === cur.id) || cur;
+          list = (await DB.all('budgets', { order: ['updated_at', false] })).filter((b) => b.status !== 'deleted'); cur = list.find((b) => b.id === cur.id) || cur;
         }
       }
       if ($('#bsave')) $('#bsave').onclick = (e) => A.busy(e.target, () => { if (cur && cur.status === 'final' && !confirm('This version is final. Save changes anyway?')) return; return save(false); });
