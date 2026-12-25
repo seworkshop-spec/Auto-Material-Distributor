@@ -236,6 +236,7 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .zgrp .zpc{min-width:48px;height:36px;border:0;background:none;font-weight:800;font-size:14px;color:#4a2a24;cursor:pointer;padding:0 2px}
 @media (max-width:700px){.zgrp .zz{display:none}}
 @media print{.app{zoom:1!important;min-height:0}}
+.pill-sep{display:inline-block;width:2px;align-self:stretch;min-height:30px;background:var(--line);margin:0 6px;border-radius:2px}
 
 </style>
 </head>
@@ -5308,7 +5309,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Budget',
     async render(el, prm) {
       const admin = A.isAdmin(); const tab = prm.tab || 'damage';
-      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store'], ['versions', 'Versions']];
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store']];
+      const DATA_TABS = ['upload', 'exp', 'recv', 'dtr'];
       const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let list = allList.filter((b) => b.status !== 'deleted');
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
@@ -5318,10 +5320,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       let dirty = !!(DRAFT && DRAFT.key === curKey && DRAFT.dirty);
       DRAFT = { key: curKey, D, dirty }; const UP = {};
       const link = (t, id) => `#/budget?tab=${t}${id ? '&id=' + id : ''}`;
-      $('#ptools').innerHTML = `<select class="sel" id="bver" style="min-width:230px">${list.map((b) => `<option value="${b.id}" ${cur && b.id === cur.id ? 'selected' : ''}>FY ${esc(b.fy)} · R${b.version}${b.status === 'final' ? ' · Final' : ''} · ${esc(b.title || '')}</option>`).join('') || '<option value="">New budget</option>'}</select>
+      $('#ptools').innerHTML = DATA_TABS.includes(tab) ? '' : `<select class="sel" id="bver" style="min-width:230px">${list.map((b) => `<option value="${b.id}" ${cur && b.id === cur.id ? 'selected' : ''}>FY ${esc(b.fy)} · R${b.version}${b.status === 'final' ? ' · Final' : ''} · ${esc(b.title || '')}</option>`).join('') || '<option value="">New budget</option>'}</select>
         ${admin ? '<button class="btn" id="bsave">Save</button><button class="btn pri" id="brev">Save as revision</button>' : ''}`;
       const inp = (path, v, w = 90, step = 'any', type = 'number') => `<input class="inp bi" data-p="${path}" type="${type}" step="${step}" value="${esc(v ?? '')}" style="width:${w}px;text-align:${type === 'number' ? 'right' : 'left'}" ${admin ? '' : 'disabled'}>`;
-      const pills = `<div class="pills" style="margin-bottom:12px">${TABS.map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="${link(k, cur && cur.id)}">${t}</a>`).join('')}</div>`;
+      const pills = `<div class="pills" style="margin-bottom:12px">${TABS.map(([k, t]) => `${k === 'upload' ? '<span class="pill-sep"></span>' : ''}<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="${link(k, cur && cur.id)}">${t}</a>`).join('')}</div>`;
       const setP = (path, val) => { const ks = path.split('.'); let o = D; for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? Number(ks[i]) : ks[i]; if (o[k] == null) o[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; o = o[k]; } const lk = ks[ks.length - 1]; o[/^\d+$/.test(lk) ? Number(lk) : lk] = val; };
       const C0 = () => compute(D);
       const card = (lbl, v, sub, cls = '') => `<div class="kpi ${cls}"><div class="k">${lbl}</div><span class="v">${v}</span><div class="n">${sub || ''}</div></div>`;
@@ -5494,7 +5496,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       const el2 = () => { if (dirty) DRAFT = { key: curKey, D, dirty }; el.innerHTML = pills + `<div id="bbody">${body()}</div>`; bind(); };
       function bind() {
-        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v); dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
+        $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v); if (/^dtr\./.test(i.dataset.p)) saveDtr().catch(A.fail); else dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
         const lst = (path) => path.split('.').reduce((o, k) => o[k], D);
         const btn = (id, fn) => { const b = $('#' + id); if (b) b.onclick = () => { fn(); dirty = true; el2(); }; };
         btn('misadd', () => D.mis.rows.push({ cap: '', v: [] })); btn('misyr', () => D.mis.years.push('FY'));
@@ -5573,7 +5575,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if ($('#epdf')) $('#epdf').onclick = (e) => A.busy(e.target, () => { const S = sheetsNow(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm('') + '.pdf', S.map((s) => s.widths.length)); });
         }
         if (tab === 'dtr') {
-          $$('[data-dfy]').forEach((s) => { s.onchange = () => { const R = dtrCompute(D); const f = R.FYS.slice(); f[Number(s.dataset.dfy)] = s.value; D.dtr.fys = f; dirty = true; el2(); }; });
+          $$('[data-dfy]').forEach((s) => { s.onchange = () => { const R = dtrCompute(D); const f = R.FYS.slice(); f[Number(s.dataset.dfy)] = s.value; D.dtr.fys = f; saveDtr().catch(A.fail); el2(); }; });
           const upl = (id, want) => { const f0i = $('#' + id); if (!f0i) return; f0i.onchange = (e) => A.busy(null, async () => {
             const file = e.target.files[0]; if (!file) return; e.target.value = '';
             const R0 = dtrCompute(D); const { out, n } = dtParse(await dtBook(file), want, D.kva, R0.FYS[1]);
@@ -5592,7 +5594,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             if (!msg.length) throw new Error('No matching division / capacity / FY found');
             UP.dtmsg = `<div class="tw"><table class="t bud-in"><thead><tr><th>FY</th><th>${want === 'bp' ? 'Business plan' : 'Uneconomical / scrapped'}</th>${D.kva.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>${msg.join('')}</tbody></table></div>`;
             const fys = Object.keys(out).sort(); const R1 = dtrCompute(D); if (!fys.every((f) => R1.FYS.includes(f))) { const last = fys[fys.length - 1]; if (!R1.FYS.includes(last)) { const prev = `${Number(last.slice(0, 4)) - 1}-${last.slice(2, 4)}`; D.dtr.fys = [prev, last]; } }
-            dirty = true; A.toast(`${file.name}: updated · press Save to keep`); el2(); }); };
+            await saveDtr(); A.toast(`${file.name}: updated and saved`); el2(); }); };
           upl('dbpf', 'bp'); upl('duf', 'unec');
           const S1 = () => dtrSheets(D, dtrCompute(D), { one: true });
           const nm = () => A.safeName(`New and Old DTs Received from Store${dtrCompute(D).last ? ' till ' + fd(dtrCompute(D).last) : ''}`);
@@ -5644,9 +5646,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       if ($('#bsave')) $('#bsave').onclick = (e) => A.busy(e.target, () => { if (cur && cur.status === 'final' && !confirm('This version is final. Save changes anyway?')) return; return save(false); });
       if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
-      $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
+      if ($('#bver')) $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
       if (['upload', 'exp', 'recv'].includes(tab)) await erpLoad();
-      if (tab === 'dtr') { erpCfg(); await dtLoad(); }
+      if (tab === 'dtr') { erpCfg(); await dtLoad(); try { const s = A.M.set && A.M.set.dtr_data; if (s) { const v = JSON.parse(s); D.dtr = { unec: { ...D.dtr.unec, ...(v.unec || {}) }, bp: { ...D.dtr.bp, ...(v.bp || {}) }, fys: v.fys || D.dtr.fys || null }; } } catch (e) {} }
+      const saveDtr = async () => { const v = JSON.stringify(D.dtr); await DB.upsert('settings', [{ key: 'dtr_data', value: v }], 'key'); if (A.M.set) A.M.set.dtr_data = v; };
       el2();
     },
   };
