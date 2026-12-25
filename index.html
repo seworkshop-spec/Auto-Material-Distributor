@@ -4602,7 +4602,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   function sheetHTML(s, D, pageBreak) {
     if (s.wide) pageBreak = pageBreak ? 'wide' : 'w0';
     const td = (x, tag) => { const cls = [x.k === 'l' ? 'l' : '', x.k === 't' ? 'tt' : '', x.k === 'y' ? 'yy' : '', x.k === 's' ? 'ss' : '', x.k === 'h' ? 'hh' : '', x.k === 'c' && num(x.v) !== 0 ? (num(x.v) > 0 ? 'up' : 'dn') : ''].filter(Boolean).join(' ');
-      return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}${cls ? ` class="${cls}"` : ''}>${fmtCell(x)}</${tag}>`; };
+      return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}${cls ? ` class="${cls}"` : ''}${x.big ? ' style="font-size:1.2em;font-weight:700"' : ''}>${fmtCell(x)}</${tag}>`; };
     const pb = pageBreak && pageBreak !== 'w0';
     return `<div class="bud-sheet${s.wide ? ' wide' : ''}"${pb ? ' style="page-break-before:always;break-before:page"' : ''}>
       <div class="bs-org">Electricity Workshop Circle, PuVVNL, Varanasi</div>
@@ -4640,7 +4640,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           cell.value = x.v === '' || x.v == null ? null : isNum ? (x.f === '0' ? Math.round(x.v) : x.f === '%' ? Math.round(x.v * 1e6) / 1e6 : Math.round(x.v * 100) / 100) : String(x.v);
           if (isNum && x.f) cell.numFmt = x.f === '0' ? '#,##0' : x.f === '%' ? '0.00%' : '#,##0.00';
           const head = isHead || x.k === 'h'; const tot = x.k === 't';
-          cell.font = { name: 'Calibri', size: 12, bold: head || tot, color: { argb: x.k === 'c' && isNum && x.v > 0 ? 'FFB42318' : x.k === 'c' && isNum && x.v < 0 ? 'FF2E7D62' : COL.ink } };
+          cell.font = { name: 'Calibri', size: x.big ? 14 : 12, bold: head || tot || x.big, color: { argb: x.k === 'c' && isNum && x.v > 0 ? 'FFB42318' : x.k === 'c' && isNum && x.v < 0 ? 'FF2E7D62' : COL.ink } };
           cell.alignment = { horizontal: x.k === 'l' || (!isNum && !head && String(x.v).length > 18) ? 'left' : 'center', vertical: 'middle', wrapText: true };
           const fill = head ? COL.head : tot ? COL.tot : x.k === 'y' ? COL.y : x.k === 's' ? COL.s : null;
           if (fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
@@ -5229,7 +5229,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       cells.push(c(a[7] + b[7], '0', tot ? 't' : 'c')); return cells; };
     const block = (key, name) => { const B = R.out[key]; const rows = K.map((kva, i) => line(kva, B.a[i], B.b[i], false, i === 0 ? name : null, K.length + 1));
       const ta = B.a[0].map((_, j) => sum(B.a.map((r) => r[j]))), tb = B.b[0].map((_, j) => sum(B.b.map((r) => r[j])));
-      rows.push(line('TOTAL', ta, tb, true)); return rows; };
+      rows.push(line('TOTAL', ta, tb, true)); if (key === 'ALL') rows.forEach((r) => r.forEach((x) => { x.big = true; })); return rows; };
     const till = R.last ? fd(R.last) : '';
     const notes = [`Columns 4, 5, 12, 13: New and old & used transformers received from stores (Sender Code VS) in 1S RECEIVE DATA. Column 7, 15: received at store from workshop in 1S RECEIVE DATA.`,
       `1S data used: ${R.FYS.map((fy) => `FY ${fy} ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : 'no data'}`).join(' · ')}.`,
