@@ -237,6 +237,8 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 @media (max-width:700px){.zgrp .zz{display:none}}
 @media print{.app{zoom:1!important;min-height:0}}
 .pill-sep{display:inline-block;width:2px;align-self:stretch;min-height:30px;background:var(--line);margin:0 6px;border-radius:2px}
+.spc-al{display:flex;align-items:center;gap:10px;justify-content:center;background:#fde2d4;color:#9a1b0b;font-weight:800;padding:8px 14px;border-bottom:1px solid #f3b9a0}.spc-al.hidden{display:none}
+.ck{display:inline-flex;align-items:center;gap:6px;font-weight:700;min-height:38px}
 
 </style>
 </head>
@@ -1045,6 +1047,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const id = 'u' + Date.now(); P.push({ user_id: id, full_name: a.p_name || em, email: em, role: a.p_role, division_id: ['division', 'workshop'].includes(a.p_role) ? a.p_division : null, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null }); save(); return id; }
         if (fn === 'admin_update_user') { const u = P.find((p) => p.user_id === a.p_user); if (u) { u.email = String(a.p_email || '').trim().toLowerCase(); u.full_name = a.p_name || u.email; save(); } return null; }
         if (fn === 'ee_issue_line') { const l = tbl('distribution_lines').find((x) => x.id === a.p_line); if (l) { l.issued = !!a.p_issued; l.issued_date = a.p_issued ? (a.p_date || new Date().toISOString().slice(0, 10)) : null; l.issue_remarks = a.p_remarks || null; save(); } return null; }
+        if (fn === 'purge_old') { const o = { erp_material: 0, erp_labour: 0, weekly_stock: 0, oil_daily: 0, deleted: 0 }; const K = a.p_kinds || [], b = a.p_before;
+          const cut = (t, f) => { const r = tbl(t); const keep = r.filter((x) => !f(x)); S[t] = keep; return r.length - keep.length; };
+          if (K.includes('deleted')) o.deleted = cut('erp_material', (x) => x.del) + cut('erp_labour', (x) => x.del);
+          if (b) { if (K.includes('erp_material')) o.erp_material = cut('erp_material', (x) => x.d < b); if (K.includes('erp_labour')) o.erp_labour = cut('erp_labour', (x) => (x.inv || x.pay || '9') < b); if (K.includes('weekly_stock')) o.weekly_stock = cut('weekly_stock', (x) => x.week_date < b); if (K.includes('oil_daily')) o.oil_daily = cut('oil_daily', (x) => x.date < b); }
+          save(); return o; }
+        if (fn === 'storage_usage') { const t = Object.entries(S).filter(([, v]) => Array.isArray(v)).map(([k, v]) => ({ name: k, rows: v.length, bytes: JSON.stringify(v).length })).sort((x, y) => y.bytes - x.bytes); const fyo = (v) => { if (!v) return null; const y = Number(String(v).slice(0, 4)), m = Number(String(v).slice(5, 7)); const s0 = m >= 4 ? y : y - 1; return `${s0}-${String((s0 + 1) % 100).padStart(2, '0')}`; }; const yrs = []; [['erp_material', 'd'], ['erp_labour', 'inv'], ['weekly_stock', 'week_date'], ['oil_daily', 'date']].forEach(([k, c]) => { const m = {}; tbl(k).forEach((x) => { const f = fyo(x[c] || x.pay); if (f) m[f] = (m[f] || 0) + 1; }); Object.entries(m).forEach(([fy, rows]) => yrs.push({ kind: k, fy, rows })); });
+          return { years: yrs, db: t.reduce((a2, x) => a2 + x.bytes, 0), tables: t, storage: [], erp_deleted: { material: tbl('erp_material').filter((x) => x.del).length, labour: tbl('erp_labour').filter((x) => x.del).length }, at: new Date().toISOString() }; }
         if (fn === 'admin_delete_user') { S.profiles = P.filter((p) => p.user_id !== a.p_user); save(); return null; }
         return null;
       },
@@ -1418,7 +1427,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       <div class="backdrop" id="bdrop"></div>
       <div class="main"><header class="top"><div class="row" style="align-items:center"><button class="btn sm mob" id="mob" aria-label="Menu">☰</button><h1 id="ptitle"></h1></div>
         <div class="tools"><div class="tools" id="ptools"></div><div class="zgrp"><button class="ib zz" id="zout" title="Zoom out" aria-label="Zoom out"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button><button class="zpc zz" id="zpc" title="Reset zoom">100%</button><button class="ib zz" id="zin" title="Zoom in" aria-label="Zoom in"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib" id="refresh" title="Refresh" aria-label="Refresh"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div><button class="btn sm" id="logout">${DB.mode === 'demo' ? 'Reset demo' : 'Logout'}</button></div></header>
-      <div class="content" id="page"></div></div>
+      <div class="spc-al hidden" id="spcAl"></div><div class="content" id="page"></div></div>
       <nav class="bnav" aria-label="Quick">${App.ROLE_BNAV[r].map(([k, t]) => `<a href="#/${k}" data-k="${k}">${icon(k)}<span>${t}</span></a>`).join('')}<button type="button" id="bmore">${icon('masters')}<span>More</span></button></nav></div>`;
     $('#coll').onclick = () => $('#side').classList.toggle('collapsed');
     $('#mob').onclick = () => $('#side').classList.toggle('open');
@@ -1511,6 +1520,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       shell();
       window.onhashchange = route;
       await route();
+      if (App.spaceCheck && App.role() === 'admin') setTimeout(() => App.spaceCheck().catch(() => {}), 3000);
       if (App.Sync) App.Sync.auto().then((done) => { if (done && /dashboard|^#?\/?$/.test(location.hash || 'dashboard')) route(); });
     } catch (e) { App.fail(e); $('#root').innerHTML = `<div class="login"><div class="box"><div class="note e">${esc(e.message || e)}</div><div>Check js/config.js and that the SQL files were run.</div></div></div>`; }
   }
@@ -2461,6 +2471,26 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   };
 
   /* ================================ MASTERS ================================ */
+  const ALERT_PC = 80;
+  const curFy = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; };
+  const fyStartAfter = (fy) => `${Number(fy.slice(0, 4)) + 1}-04-01`;
+  // once a day for admin: alert at 80% full, or delete old 1S / payment data when auto delete is on
+  A.spaceCheck = async (force) => {
+    const today0 = new Date().toISOString().slice(0, 10); let last = ''; try { last = localStorage.getItem('md_spc_chk') || ''; } catch (e) {}
+    const al = $('#spcAl'); let st = null; try { st = JSON.parse(last || 'null'); } catch (e) {}
+    const show = (pc) => { if (!al) return; if (pc >= ALERT_PC) { al.innerHTML = `<span>Server space ${pc.toFixed(0)}% full</span><a class="btn sm" href="#/masters?tab=settings&space=1">Free space</a><button class="btn sm" id="spcx">✕</button>`; al.classList.remove('hidden'); $('#spcx').onclick = () => al.classList.add('hidden'); } else al.classList.add('hidden'); };
+    if (!force && st && st.d === today0) { show(st.pc); return; }
+    const u = await DB.rpc('storage_usage', {}); if (!u) return;
+    const s = A.M.set || {}; const pcOf = (u2) => Math.max((num(u2.db) * 100) / (num(s.db_limit_mb || 500) * 1048576), ((u2.storage || []).reduce((a, x) => a + num(x.bytes), 0) * 100) / (num(s.storage_limit_mb || 1024) * 1048576));
+    let pc = pcOf(u);
+    if (pc >= ALERT_PC && s.auto_purge === 'on') {
+      const keep = Math.max(2, Math.round(num(s.keep_fys) || 2)); const cy = Number(curFy().slice(0, 4)); const before = `${cy - keep + 1}-04-01`;
+      const r = await DB.rpc('purge_old', { p_before: before, p_kinds: ['erp_material', 'erp_labour', 'deleted'] }).catch(() => null);
+      if (r && Object.values(r).some((v) => v)) { A.toast(`Old data deleted (before ${fd(before)}) to free server space`); const u2 = await DB.rpc('storage_usage', {}); if (u2) pc = pcOf(u2); }
+    }
+    try { localStorage.setItem('md_spc_chk', JSON.stringify({ d: today0, pc })); } catch (e) {}
+    show(pc);
+  };
   P.masters = {
     title: 'Masters & settings',
     async render(el, prm) {
@@ -2630,6 +2660,46 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         B.insertAdjacentHTML('beforeend', `<div class="ph" style="margin-top:22px">Google Sheet sync</div>
           <div class="row" style="align-items:center"><span style="font-weight:800">Last update: ${s.gs_material_last ? esc(new Date(s.gs_material_last).toLocaleString('en-IN')) : '—'}</span>${s.gs_push_info ? chip(esc(s.gs_push_info), 'g') : ''}
           <button class="btn sm" id="pscopy">Copy sync script</button></div>`);
+        B.insertAdjacentHTML('beforeend', `<div class="ph" style="margin-top:22px">Server space</div><div id="spc"><button class="btn sm" id="spcb">Check server space</button></div>`);
+        if (location.hash.includes('space')) setTimeout(() => { const b0 = $('#spcb'); if (b0) { b0.scrollIntoView(); b0.click(); } }, 50);
+        const TNAME = { erp_material: '1S RECEIVE DATA', erp_labour: 'ZFI_INVOICE VENDOR PAYMENT DATA', erp_files: 'Uploaded files list', budgets: 'Budget versions', inspection_reports: 'Inspection reports', ir_items: 'Inspection report items', distributions: 'Distributions', distribution_lines: 'Distribution lines', weekly_stock: 'Weekly stock', oil_daily: 'Oil daily', consumption: 'TF repairs & consumption', audit_log: 'Audit log', settings: 'Settings', profiles: 'Users', materials: 'Materials', material_std: 'Material → transformer', damage_share: 'Damage %', workshops: 'Workshops', oil_centers: 'Oil centers', divisions: 'Divisions', oil_std: 'Oil standard', group_std: 'TF standard (group)', ws_allotments: 'Workshop allotments', tf_repairs: 'TF repairs', letters: 'Letters', dtc_counts: 'DTC counts', ws_stock: 'Workshop stock', di_places: 'DI places', store_receipts: 'Store receipts', oil_recovery: 'Oil recovery', oil_balance: 'Oil balance', tf_period: 'TF period' };
+        const f0 = (v) => Math.round(num(v)).toLocaleString('en-IN');
+        const mb = (b) => (num(b) >= 1048576 ? (num(b) / 1048576).toFixed(2) + ' MB' : (num(b) / 1024).toFixed(0) + ' KB');
+        const spc = () => A.busy($('#spcb'), async () => {
+          const u = await DB.rpc('storage_usage', {}); if (!u) throw new Error('Run update_v10.sql in Supabase');
+          const lim = num(s.db_limit_mb || 500) * 1048576, used = num(u.db), pc = Math.min(100, (used * 100) / lim);
+          const stT = (u.storage || []).reduce((a, x) => a + num(x.bytes), 0), stLim = num(s.storage_limit_mb || 1024) * 1048576;
+          const bar = (v, l) => { const p = Math.min(100, (v * 100) / l); return `<div style="height:14px;border-radius:7px;background:#efe4d6;overflow:hidden;margin:6px 0 2px"><div style="height:100%;width:${p.toFixed(1)}%;background:${p > 85 ? '#b42318' : p > 60 ? '#d97706' : '#2e7d62'}"></div></div>`; };
+          $('#spc').innerHTML = `<div class="row" style="align-items:stretch;gap:14px">
+              <div class="kpi" style="min-width:280px;flex:1"><div class="k">Database</div><span class="v">${mb(used)}</span><div class="n">of ${f0(lim / 1048576)} MB · ${pc.toFixed(1)}% used</div>${bar(used, lim)}</div>
+              <div class="kpi" style="min-width:280px;flex:1"><div class="k">File storage</div><span class="v">${mb(stT)}</span><div class="n">of ${f0(stLim / 1048576)} MB · ${((stT * 100) / stLim).toFixed(1)}% used</div>${bar(stT, stLim)}</div></div>
+            <div class="row" style="align-items:flex-end;margin-top:10px"><label class="f">Database limit (MB)<input class="inp" id="dblim" style="width:110px" value="${esc(s.db_limit_mb || '500')}"></label><label class="f">Storage limit (MB)<input class="inp" id="stlim" style="width:110px" value="${esc(s.storage_limit_mb || '1024')}"></label><button class="btn sm" id="limsv">Save limits</button><button class="btn sm" id="spcb">Check again</button><span style="color:var(--muted)">${esc(new Date(u.at || Date.now()).toLocaleString('en-IN'))}</span></div>
+            ${u.erp_deleted && (u.erp_deleted.material || u.erp_deleted.labour) ? `<div style="margin-top:8px;font-weight:700;color:#9a3412">Deleted data kept for restore: ${f0(u.erp_deleted.material)} rows of 1S data, ${f0(u.erp_deleted.labour)} rows of payment data</div>` : ''}
+            <div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Data</th><th>Rows</th><th>Space</th><th>Share</th></tr></thead><tbody>
+              ${(u.tables || []).filter((t) => num(t.bytes) > 0).map((t) => `<tr><td style="text-align:left">${esc(TNAME[t.name] || t.name)}</td><td class="n">${f0(t.rows)}</td><td class="n">${mb(t.bytes)}</td><td class="n">${used ? ((num(t.bytes) * 100) / used).toFixed(1) + '%' : ''}</td></tr>`).join('')}
+              ${(u.storage || []).map((x) => `<tr><td style="text-align:left">Files · ${esc(x.bucket)}</td><td class="n">${f0(x.files)}</td><td class="n">${mb(x.bytes)}</td><td></td></tr>`).join('')}</tbody></table></div>
+            ${(() => { const Y = u.years || []; const fys = [...new Set(Y.map((r) => r.fy))].sort(); const KN = [['erp_material', '1S RECEIVE DATA'], ['erp_labour', 'ZFI_INVOICE VENDOR PAYMENT DATA'], ['weekly_stock', 'Weekly stock'], ['oil_daily', 'Oil daily']];
+              const cur = curFy(); const old = fys.filter((f) => f < cur);
+              return `<div class="ph" style="margin-top:18px">Free space</div>
+              ${fys.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th>${fys.map((f) => `<th>FY ${f}</th>`).join('')}</tr></thead><tbody>${KN.map(([k, t]) => `<tr><td style="text-align:left">${t}</td>${fys.map((f) => { const r = Y.find((z) => z.kind === k && z.fy === f); return `<td class="n">${r ? f0(r.rows) : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+              <div class="row" style="align-items:flex-end;margin-top:10px">
+                <label class="f">Delete data up to FY<select class="sel" id="pgfy"><option value="">—</option>${old.map((f) => `<option>${f}</option>`).join('')}</select></label>
+                ${KN.map(([k, t]) => `<label class="ck"><input type="checkbox" data-pgk="${k}" ${k.startsWith('erp') ? 'checked' : ''}> ${t}</label>`).join('')}
+                <label class="ck"><input type="checkbox" id="pgdel" checked> Deleted data kept for restore</label>
+                <button class="btn" id="pgo">Delete</button></div>
+              <div class="row" style="align-items:flex-end;margin-top:10px">
+                <label class="ck"><input type="checkbox" id="apg" ${s.auto_purge === 'on' ? 'checked' : ''}> Delete old 1S and payment data automatically at ${ALERT_PC}% full</label>
+                <label class="f">Keep last FYs<input class="inp" id="apk" style="width:80px" value="${esc(s.keep_fys || '2')}"></label>
+                <button class="btn sm" id="apsv">Save</button></div>`; })()}`;
+          $('#spcb').onclick = spc;
+          $('#pgo').onclick = async (e) => { const fy = $('#pgfy').value; const kinds = $$('[data-pgk]', B).filter((c) => c.checked).map((c) => c.dataset.pgk); if ($('#pgdel').checked) kinds.push('deleted');
+            if (!kinds.length || (!fy && !$('#pgdel').checked)) return A.toast('Select FY and data', true);
+            if (!(await A.askPassword(fy ? `Delete data up to FY ${fy}` : 'Delete data kept for restore'))) return;
+            A.busy(e.target, async () => { const r = await DB.rpc('purge_old', { p_before: fy ? fyStartAfter(fy) : null, p_kinds: kinds }); const NM = { erp_material: '1S RECEIVE DATA', erp_labour: 'Payment data', weekly_stock: 'Weekly stock', oil_daily: 'Oil daily', deleted: 'Deleted data' }; A.toast('Deleted: ' + (Object.entries(r || {}).filter(([, v]) => v).map(([k, v]) => `${NM[k] || k} ${f0(v)} rows`).join(', ') || 'nothing')); localStorage.removeItem('md_spc_chk'); await spc(); }); };
+          $('#apsv').onclick = (e) => A.busy(e.target, async () => { await DB.upsert('settings', [{ key: 'auto_purge', value: $('#apg').checked ? 'on' : 'off' }, { key: 'keep_fys', value: String(Math.max(2, Math.round(num($('#apk').value) || 2))) }], 'key'); s.auto_purge = $('#apg').checked ? 'on' : 'off'; s.keep_fys = String(Math.max(2, Math.round(num($('#apk').value) || 2))); A.toast('Saved'); await spc(); });
+          $('#limsv').onclick = (e) => A.busy(e.target, async () => { await DB.upsert('settings', [{ key: 'db_limit_mb', value: $('#dblim').value }, { key: 'storage_limit_mb', value: $('#stlim').value }], 'key'); s.db_limit_mb = $('#dblim').value; s.storage_limit_mb = $('#stlim').value; await spc(); });
+        });
+        $('#spcb').onclick = spc;
         $('#pscopy').onclick = async () => { try { await navigator.clipboard.writeText(PUSH_SCRIPT); A.toast('Script copied'); } catch (e) { A.toast('Copy failed', true); } };
         $('#sv').onclick = (e) => A.busy(e.target, async () => {
           await DB.upsert('settings', [{ key: 'round_step_material', value: $('#rm').value }, { key: 'round_step_oil', value: $('#ro').value }, { key: 'active_fy', value: $('#af').value }, { key: 'signature', value: $('#sg').value }, { key: 'hindi_note', value: $('#hn').value }, { key: 'tanker_sizes', value: $('#tks').value.replace(/\s+/g, '') }, { key: 'recovery_pct', value: $('#rcp').value }, { key: 'oil_tank', value: $$('[data-ot]').map((i) => num(i.value)).join(',') }], 'key');
@@ -5304,6 +5374,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     });
     return { out, n };
   }
+  A.askPassword = askPassword;
   let DRAFT = null;
   P.budget = {
     title: 'Budget',
