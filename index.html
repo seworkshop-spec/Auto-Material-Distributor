@@ -1427,8 +1427,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       // new app version on GitHub → reload the page; otherwise reload data from the server
       try { const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration()); if (reg) { await reg.update(); const nw = reg.installing || reg.waiting; if (nw) { App.toast('Updating app…'); await new Promise((r) => { if (nw.state === 'activated') r(); nw.addEventListener('statechange', () => { if (nw.state === 'activated') r(); }); setTimeout(r, 6000); }); location.reload(); return; } } } catch (er) {}
       if (DB.refreshSession) await DB.refreshSession().catch(() => {});
+      if (App.pageSync && App.Sync) { App.toast('Updating from Google Sheet…'); const m = await App.Sync.both(); if (m) App.toast(m); }
       window.dispatchEvent(new Event('app-refresh'));
-      await App.loadMasters(); await App.route(); App.toast('Refreshed');
+      await App.loadMasters(); await App.route(); if (!App.pageSync || !App.Sync) App.toast('Refreshed');
     } catch (er) { App.fail(er); } finally { rb.disabled = false; rb.classList.remove('spin'); } };
     $('#logout').onclick = async () => {
       if (DB.mode === 'demo') { if (confirm('Reset all demo data?')) DB.resetDemo(); return; }
@@ -1450,6 +1451,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   App.go = (hash) => { location.hash = hash; };
   App.gen = 0;
   async function route() {
+    App.pageSync = false;
     const my = ++App.gen;
     let key = (location.hash.replace(/^#\//, '').split('?')[0]) || App.ROLE_NAV[App.role()][0];
     if (key === 'ir' && App.allowed('distribute')) { location.replace('#/distribute?tab=ir' + (location.hash.includes('tab=prev') ? 'prev' : '')); return; }
@@ -1552,7 +1554,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const nDiv = A.M.divisions.length;
       const share = (d) => (A.M.damage.find((x) => x.fy === A.M.fy && x.division_id === d && x.kva === 0) || {}).share || 0;
 
-      tools(`${A.isAdmin() ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn pri" onclick="location.hash='#/distribute?tab=ir'">Upload Inspection Report</button>`);
+      tools(`<button class="btn pri" onclick="location.hash='#/distribute?tab=ir'">Upload Inspection Report</button>`);
       const lastSync = A.M.set.gs_material_last ? new Date(A.M.set.gs_material_last).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : 'not yet';
       el.innerHTML = `
       <div class="panel"><div class="ph">PUVVNL WORKSHOPS <small>${fd(today())}</small></div>
@@ -1571,7 +1573,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $('#dsnap', el).innerHTML = `<div class="ph">Division wise snapshot</div>` + A.table([
         { t: 'Division', k: 'd' }, { t: 'Overall damage share', k: 's', n: 1 }, { t: `Weekly sheet ${latest ? fd(latest.week_date) : ''}`, k: 'w' }, { t: `Fresh oil KL (${od.complete ? fd(od.complete) : '—'})`, k: 'o', n: 1 }, { t: 'DI qty not received', k: 'p', n: 1 }],
       A.M.divisions.map((d) => ({ d: esc(d.name), s: (share(d.id) * 100).toFixed(2) + '%', w: latest ? ((latest.filled || []).includes(d.id) ? chip('Filled', 'g') : chip('Pending', 'a')) : '', o: `<span class="v">${fmt((freshDiv[d.id] || 0) / 1000, 1)}</span>`, p: fmt(notRecd.filter((l) => l.division_id === d.id).reduce((a, l) => a + num(l.qty), 0)) })));
-      if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
+      A.pageSync = !!A.Sync;
       $('#dirs', el).innerHTML = `<div class="ph">Inspection Reports </div>` + A.table([
         { t: 'IR No.', k: 'a' }, { t: 'Date', k: 'b' }, { t: 'Firm', k: 'c' }, { t: 'Type', k: 'd' }, { t: 'Status', k: 'e' }, { t: 'Action', k: 'f' }],
       irs.map((r) => ({ a: esc(r.ir_no || '#' + r.id), b: fd(r.ir_date), c: esc(r.firm), d: esc(r.category), e: distIr.has(r.id) ? chip('Distributed', 'g') : chip('Pending', 'a'), f: `<a href="#/${r.category === 'oil' ? 'oil' : 'distribute'}?ir=${r.id}">Open</a>` })));
@@ -1811,7 +1813,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const stores = [...new Set([...A.stores(), ...Object.values(S.places)])];
       const weekOpts = wk.status.slice(0, 20).map((s) => `<option value="${s.week_date}" ${s.week_date === S.week ? 'selected' : ''}>${fd(s.week_date)} — ${s.divisions_filled}/${A.M.divisions.length} filled${s.week_date === wk.complete ? ' (auto)' : ''}</option>`).join('');
 
-      tools(`${A.isAdmin() && A.Sync ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn" id="xl">Excel</button><button class="btn" id="pr">Print</button><button class="btn pri" id="pdf">PDF</button>`);
+      tools(`<button class="btn" id="xl">Excel</button><button class="btn" id="pr">Print</button><button class="btn pri" id="pdf">PDF</button>`);
       el.innerHTML = `
       ${ir || head ? `<div class="panel"><div class="ph">${ir ? `IR ${esc(ir.ir_no || '#' + ir.id)}` : `DI ${esc(head.di_no || '#' + head.id)}`} <small>${ir ? fd(ir.ir_date) : fd(head.di_date)}</small></div>
         <div style="font-weight:800">${esc((ir && ir.firm) || S.firm)}${ir && ir.po_no ? ' · ' + esc(ir.po_no) : ''}</div>
@@ -1932,7 +1934,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $('#preset').onclick = () => PV.draw(true);
       $('#pdf').onclick = (e) => A.busy(e.target, async () => { ok(); await A.pdf(PV.html(), A.diFileName($('#firm').value, results.map((x) => x.it), $('#di_date').value) + '.pdf'); });
       $('#pr').onclick = () => { try { ok(); A.print(PV.html()); } catch (e) { A.fail(e); } };
-      if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
+      A.pageSync = !!A.Sync;
       $('#xl').onclick = () => {
         try {
           ok(); const d = di(); const divs = A.M.divIds;
@@ -2186,8 +2188,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const n = A.M.divisions.length;
       const myDiv = A.profile.role === 'division' ? A.profile.division_id : '';
       const S = { week: prm.week || (st[0] && st[0].week_date) || today(), div: prm.div ?? myDiv };
-      tools(`${A.isAdmin() ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn" id="xl">Excel</button>`);
-      if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
+      tools(`<button class="btn" id="xl">Excel</button>`);
+      A.pageSync = !!A.Sync;
       el.innerHTML = `<div class="panel"><div class="ph">Week </div>
         <div class="pills" id="pills">${st.slice(0, 10).map((s) => `<button class="pill ${s.week_date === S.week ? 'on' : ''}" data-w="${s.week_date}">${fd(s.week_date)} ${s.divisions_filled < n ? `· ${s.divisions_filled}/${n}` : '✓'}</button>`).join('')}</div>
         <div class="row" style="margin-top:12px"><label class="f">Week date<input class="inp" type="date" id="wd" value="${S.week}"></label><label class="f">Division${A.divSelect('dv', S.div, true)}</label>
@@ -2260,8 +2262,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       let d0 = (od0.status[0] || {}).date;
       if (myDiv) { const ids = A.M.workshops.filter((w) => w.division_id === myDiv).map((w) => w.id); const r0 = ids.length ? await DB.all('oil_daily', { in: { workshop_id: ids }, order: ['date', false], limit: 1 }) : []; if (r0[0]) d0 = r0[0].date; }
       const S = { date: prm.date || d0 || today(), div: prm.div ?? myDiv, ws: A.profile.role === 'workshop' ? A.profile.workshop_id : Number(prm.ws) || 0 };
-      tools(`${A.isAdmin() ? '<button class="btn" id="gsync">⟳ Refresh</button>' : ''}<button class="btn" id="xl">Excel</button>`);
-      if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
+      tools(`<button class="btn" id="xl">Excel</button>`);
+      A.pageSync = !!A.Sync;
       el.innerHTML = `<div class="pills"><a class="pill on" style="text-decoration:none" href="#/oildaily">Daily register</a><a class="pill" style="text-decoration:none" href="#/oildaily?tab=rec">Oil recovery</a></div><div class="panel"><div class="row">
         <button class="btn" id="prev">◀</button><label class="f">Date<input class="inp" type="date" id="dt" value="${S.date}"></label><button class="btn" id="next">▶</button>
         <label class="f">Division${myDiv ? `<input class="inp" value="${esc(A.divName(myDiv))}" disabled><input type="hidden" id="dv" value="${myDiv}">` : A.divSelect('dv', S.div, true)}</label>
@@ -2728,8 +2730,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               { w: 'Store', se: fmt(gws('SE Wire', 0), 0), st: fmt(gws('Strip', 0), 0), dp: fmt(gws('DPC Wire', 0), 0), fo: '', pr: '' }])}</div>`;
       }
       const ex = '<button class="btn" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button>';
-      if (A.isAdmin()) tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}<button class="btn pri" onclick="location.hash='#/distribute?tab=ir'">Upload Inspection Report</button>`);
-      else tools(`<button class="btn" id="gsync">⟳ Refresh</button>${ex}`);
+      if (A.isAdmin()) tools(`${ex}<button class="btn pri" onclick="location.hash='#/distribute?tab=ir'">Upload Inspection Report</button>`);
+      else tools(`${ex}`);
 
       const head = `<tr><th>Material</th>${divs.map((d) => `<th>${esc(A.divName(d))}</th>`).join('')}${div ? '' : '<th>Total</th>'}<th>Days</th></tr>`;
       const row = (label, m) => `<tr><th>${label}</th>${divs.map((d) => `<td class="n">${fmt(stockOf(st.by, m.id, d), 0)}</td>`).join('')}${div ? '' : `<td class="n"><b>${fmt(stockOf(st.by, m.id), 0)}</b></td>`}<td class="c">${dayCell(daysOf(scopeStock(m.id), m, sh(div)))}</td></tr>`;
@@ -2780,7 +2782,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const drep = () => A.reportHTML(`Dashboard · ${div ? A.divName(div) + ' Division' : 'PuVVNL Workshops'}`, `${fd(from)} to ${fd(to)}`, dparts().map((x) => ({ title: x.title, html: A.cleanTable(x.table) })));
       $('#dpr').onclick = () => A.print(drep(), { multi: true });
       $('#dpdf').onclick = (e) => A.busy(e.target, () => A.pdf(drep(), dname() + '.pdf', { multi: true }));
-      if ($('#gsync')) $('#gsync').onclick = (e) => A.busy(e.target, async () => { A.toast(await A.Sync.both()); A.route(); });
+      A.pageSync = !!A.Sync;
     },
   };
 
