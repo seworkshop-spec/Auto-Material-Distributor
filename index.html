@@ -280,6 +280,8 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .t tr.grp>*{background:#fbd3ad!important;color:#1f1410}
 .t td.edit{background:#fffbee}
 .tw{border-radius:0}
+.sum-tap{cursor:pointer;font-size:16px;font-weight:900;letter-spacing:.05em;color:#9a2f12;list-style:revert}
+.sum-tap span{font-size:12px;font-weight:700;color:#5c4a42}
 
 </style>
 </head>
@@ -2971,8 +2973,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       el.innerHTML = `
       <div class="sum-top"><div><div class="sum-title">${div ? esc(A.divName(div)) + ' Division Summary' : 'PuVVNL Workshops Summary'}</div><div class="sum-sub">${fd(today())} · from ${fd(from)} to ${fd(to)}</div></div>
         <div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="dfr" value="${from}"></label><label class="f">To<input class="inp" type="date" id="dto" value="${to}"></label><button class="btn pri" id="dgo" style="align-self:flex-end">Show Summary</button>${A.isAdmin() && (prm.from || prm.to) ? '<button class="btn" id="dgs" style="align-self:flex-end">Read Google Sheet for these dates</button>' : ''}</div></div>
-      <div class="panel dash-k">
-        <div class="kpis">
+      ${sumTable}
+      <div id="dbud"></div>
+      <details class="panel dash-k"><summary class="sum-tap">SUMMARY CARDS <span>· TAP TO OPEN</span></summary>
+        <div class="kpis" style="margin-top:12px">
           ${div ? eeK : kpi('IR pending distribution', irs.filter((r) => !dists.some((d) => d.ir_id === r.id)).length, '', 'g') + kpi('Allotments awaiting DI (SE MM)', awaitingDI, '')}
           ${kpi('Fresh oil', fmt((div ? freshDiv[div] || 0 : Object.values(freshDiv).reduce((a, b) => a + b, 0)) / 1000, 1) + ' KL', od.complete ? fd(od.complete) : '')}
           ${kpi('SE Wire', fmt((div ? groupTot('SE Wire', div) : groupTot('SE Wire')) / 1000, 2) + ' MT', st.week ? fd(st.week) : '')}
@@ -2980,8 +2984,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           ${kpi('DPC Wire', fmt((div ? groupTot('DPC Wire', div) : groupTot('DPC Wire')) / 1000, 2) + ' MT', st.week ? fd(st.week) : '')}
           ${kpi('Stock sheet', st.week ? fd(st.week) : '—', latest && latest.divisions_filled < nDiv ? `Latest ${fd(latest.week_date)}: ${latest.divisions_filled}/${nDiv} filled` : '')}
           ${kpi('Google Sheet update', lastSync, '', 'd')}
-        </div></div>
-      ${sumTable}
+        </div></details>
       ${wsAvail || wsPanel}
       <div class="panel"><div class="ph">Wire &amp; strip availability <small>stock ${st.week ? fd(st.week) : '—'} · days of stock (red &lt; 30)</small></div>${avail}</div>
       ${oilPanel}
@@ -2989,6 +2992,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         low.map((x) => ({ a: esc(x.m.name), g: esc(x.m.grp), s: fmt(x.s, 0), d: dayCell(x.d) })))}</div>
       ${div ? '' : `<div class="panel"><div class="ph">Division snapshot</div>${A.table([{ t: 'Division', k: 'd' }, { t: 'Damage share', k: 's', n: 1 }, { t: `Weekly sheet ${latest ? fd(latest.week_date) : ''}`, k: 'w' }, { t: 'Fresh oil KL', k: 'o', n: 1 }],
         A.M.divisions.map((d) => ({ d: esc(d.name), s: (share(d.id) * 100).toFixed(2) + '%', w: latest ? ((latest.filled || []).includes(d.id) ? chip('Filled', 'g') : chip('Pending', 'a')) : '', o: `<span class="v">${fmt((freshDiv[d.id] || 0) / 1000, 1)}</span>` })))}</div>`}`;
+      // expenditure and new DTs pending (from Budget data), filled after the page is shown
+      if (A.dashBudget) A.dashBudget(div).then((h) => { const box = $('#dbud'); if (box && h) box.innerHTML = h; }).catch(() => {});
       const go2 = () => A.go(`#/dashboard?from=${$('#dfr').value}&to=${$('#dto').value}`);
       $('#dgo').onclick = go2;
       if ($('#dgs')) $('#dgs').onclick = (e) => A.busy(e.target, () => A.gsRequest($('#dfr').value, $('#dto').value));
@@ -5834,6 +5839,42 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return { out, n };
   }
   A.askPassword = askPassword;
+  // dashboard: expenditure and new DTs pending to be received (division wise; for EE head wise / capacity wise)
+  A.dashBudget = async (divId) => {
+    const X = A.erp; const code = divId ? WDIVR[divId] : null; let html = '';
+    const pc = (v) => (v == null ? '—' : `<span style="color:${v > 0 ? '#c92a2a' : '#1d6b33'}">${v > 0 ? '+' : ''}${(v * 100).toFixed(2)}%</span>`);
+    const dc = (v) => `<span style="color:${v > 0 ? '#c92a2a' : v < 0 ? '#1d6b33' : 'inherit'}">${v > 0 ? '+' : ''}${f2(v)}</span>`;
+    try {
+      await erpLoad();
+      if (ERP.cache && (ERP.cache.m.length || ERP.cache.l.length)) {
+        const { from, to } = ERP.eff; const f1 = X.shiftYear(from, -1), t1 = X.shiftYear(to, -1);
+        const R = X.compare(erpCfg(), ERP.cache.m, ERP.cache.l, from, to);
+        const rows = code ? R.S[code].rows.map((r) => ({ ...r, n: r.h })) : X.DIVS.map(([d, n]) => ({ ...R.S[d].T, n: 'EWD ' + n.toUpperCase() }));
+        const T = (code ? R.S[code] : R.S.ALL).T;
+        const tr = (r, tot) => `<tr${tot ? ' class="tot"' : ''}><th class="l">${esc(r.n)}</th><td>${f2(r.a1)}</td><td>${f2(r.a2)}</td><td>${dc(r.diff)}</td><td>${pc(r.pct)}</td><td>${r.vq == null ? '—' : dc(r.vq)}</td><td>${r.vr == null ? '—' : dc(r.vr)}</td></tr>`;
+        html += `<div class="panel sumbox"><div class="sum-h">EXPENDITURE SUMMARY${code ? ' · ' + esc(A.divName(divId)).toUpperCase() : ' · DIVISION WISE'} <span style="font-size:12px;letter-spacing:0;color:#5c4a42">₹ LAKH</span></div><div class="tw"><table class="sumt"><thead>
+          <tr><th rowspan="2" class="l">${code ? 'TYPE OF MATERIAL' : 'DIVISION NAME'}</th><th class="b1">${fyL(f1)}</th><th class="b2">${fyL(from)}</th><th colspan="4" class="b3">CHANGE</th></tr>
+          <tr><th>${rng(f1, t1)}</th><th>${rng(from, to)}</th><th>DIFFERENCE</th><th>INC / DEC %</th><th>DUE TO QUANTITY</th><th>DUE TO RATE</th></tr></thead><tbody>
+          ${rows.map((r) => tr(r)).join('')}${tr({ ...T, n: code ? 'TOTAL' : 'PUVVNL TOTAL' }, true)}</tbody></table></div></div>`;
+      }
+    } catch (e) { /* no permission or no data */ }
+    try {
+      await dtLoad(); const list = (await DB.all('budgets', { order: ['updated_at', false] }).catch(() => [])).filter((b) => b.status !== 'deleted');
+      const D = merge(list[0] ? list[0].data : null);
+      try { const s = A.M.set && A.M.set.dtr_data; if (s) { const v = JSON.parse(s); D.dtr = { unec: { ...D.dtr.unec, ...(v.unec || {}) }, bp: { ...D.dtr.bp, ...(v.bp || {}) }, fys: v.fys || D.dtr.fys || null }; } } catch (e) { /* defaults */ }
+      if (!(DTR.rows || []).length) return html;
+      const R = dtrCompute(D); const fy = R.FYS[1];
+      const sumRows = (B) => [0, 1, 2].map((j) => B.b.reduce((a, r) => a + num(r[j]), 0));
+      const rows = code ? D.kva.map((k, i) => ({ n: `${k} KVA`, v: R.out[code].b[i].slice(0, 3) })) : X.DIVS.map(([d, n]) => ({ n: 'EWD ' + n.toUpperCase(), v: sumRows(R.out[d]) }));
+      const tot = code ? sumRows(R.out[code]) : sumRows(R.out.ALL);
+      const tr = (r, t) => `<tr${t ? ' class="tot"' : ''}><th class="l">${esc(r.n)}</th><td>${f0(r.v[0])}</td><td>${f0(r.v[1])}</td><td>${f0(r.v[2])}</td><td class="${r.v[1] - r.v[2] > 0 ? 'hot' : ''}">${f0(Math.max(0, r.v[1] - r.v[2]))}</td><td>${r.v[1] ? Math.round((r.v[2] * 100) / r.v[1]) + '%' : '—'}</td></tr>`;
+      html += `<div class="panel sumbox"><div class="sum-h">NEW DTs TO BE RECEIVED FROM STORE · FY ${esc(fy)}${code ? ' · ' + esc(A.divName(divId)).toUpperCase() : ''}</div><div class="tw"><table class="sumt"><thead>
+        <tr><th rowspan="2" class="l">${code ? 'CAPACITY' : 'DIVISION NAME'}</th><th colspan="2" class="b1">PLAN · FY ${esc(fy)}</th><th class="b2">RECEIVED${R.last ? ' · TILL ' + fd(R.last) : ''}</th><th colspan="2" class="b3">PENDING</th></tr>
+        <tr><th>DECLARED UNECONOMICAL</th><th>BUSINESS PLAN</th><th>NEW DT FROM STORE</th><th>NEW DT PENDING</th><th>RECEIVED %</th></tr></thead><tbody>
+        ${rows.map((r) => tr(r)).join('')}${tr({ n: code ? 'TOTAL' : 'PUVVNL TOTAL', v: tot }, true)}</tbody></table></div></div>`;
+    } catch (e) { /* no data */ }
+    return html;
+  };
   let DRAFT = null;
   P.erpup = { title: 'Upload data', render: (el, prm) => P.budget.render(el, { ...prm, standalone: 1 }) };
   P.budget = {
