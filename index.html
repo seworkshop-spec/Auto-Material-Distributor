@@ -1094,9 +1094,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const id = 'u' + Date.now(); P.push({ user_id: id, full_name: a.p_name || em, email: em, role: a.p_role, division_id: ['division', 'workshop'].includes(a.p_role) ? a.p_division : null, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null }); save(); return id; }
         if (fn === 'admin_update_user') { const u = P.find((p) => p.user_id === a.p_user); if (u) { u.email = String(a.p_email || '').trim().toLowerCase(); u.full_name = a.p_name || u.email; save(); } return null; }
         if (fn === 'ee_issue_line') { const l = tbl('distribution_lines').find((x) => x.id === a.p_line); if (l) { l.issued = !!a.p_issued; l.issued_date = a.p_issued ? (a.p_date || new Date().toISOString().slice(0, 10)) : null; l.issue_remarks = a.p_remarks || null; save(); } return null; }
-        if (fn === 'div_list_users') { const dv = window.App && App.profile && App.profile.division_id; return tbl('profiles').filter((p) => p.division_id === dv && ['division', 'workshop'].includes(p.role)).map(({ user_id, full_name, email, role, workshop_id }) => ({ user_id, full_name, email, role, workshop_id })); }
-        if (fn === 'div_create_user') { const all = tbl('profiles'); const em = String(a.p_email || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('Invalid email'); if (String(a.p_password || '').length < 6) throw new Error('Password must be at least 6 characters'); if (all.some((p) => (p.email || '').toLowerCase() === em)) throw new Error('This email already exists'); const dv = (window.App && App.profile && App.profile.division_id) || null; const uid = 'u' + Date.now(); all.push({ user_id: uid, full_name: a.p_name || em, email: em, role: a.p_role, division_id: dv, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null }); save(); return uid; }
-        if (fn === 'div_update_user') { const p = tbl('profiles').find((x) => x.user_id === a.p_user); if (p) Object.assign(p, { full_name: a.p_name || p.full_name, role: a.p_role, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null }); save(); return null; }
+        if (fn === 'div_list_users') { const dv = window.App && App.profile && App.profile.division_id; return tbl('profiles').filter((p) => p.division_id === dv && ['division', 'workshop'].includes(p.role)).map(({ user_id, full_name, email, role, workshop_id, designation }) => ({ user_id, full_name, email, role, workshop_id, designation })); }
+        if (fn === 'div_create_user') { const all = tbl('profiles'); const em = String(a.p_email || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('Invalid email'); if (String(a.p_password || '').length < 6) throw new Error('Password must be at least 6 characters'); if (all.some((p) => (p.email || '').toLowerCase() === em)) throw new Error('This email already exists'); const dv = (window.App && App.profile && App.profile.division_id) || null; const uid = 'u' + Date.now(); all.push({ user_id: uid, full_name: a.p_name || em, email: em, role: a.p_role, division_id: dv, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null, designation: a.p_designation || null }); save(); return uid; }
+        if (fn === 'div_update_user') { const p = tbl('profiles').find((x) => x.user_id === a.p_user); if (p) Object.assign(p, { full_name: a.p_name || p.full_name, role: a.p_role, workshop_id: a.p_role === 'workshop' ? a.p_workshop : null, designation: a.p_designation || null }); save(); return null; }
         if (fn === 'div_set_password') return null;
         if (fn === 'div_delete_user') { S.profiles = tbl('profiles').filter((x) => x.user_id !== a.p_user); save(); return null; }
         if (fn === 'ws_weeks') return [...new Set(tbl('ws_stock').filter((r) => r.division_id === a.p_div).map((r) => r.week_date))].sort().reverse().map((w) => ({ week_date: w }));
@@ -3630,9 +3630,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const base = url.replace(/&gid=\d+/, ''); const iso = (d) => d.toISOString().slice(0, 10);
         const nm = (d) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
         const days = []; for (let i = 0; i <= 62; i++) { const d = new Date(today() + 'T12:00:00'); d.setDate(d.getDate() - i); days.push(d); }
+        // a tab name that does not exist gives back the first tab: that answer is noted to tell real tabs apart
+        let T0 = null; try { const r0 = await fetch(`${base}&sheet=${encodeURIComponent('zz-no-tab-' + Date.now())}`); T0 = r0.ok ? await r0.text() : null; } catch (x) { T0 = null; }
         for (let i = 0; i < days.length; i += 8) {
-          const got = await Promise.all(days.slice(i, i + 8).map(async (d) => { try { const r = await fetch(`${base}&sheet=${encodeURIComponent(nm(d))}`); if (!r.ok) return null; const t = await r.text(); if (/<html/i.test(t.slice(0, 200))) return null;
-            const wb = XLSX.read(t, { type: 'string' }); const pr = E.parseDivisionSheet(XLSX, wb.Sheets[wb.SheetNames[0]], nm(d), A.M.materials, wss); return pr.rows.length && pr.date === iso(d) ? { wb, date: iso(d) } : null; } catch (x) { return null; } }));
+          const got = await Promise.all(days.slice(i, i + 8).map(async (d) => { try { const r = await fetch(`${base}&sheet=${encodeURIComponent(nm(d))}`); if (!r.ok) return null; const t = await r.text(); if (/<html/i.test(t.slice(0, 200)) || (T0 && t === T0)) return null;
+            const wb = XLSX.read(t, { type: 'string' }); const pr = E.parseDivisionSheet(XLSX, wb.Sheets[wb.SheetNames[0]], nm(d), A.M.materials, wss); const filled = pr.rows.filter((x) => num(x.qty) > 0).length;   // a blank tab made in advance is passed over
+            return filled >= 3 && (pr.date === iso(d) || (T0 && (!pr.date || pr.date === iso(d)))) ? { wb, date: iso(d) } : null; } catch (x) { return null; } }));
           const hit = got.find(Boolean); if (hit) { await applySheet(hit.wb, `Google Sheet tab ${fd(hit.date)}`, hit.date); return; }
         }
         let txt;
@@ -4469,7 +4472,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     async render(el) {
       const { $, $$, esc } = A; const div = A.profile.division_id;
       const wss = A.M.workshops.filter((w) => w.division_id === div);
-      const RL = [['workshop', 'JE (workshop)'], ['division', 'EE (division)']];
+      const RL = [['workshop', 'Workshop level'], ['division', 'Division level']];
+      const DES = ['EE', 'AE', 'EA', 'JE', 'TG2', 'TG1', 'Clerk', 'Store keeper'];
+      const lvlOf = (d) => (['EE', 'AE', 'EA', 'Clerk'].includes(d) ? 'division' : 'workshop');
+      const rpcD = async (fn, args) => { try { return await A.DB.rpc(fn, args); } catch (e) { if (/designation|function|schema cache/i.test(String(e.message))) { const { p_designation, ...r } = args; void p_designation; return A.DB.rpc(fn, r); } throw e; } };
+      const dSel = (id, v) => `<input class="inp" id="${id}" list="desl" value="${esc(v || '')}" style="width:150px">`;
       const rSel = (id, v) => `<select class="sel" id="${id}">${RL.map(([r, t]) => `<option value="${r}" ${r === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
       const wSel = (id, v) => `<select class="sel" id="${id}"><option value="">—</option>${wss.map((w) => `<option value="${w.id}" ${w.id === v ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
       const us = await A.DB.rpc('div_list_users', {});
@@ -4479,20 +4486,21 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <label class="f" style="flex:1 1 200px">Name<input class="inp" id="nu_n"></label>
           <label class="f" style="flex:1 1 220px">Email (login ID)<input class="inp" id="nu_e" type="email" autocomplete="off"></label>
           <label class="f">Password<input class="inp" id="nu_p" autocomplete="new-password"></label>
-          <label class="f">Role${rSel('nu_r', 'workshop')}</label><label class="f" id="nu_ww">Workshop${wSel('nu_w')}</label>
+          <label class="f">Designation${dSel('nu_d', 'JE')}<datalist id="desl">${DES.map((d) => `<option>${d}</option>`).join('')}</datalist></label><label class="f">Access${rSel('nu_r', 'workshop')}</label><label class="f" id="nu_ww">Workshop${wSel('nu_w')}</label>
           <button class="btn pri" id="nu_go" style="align-self:flex-end">Create user</button></div></div>
-        <div class="panel"><div class="ph">Users <small>${us.length}</small></div><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Workshop</th><th></th></tr></thead><tbody>
-          ${us.map((u) => `<tr><th>${esc(u.full_name || '')}</th><td>${esc(u.email || '')}</td><td>${u.role === 'division' ? 'EE (division)' : 'JE (workshop)'}</td><td>${esc(wn(u.workshop_id))}</td>
+        <div class="panel"><div class="ph">Users <small>${us.length}</small></div><div class="tw"><table class="t"><thead><tr><th>Name</th><th>Designation</th><th>Email</th><th>Access</th><th>Workshop</th><th></th></tr></thead><tbody>
+          ${us.map((u) => `<tr><th>${esc(u.full_name || '')}</th><td>${esc(u.designation || (u.role === 'division' ? 'EE' : 'JE'))}</td><td>${esc(u.email || '')}</td><td>${u.role === 'division' ? 'Division level' : 'Workshop level'}</td><td>${esc(wn(u.workshop_id))}</td>
             <td style="white-space:nowrap"><button class="btn sm" data-ue="${u.user_id}">Edit</button> <button class="btn sm" data-pw="${u.user_id}">Password</button>${u.user_id === (A.user && A.user.id) ? '' : ` <button class="btn sm" data-ud="${u.user_id}">Delete</button>`}</td></tr>
-            <tr class="hidden" id="ue${u.user_id}"><td colspan="5"><div class="row"><label class="f" style="flex:1 1 200px">Name<input class="inp" id="un${u.user_id}" value="${esc(u.full_name || '')}"></label>
-              <label class="f">Role${rSel('ur' + u.user_id, u.role)}</label><label class="f">Workshop${wSel('uw' + u.user_id, u.workshop_id)}</label><button class="btn pri" data-us="${u.user_id}" style="align-self:flex-end">Save</button></div></td></tr>`).join('') || '<tr><th colspan="5">No users</th></tr>'}</tbody></table></div></div>`;
+            <tr class="hidden" id="ue${u.user_id}"><td colspan="6"><div class="row"><label class="f" style="flex:1 1 200px">Name<input class="inp" id="un${u.user_id}" value="${esc(u.full_name || '')}"></label>
+              <label class="f">Designation${dSel('ud' + u.user_id, u.designation || (u.role === 'division' ? 'EE' : 'JE'))}</label><label class="f">Access${rSel('ur' + u.user_id, u.role)}</label><label class="f">Workshop${wSel('uw' + u.user_id, u.workshop_id)}</label><button class="btn pri" data-us="${u.user_id}" style="align-self:flex-end">Save</button></div></td></tr>`).join('') || '<tr><th colspan="6">No users</th></tr>'}</tbody></table></div></div>`;
       const sync = () => $('#nu_ww').classList.toggle('hidden', $('#nu_r').value !== 'workshop'); $('#nu_r').onchange = sync; sync();
+      $('#nu_d').onchange = () => { $('#nu_r').value = lvlOf($('#nu_d').value.trim()); sync(); };
       $('#nu_go').onclick = (e) => A.busy(e.target, async () => { const r = $('#nu_r').value;
-        await A.DB.rpc('div_create_user', { p_email: $('#nu_e').value.trim(), p_password: $('#nu_p').value, p_name: $('#nu_n').value.trim(), p_role: r, p_workshop: r === 'workshop' ? Number($('#nu_w').value) || null : null });
+        await rpcD('div_create_user', { p_email: $('#nu_e').value.trim(), p_password: $('#nu_p').value, p_name: $('#nu_n').value.trim(), p_role: r, p_workshop: r === 'workshop' ? Number($('#nu_w').value) || null : null, p_designation: $('#nu_d').value.trim() });
         A.toast(`User created: ${$('#nu_e').value.trim()}`); A.route(); });
       $$('[data-ue]').forEach((b) => { b.onclick = () => $('#ue' + b.dataset.ue).classList.toggle('hidden'); });
       $$('[data-us]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = b.dataset.us; const r = $('#ur' + id).value;
-        await A.DB.rpc('div_update_user', { p_user: id, p_name: $('#un' + id).value, p_role: r, p_workshop: r === 'workshop' ? Number($('#uw' + id).value) || null : null }); A.toast('Saved'); A.route(); }); });
+        await rpcD('div_update_user', { p_user: id, p_name: $('#un' + id).value, p_role: r, p_workshop: r === 'workshop' ? Number($('#uw' + id).value) || null : null, p_designation: $('#ud' + id).value.trim() }); A.toast('Saved'); A.route(); }); });
       $$('[data-pw]').forEach((b) => { b.onclick = () => { const pw = prompt('New password (at least 6 characters)'); if (!pw) return; A.busy(b, async () => { await A.DB.rpc('div_set_password', { p_user: b.dataset.pw, p_password: pw }); A.toast('Password changed'); }); }; });
       $$('[data-ud]').forEach((b) => { b.onclick = () => { const u = us.find((x) => x.user_id === b.dataset.ud); if (!confirm(`Delete login ${u.email}?`)) return; A.busy(b, async () => { await A.DB.rpc('div_delete_user', { p_user: b.dataset.ud }); A.toast('Deleted'); A.route(); }); }; });
     },
@@ -5487,14 +5495,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const pctv = (a, b) => (a ? (b - a) / a : null);
 
   /* expenditure sheets */
-  function expSheets(R) {
+  function expSheets(R, scope) {
     const X = A.erp; const rows = []; const cv = (v, f, k) => (v == null ? c('–') : c(v, f, k));
     const add = (code, S) => {
       S.rows.forEach((r, i) => rows.push([c(i + 1), i === 0 ? c(code, 't', 't', 1, 7) : null, c(r.h, 't', 'l'), c(r.a1, '2'), c(r.a2, '2', 'y'), c(r.diff, '2', 'c'), r.pct == null ? c('') : c(r.pct, '%', 'c'), cv(r.vq, '2'), cv(r.vr, '2')].filter((x) => x !== null)));
       rows.push([c('', 't', 't'), c('', 't', 't'), c('TOTAL', 't', 't'), c(S.T.a1, '2', 't'), c(S.T.a2, '2', 't'), c(S.T.diff, '2', 't'), S.T.pct == null ? c('', 't', 't') : c(S.T.pct, '%', 't'), c(S.T.vq, '2', 't'), c(S.T.vr, '2', 't')]);
     };
-    X.DIVS.forEach(([d]) => add(d, R.S[d])); add('PuVVNL', R.S.ALL);
-    const main = { key: 'exp', name: 'Expenditure', title: `Expenditure Division wise, ${rng(R.from, R.to)} compared with ${rng(R.f1, R.t1)}`, unit: '₹ in Lakh', widths: [7, 12, 28, 18, 18, 14, 11, 15, 15],
+    if (scope) add(scope, R.S[scope]); else { X.DIVS.forEach(([d]) => add(d, R.S[d])); add('PuVVNL', R.S.ALL); }
+    const main = { key: 'exp', name: 'Expenditure', title: `Expenditure ${scope ? scope + ' · ' + ((X.DIVS.find((d) => d[0] === scope) || [])[1] || '') + ' Division' : 'Division wise'}, ${rng(R.from, R.to)} compared with ${rng(R.f1, R.t1)}`, unit: '₹ in Lakh', widths: [7, 12, 28, 18, 18, 14, 11, 15, 15],
       head: [[c('S.No'), c('Division'), c('Type of Materials'), c(`${fyL(R.f1)} (${rng(R.f1, R.t1)})`), c(`${fyL(R.from)} (${rng(R.from, R.to)})`), c('Difference'), c('INC/DEC %'), c('Variation due to quantity'), c('Variation due to rate')]], rows,
       notes: ['Variation due to quantity = (quantity this year − quantity last year) × last year rate; variation due to rate = (rate this year − rate last year) × quantity this year. Shown where all lines are in one unit.'] };
     const rt = { key: 'exprates', name: 'Rates taken', title: `Average rates taken, ${rng(R.f1, R.t1)} and ${rng(R.from, R.to)}`, unit: 'Quantity in unit shown, rate in ₹ per unit, amount in ₹ lakh', widths: [24, 10, 15, 12, 14, 15, 12, 14, 12],
@@ -5523,8 +5531,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
   /* material received sheets */
   function recvVal(o, key, p, d) { const x = o[key]; if (!x) return 0; if (d === 'T') return Object.values(x.p[p]).reduce((a, b) => a + b, 0); return x.p[p][d] || 0; }
-  function recvSheets(V) {
-    const X = A.erp; const D = X.RDIVS; const W = [6, 34, 7, ...D.flatMap(() => [11, 11, 11]), 12, 12, 12, 9];
+  function recvSheets(V, scope) {
+    const X = A.erp; const D = scope ? X.RDIVS.filter(([d]) => d === scope) : X.RDIVS; const W = [6, 34, 7, ...D.flatMap(() => [11, 11, 11]), 12, 12, 12, 9];
     const head = [[c('Sr.', 't', 'h', 1, 2), c('Material', 't', 'h', 1, 2), c('Unit', 't', 'h', 1, 2), ...D.map(([, n]) => c(n, 't', 'h', 3)), c('TOTAL PUVVNL WORKSHOP CIRCLE', 't', 'h', 4)],
       [...D.flatMap(() => [c(fyL(V.f1)), c(fyL(V.from)), c('Difference')]), c(fyL(V.f1)), c(fyL(V.from)), c('Difference'), c('% Change')]];
     const line = (sr, label, unit, get, k) => { const cells = [c(sr), c(label, 't', k === 't' ? 't' : 'l'), c(unit || '')]; D.forEach(([d]) => { const a = get(0, d), b = get(1, d); cells.push(c(a, '2', k), c(b, '2', k === 't' ? 't' : 'y'), c(b - a, '2', k === 't' ? 't' : 'c')); });
@@ -5590,6 +5598,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   /* --------------- New & old DTs received from store (from 1S RECEIVE DATA) --------------- */
   const DTR = { rows: null };
+  let BDIV = null;   // division filter in Expenditure / Received / DTs tabs ('' = all)
   const DTDIV = { AZM: 'AZAMGARH', BASTI: 'BASTI', GKP: 'GORAKHPUR', MZP: 'MIRZAPUR', PYG: 'PRAYAGRAJ', VNS: 'VARANASI' };
   window.addEventListener('app-refresh', () => { DTR.rows = null; });
   async function dtLoad(force) {
@@ -5660,8 +5669,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       `Business plan of divisions = circle business plan × capacity-wise damage share of the division (damage share FY ${[...new Set(R.FYS.map((f) => R.usedFy[f]).filter(Boolean))].join(', ') || '—'}).`];
     const mk = (key, name, title, one) => ({ key: 'dtr' + key, name, title, unit: 'Nos.', widths: W, head, rows: block(key, name), notes, wide: true });
     const T0 = `Detail of New & Old Transformers Received from Store${till ? ' — till ' + till : ''}`;
-    if (opt.one) return [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi'), ...X.DIVS.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
-    const rows = [...block('ALL', 'PUVVNL TOTAL · ELECTRICITY WORKSHOP CIRCLE VARANASI')]; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase())));
+    const DV = opt.div ? X.DIVS.filter(([d]) => d === opt.div) : X.DIVS;
+    if (opt.one) return [...(opt.div ? [] : [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi')]), ...DV.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
+    const rows = opt.div ? [] : [...block('ALL', 'PUVVNL TOTAL · ELECTRICITY WORKSHOP CIRCLE VARANASI')]; DV.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase())));
     return [{ key: 'dtrall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes, wide: true }];
   }
 
@@ -5685,8 +5695,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       `Business plan of divisions = circle business plan × capacity-wise damage share of the division.`];
     const T0 = `New Transformers Received from Store${till ? ' — till ' + till : ''}`;
     const mk = (key, name, title) => ({ key: 'dtn' + key, name, title, unit: 'Nos.', widths: W, head, rows: block(key, name), notes });
-    if (opt.one) return [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi'), ...X.DIVS.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
-    const rows = [...block('ALL', 'PUVVNL TOTAL · ELECTRICITY WORKSHOP CIRCLE VARANASI')]; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase())));
+    const DV = opt.div ? X.DIVS.filter(([d]) => d === opt.div) : X.DIVS;
+    if (opt.one) return [...(opt.div ? [] : [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi')]), ...DV.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
+    const rows = opt.div ? [] : [...block('ALL', 'PUVVNL TOTAL · ELECTRICITY WORKSHOP CIRCLE VARANASI')]; DV.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase())));
     return [{ key: 'dtnall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes }];
   }
 
@@ -5752,7 +5763,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const admin = A.isAdmin(); const isDiv = A.profile.role === 'division';
       const DIV_TABS = ['exp', 'recv', 'dtr', 'dtn'];
       let tab = prm.standalone ? 'upload' : (prm.tab === 'upload' ? 'damage' : prm.tab || 'damage');
-      if (isDiv && !DIV_TABS.includes(tab)) tab = 'exp';   // EE: expenditure to new DTs only, read only
+      if (isDiv && !DIV_TABS.includes(tab)) tab = 'exp';
+      if (BDIV == null) { const m = { AZAMGARH: 'AZM', BASTI: 'BASTI', GORAKHPUR: 'GKP', MIRZAPUR: 'MZP', PRAYAGRAJ: 'PYG', VARANASI: 'VNS' }; BDIV = isDiv ? m[A.profile.division_id] || '' : ''; }
+      const divF = () => `<label class="f">Division<select class="sel" id="bdiv"><option value="">All divisions</option>${A.erp.DIVS.map(([d, n]) => `<option value="${d}" ${d === BDIV ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;   // EE: expenditure to new DTs only, read only
       const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store'], ['dtn', 'Only New DTs Received Data']];
       const DATA_TABS = ['upload', 'exp', 'recv', 'dtr', 'dtn']; const SHF = tab === 'dtn' ? dtnSheets : dtrSheets;
       const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
@@ -5881,18 +5894,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         if (tab === 'exp' || tab === 'recv') {
           const X = A.erp; const C = erpCfg(); const { from, to } = ERP.eff; const f1 = X.shiftYear(from, -1), t1 = X.shiftYear(to, -1);
           const bar = (scopes) => `<div class="panel"><div class="row" style="align-items:flex-end">
-              <label class="f">From<input class="inp" type="date" id="erf" value="${from}"></label><label class="f">To<input class="inp" type="date" id="ert" value="${to}"></label>
+              ${divF()}<label class="f">From<input class="inp" type="date" id="erf" value="${from}"></label><label class="f">To<input class="inp" type="date" id="ert" value="${to}"></label>
               <label class="f">Compared with<div class="inp" style="background:#fff2cc;font-weight:700">${fyL(f1)}: ${rng(f1, t1)}</div></label>
               <label class="f">Data uploaded<div class="inp" style="font-weight:700">${[ERP.cov.c1, ERP.cov.c2].filter(Boolean).map((c) => `${fyL(c[0])}: ${fd(c[0])} – ${fd(c[1])}`).join(' · ') || '—'}</div></label>
-              <label class="f">One pager<select class="sel" id="eop">${scopes.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></label>
+              <label class="f">One pager<select class="sel" id="eop">${scopes.map(([k, t]) => `<option value="${k}" ${k === BDIV ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
               <button class="btn" id="eopp">One pager PDF</button><button class="btn" id="eopr">Print one pager</button>
               <button class="btn pri" id="exl">Excel</button><button class="btn" id="epr">Print</button><button class="btn" id="epdf">PDF</button></div></div>`;
           if (!ERP.cache.m.length && !ERP.cache.l.length) return bar([['ALL', 'PuVVNL Total']]) + '<div class="panel">No data for these dates</div>';
           if (tab === 'recv') {
             const V = X.received(ERP.cache.m, C, from, to);
-            return bar([['T', 'PuVVNL Total'], ...X.RDIVS.map(([d, n]) => [d, n])]) + `<div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1750px">${recvSheets(V).map((s) => sheetHTML(s, D)).join('<div style="height:28px"></div>')}</div></div>`;
+            return bar([['T', 'PuVVNL Total'], ...X.RDIVS.map(([d, n]) => [d, n])]) + `<div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1750px">${recvSheets(V, BDIV).map((s) => sheetHTML(s, D)).join('<div style="height:28px"></div>')}</div></div>`;
           }
-          const R = X.compare(C, ERP.cache.m, ERP.cache.l, from, to); const T = R.S.ALL.T;
+          const R = X.compare(C, ERP.cache.m, ERP.cache.l, from, to); const T = (BDIV ? R.S[BDIV] : R.S.ALL).T;
           const umat = {}; [R.P1, R.P2].forEach((P) => Object.values(P.chk.umat).forEach((m) => { umat[m.code] = m; }));
           const uws = [...new Set([R.P1, R.P2].flatMap((P) => Object.keys(P.chk.uws)))]; const upc = [...new Set([R.P1, R.P2].flatMap((P) => Object.keys(P.chk.upc)))];
           const msel = (attr, key, opts) => `<select class="sel" data-map="${attr}" data-key="${esc(key)}" ${admin ? '' : 'disabled'}><option value="">—</option>${opts.map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</select>`;
@@ -5908,7 +5921,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               ${Object.values(umat).map((m) => `<tr><td style="text-align:left">${esc(m.code)} · ${esc(m.desc)}</td><td class="n">${m.n}</td><td>${msel('matMap', m.code, [...X.RTYPES, 'Not counted'].map((t) => [t, t]))}</td></tr>`).join('')}
               ${uws.map((w) => `<tr><td style="text-align:left">${esc(w)}</td><td></td><td>${msel('wsMap', X.norm(w), X.DIVS.map(([d, n]) => [d, `${d} · ${n}`]))}</td></tr>`).join('')}
               ${upc.map((w) => `<tr><td style="text-align:left">${esc(w)}</td><td></td><td>${msel('pcMap', X.norm(w), X.DIVS.map(([d, n]) => [d, `${d} · ${n}`]))}</td></tr>`).join('')}</tbody></table></div>` : ''}
-            <div class="panel" style="background:#fff">${expSheets(R).slice(0, 1).map((s) => sheetHTML(s, D)).join('')}</div>
+            <div class="panel" style="background:#fff">${expSheets(R, BDIV).slice(0, 1).map((s) => sheetHTML(s, D)).join('')}</div>
             <div class="panel"><div class="ph">Rate lines <small>₹ per KG / litre / unit</small></div><div class="tw"><table class="t bud-in"><thead><tr><th>Remark</th><th>From</th><th>To</th>${X.RTYPES.map((t) => `<th>${t}</th>`).join('')}<th></th></tr></thead><tbody>
               ${(C.rates || []).map((l, i) => `<tr><td><input class="inp" data-rl="${i}|remark" value="${esc(l.remark || '')}" style="width:150px" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|from" value="${l.from || ''}" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|to" value="${l.to || ''}" ${admin ? '' : 'disabled'}></td>${X.RTYPES.map((t) => `<td><input class="inp" type="number" step="any" data-rl="${i}|r|${esc(t)}" value="${(l.r || {})[t] ?? ''}" style="width:85px;text-align:right" ${admin ? '' : 'disabled'}></td>`).join('')}<td>${admin ? `<button class="btn sm" data-rldel="${i}">✕</button>` : ''}</td></tr>`).join('')}
             </tbody></table></div>${admin ? '<button class="btn sm" style="margin-top:8px" id="rladd">+ Rate line</button>' : ''}</div>`;
@@ -5919,14 +5932,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           const bi = (fy, i) => inp(`dtr.bp.${fy}.${i}`, num(((D.dtr.bp || {})[fy] || [])[i]), 80, '1');
           const sk = Object.entries(R.skip);
           return `<div class="panel"><div class="row" style="align-items:flex-end">
-              <label class="f">1S data<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : '—'}`).join(' · ')}</div></label>
+              ${divF()}<label class="f">1S data<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : '—'}`).join(' · ')}</div></label>
 ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.covH[fy] ? fd(R.covH[fy][0]) + ' – ' + fd(R.covH[fy][1]) : '—'}`).join(' · ')}</div></label>`}
               ${(() => { const nx = (f) => { const y = Number(f.slice(0, 4)) + 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; }; let fs = [...new Set([D.prevFy, D.fy, ...Object.keys(D.dtr.bp || {}), ...Object.keys(D.dtr.unec || {}), ...Object.keys(R.cov)].filter((f) => /^\d{4}-\d{2}$/.test(f)))].sort(); fs.push(nx(fs[fs.length - 1])); fs = [...new Set(fs)];
                 return [0, 1].map((k) => `<label class="f">${k ? 'Second FY' : 'First FY'}<select class="sel" data-dfy="${k}" ${admin ? '' : 'disabled'}>${fs.map((f) => `<option ${R.FYS[k] === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>`).join(''); })()}
               <button class="btn pri" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button></div></div>
             ${UP.dtmsg ? `<div class="panel" style="border-color:#2e7d62"><div class="ph">Updated from Excel</div>${UP.dtmsg}</div>` : ''}
             ${sk.length ? `<div class="panel"><div class="ph">Not counted</div><table class="t bud-in"><thead><tr><th>Description</th><th>Qty</th></tr></thead><tbody>${sk.map(([k, v]) => `<tr><td style="text-align:left">${esc(k)}</td><td class="n">${f0(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:${tab === 'dtn' ? 1100 : 1500}px">${SHF(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>
+            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:${tab === 'dtn' ? 1100 : 1500}px">${SHF(D, R, { div: BDIV }).map((s) => sheetHTML(s, D)).join('')}</div></div>
             <div class="panel"><div class="ph">Business plan · Electricity Workshop Circle <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="dbpf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity (KVA)</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
               ${[F1, F2].map((fy) => `<tr><th>Business plan ${esc(fy)}</th>${K.map((_, i) => `<td>${bi(fy, i)}</td>`).join('')}<td class="n"><b>${f0(sum((D.dtr.bp[fy] || [])))}</b></td></tr>`).join('')}</tbody></table></div></div>
             <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="duf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
@@ -6017,9 +6030,10 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
         $$('[data-rl]').forEach((i) => { i.onchange = () => A.busy(null, async () => { const [k, f, t] = i.dataset.rl.split('|'); const l = ERP.cfg.rates[Number(k)]; if (f === 'r') { if (i.value === '') delete l.r[t]; else l.r[t] = num(i.value); } else l[f] = i.value; await erpSaveCfg(); el2(); }); });
         $$('[data-rldel]').forEach((b) => { b.onclick = () => A.busy(b, async () => { ERP.cfg.rates.splice(Number(b.dataset.rldel), 1); await erpSaveCfg(); el2(); }); });
         if ($('#rladd')) $('#rladd').onclick = (e) => A.busy(e.target, async () => { ERP.cfg.rates.push({ remark: '', from: '', to: '', r: {} }); await erpSaveCfg(); el2(); });
+        if ($('#bdiv')) $('#bdiv').onchange = () => { BDIV = $('#bdiv').value; el2(); };
         if (tab === 'exp' || tab === 'recv') {
           const X = A.erp; const { from, to } = ERP.eff;
-          const sheetsNow = () => (tab === 'recv' ? recvSheets(X.received(ERP.cache.m, erpCfg(), from, to)) : expSheets(X.compare(erpCfg(), ERP.cache.m, ERP.cache.l, from, to)));
+          const sheetsNow = () => (tab === 'recv' ? recvSheets(X.received(ERP.cache.m, erpCfg(), from, to), BDIV) : expSheets(X.compare(erpCfg(), ERP.cache.m, ERP.cache.l, from, to), BDIV));
           const op = () => { const s = $('#eop').value; return tab === 'recv' ? onePagerRecv(X.received(ERP.cache.m, erpCfg(), from, to), s) : onePagerExp(X.compare(erpCfg(), ERP.cache.m, ERP.cache.l, from, to), s); };
           const nm = (x) => A.safeName(`${tab === 'recv' ? 'Material Received Comparison' : 'Expenditure Division wise'} ${x} ${fd(from)} to ${fd(to)}`);
           if ($('#eopp')) $('#eopp').onclick = (e) => A.busy(e.target, () => pdfPages([op()], nm($('#eop').selectedOptions[0].textContent) + '.pdf', [tab === 'recv' ? 6 : 20]));
@@ -6050,9 +6064,9 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
             const fys = Object.keys(out).sort(); const R1 = dtrCompute(D); if (!fys.every((f) => R1.FYS.includes(f))) { const last = fys[fys.length - 1]; if (!R1.FYS.includes(last)) { const prev = `${Number(last.slice(0, 4)) - 1}-${last.slice(2, 4)}`; D.dtr.fys = [prev, last]; } }
             await saveDtr(); A.toast(`${file.name}: updated and saved`); el2(); }); };
           upl('dbpf', 'bp'); upl('duf', 'unec');
-          const S1 = () => SHF(D, dtrCompute(D), { one: true });
+          const S1 = () => SHF(D, dtrCompute(D), { one: true, div: BDIV });
           const nm = () => A.safeName(`${tab === 'dtn' ? 'New DTs Received from Store' : 'New and Old DTs Received from Store'}${dtrCompute(D).last ? ' till ' + fd(dtrCompute(D).last) : ''}`);
-          if ($('#dxl')) $('#dxl').onclick = (e) => A.busy(e.target, () => { const R = dtrCompute(D); return excel(D, null, [...S1(), ...SHF(D, R)], nm()); });
+          if ($('#dxl')) $('#dxl').onclick = (e) => A.busy(e.target, () => { const R = dtrCompute(D); return excel(D, null, [...S1(), ...SHF(D, R, { div: BDIV })], nm()); });
           if ($('#dpr')) $('#dpr').onclick = () => A.print(`<div class="bud-doc">${S1().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
           if ($('#dpdf')) $('#dpdf').onclick = (e) => A.busy(e.target, () => { const S = S1(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm() + '.pdf', S.map((s) => s.widths.length)); });
         }
