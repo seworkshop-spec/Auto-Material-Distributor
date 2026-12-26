@@ -3551,7 +3551,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       tools('<button class="btn" id="xl">Excel</button>');
       el.innerHTML = `<div class="pills">${[['store', `Receive at store (${esc(A.divName(div))})`], ['other', 'From other store'], ['oil', 'Oil']].map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/mydi?tab=${k}${isEE() ? '' : '&div=' + div}">${t}</a>`).join('')}</div>
         <div class="panel"><div class="row"><label class="f">Division${divPick('dv', div)}</label><label class="f">From<input class="inp" type="date" id="from" value="${prm.from || fyStart()}"></label><label class="f">To<input class="inp" type="date" id="to" value="${prm.to || today()}"></label>
-        <label class="f">Show<select class="sel" id="flt"><option value="open">Pending</option><option value="all" ${prm.all ? 'selected' : ''}>All</option></select></label></div></div><div class="panel" id="list"></div>`;
+        <label class="f">Show<select class="sel" id="flt"><option value="open">Pending</option><option value="all" ${prm.all ? 'selected' : ''}>All</option></select></label>${tab !== 'oil' ? '<button class="btn" id="pwa" style="align-self:flex-end">Pending for workshop allotment</button>' : ''}</div></div><div class="panel" id="list"></div>`;
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/mydi?tab=${tab}&div=${$('#dv').value}`);
       let X = null;
       async function load() {
@@ -3560,7 +3560,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const [L, R, W] = ids.length ? await Promise.all([DB.all('distribution_lines', { in: { distribution_id: ids } }), DB.all('store_receipts', { in: { distribution_id: ids } }), DB.all('ws_allotments', { eq: { division_id: div }, select: 'id,line_id,workshop_id,qty,received,alloc_date' })]) : [[], [], []];
         X = { D, L, R, W }; draw();
       }
-      const open = () => $('#flt').value === 'open';
+      let PWA = false;
+      const open = () => !PWA && $('#flt').value === 'open';
+      const notAllotted = (l) => !!l && l.received && num(l.qty) > 0 && !(X.W || []).some((w) => w.line_id === l.id);
       const gkey = (d) => (d.ir_id ? 'ir' + d.ir_id + '|' + (d.di_no || '') : 'f' + (d.firm || '') + '|' + (d.di_date || '') + '|' + (d.di_no || ''));
       const hasDI = (d) => !!(d.di_uploaded_at || d.source === 'import');
       const wsCell = (lid) => { const ws = (X.W || []).filter((w) => lid && w.line_id === lid && num(w.qty) > 0); return ws.length ? `<span style="font-size:12px">${ws.map((w) => `${esc(wsName(w.workshop_id))} <b>${fmt(w.qty)}</b>${w.received ? ' ✓' : ''}`).join('<br>')}<br><span style="color:#7a6552">${fd(ws[0].alloc_date)}</span></span>` : '—'; };
@@ -3574,7 +3576,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const own = ls.find((l) => l.division_id === div); const others = ls.filter((l) => l.division_id !== div);
             const rc = R.find((r) => r.distribution_id === d.id && r.store === store);
             return { d, ls, own, others, rc, total: ls.reduce((a, l) => a + num(l.qty), 0) };
-          }).filter(Boolean).filter((x) => !open() || !x.rc || x.rc.status !== 'RECEIVED' || x.others.some((l) => !l.issued));
+          }).filter(Boolean);
+          const pwaN = rows.filter((x) => notAllotted(x.own)).length; if ($('#pwa')) $('#pwa').textContent = `Pending for workshop allotment (${pwaN})`;
+          rows.splice(0, rows.length, ...rows.filter((x) => (PWA ? notAllotted(x.own) : !open() || !x.rc || x.rc.status !== 'RECEIVED' || x.others.some((l) => !l.issued))));
           { const o = []; const m = new Map(); rows.forEach((x) => { const k = gkey(x.d); if (!m.has(k)) { m.set(k, []); o.push(k); } m.get(k).push(x); }); rows.splice(0, rows.length, ...o.flatMap((k) => m.get(k))); X.G = m; }
           let lastG = '';
           const ghead = (x) => { const k = gkey(x.d); if (k === lastG) return ''; lastG = k; const g = X.G.get(k).filter((y) => hasDI(y.d)); if (g.length < 2) return '';
@@ -3602,12 +3606,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
                 <button class="btn pri" data-rsave="${x.d.id}">Save</button></div></td></tr>`).join('') || '<tr><th colspan="14">No DI for this store</th></tr>'}</tbody></table></div>`;
         } else if (tab === 'other') {
           const rows = L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) }))
-            .filter((x) => x.d && x.d.category !== 'oil').filter((x) => !open() || !x.l.received);
+            .filter((x) => x.d && x.d.category !== 'oil');
+          { const n = rows.filter((x) => notAllotted(x.l)).length; if ($('#pwa')) $('#pwa').textContent = `Pending for workshop allotment (${n})`; }
+          rows.splice(0, rows.length, ...rows.filter((x) => (PWA ? notAllotted(x.l) : !open() || !x.l.received)));
           { const o = []; const m = new Map(); rows.forEach((x) => { const k = 'o' + gkey(x.d) + '|' + x.l.target; if (!m.has(k)) { m.set(k, []); o.push(k); } m.get(k).push(x); }); rows.splice(0, rows.length, ...o.flatMap((k) => m.get(k))); X.GO = m; }
           let lastO = '';
           const ohead = (x) => { const k = 'o' + gkey(x.d) + '|' + x.l.target; if (k === lastO) return ''; lastO = k; const g = X.GO.get(k).filter((y) => hasDI(y.d)); if (g.length < 2) return '';
             const done = g.every((y) => y.l.received);
-            return `<tr class="fg"><td colspan="13" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${esc(x.l.target)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-gorcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button></td></tr>
+            const toAllot = isEE() ? g.filter((y) => notAllotted(y.l)).map((y) => y.l.id) : [];
+            return `<tr class="fg"><td colspan="13" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${esc(x.l.target)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-gorcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button>${toAllot.length ? ` <a class="btn sm pri" style="text-decoration:none;margin-left:6px" href="#/wsalloc?lines=${toAllot.join(',')}">Allot all items to workshops (${toAllot.length})</a>` : ''}</td></tr>
               <tr class="hidden" data-gorf="${esc(k)}"><td colspan="13"><div class="row">
                 <label class="f">Status<select class="sel" data-gors="${esc(k)}"><option>RECEIVED</option><option>NOT RECEIVED</option></select></label>
                 <label class="f">Receiving date<input class="inp" type="date" data-gord="${esc(k)}" value="${today()}"></label>
@@ -3677,7 +3684,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }); });
         $$('[data-iss]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.rpc('ee_issue_line', { p_line: Number(b.dataset.iss), p_issued: b.dataset.v === '1', p_date: today(), p_remarks: null }); load(); }); });
       }
-      $('#from').onchange = load; $('#to').onchange = load; $('#flt').onchange = draw;
+      $('#from').onchange = load; $('#to').onchange = load; $('#flt').onchange = () => { PWA = false; if ($('#pwa')) $('#pwa').classList.remove('pri'); draw(); };
+      if ($('#pwa')) $('#pwa').onclick = () => { PWA = !PWA; $('#pwa').classList.toggle('pri', PWA); draw(); };
       $('#xl').onclick = () => {
         const { D, L, R } = X; const others = A.M.divisions.filter((d) => d.id !== div);
         const aoa = [['MATERIAL RECEIVE REGISTER — ' + A.divName(div).toUpperCase()], ['NAME OF FIRM', 'DI NO', 'DI DATE', 'MATERIAL KA NAAM (Name of Material)', 'TOTAL DI', 'ACTUAL RECEIVE', 'ALLOTMENT', 'RECEIVING STATUS', 'RECEIVING DATE', ...others.flatMap((o) => [o.name.toUpperCase(), 'STATUS']), 'REMARKS']];
