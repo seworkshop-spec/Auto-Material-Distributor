@@ -997,7 +997,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       weekly_stock: ['week_date', 'division_id', 'material_id'], oil_daily: ['date', 'workshop_id'],
       consumption: ['id'], inspection_reports: ['id'], ir_items: ['id'], distributions: ['id'], distribution_lines: ['id'],
       group_std: ['grp', 'kva'], ws_allotments: ['id'], tf_repairs: ['date', 'division_id', 'workshop_id', 'kva'], letters: ['id'],
-      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'], erp_material: ['id'], erp_labour: ['key'], erp_files: ['id'], ws_repairs: ['fy', 'workshop_id', 'kva'],
+      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'], erp_material: ['id'], erp_labour: ['key'], erp_files: ['id'], ws_repairs: ['fy', 'workshop_id', 'kva'], work_orders: ['contract'],
     };
     let S = null;
     try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
@@ -1015,7 +1015,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['consumption', 'inspection_reports', 'ir_items', 'distributions', 'distribution_lines'].forEach((t) => { S[t] = []; });
     }
     if (!S.group_std) S.group_std = JSON.parse(JSON.stringify(window.SEED.group_std || []));
-    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets', 'erp_material', 'erp_labour', 'erp_files', 'ws_repairs'].forEach((t) => { S[t] = S[t] || []; });
+    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets', 'erp_material', 'erp_labour', 'erp_files', 'ws_repairs', 'work_orders'].forEach((t) => { S[t] = S[t] || []; });
     (S.materials || []).forEach((m) => { const sm = (window.SEED.materials || []).find((x) => x.id === m.id); if (sm && m.std_after == null) { m.std_per_dt = sm.std_per_dt; m.std_after = sm.std_after; m.dts_per_day = sm.dts_per_day; } });
     (S.workshops || []).forEach((w) => { const sw = (window.SEED.workshops || []).find((x) => x.id === w.id); if (sw && w.alloc_pct == null) w.alloc_pct = sw.alloc_pct; });
     const FILES = {};
@@ -4684,13 +4684,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   function parseLabour(aoa, src) {
     const h = findHeader(aoa, ['Profit Center name']); if (h < 0) throw new Error('Heading row with "Profit Center name" not found');
     const H = aoa[h].map(norm); const ix = (n) => H.indexOf(norm(n));
-    const c = { fund: ix('Fund'), pc: ix('Profit Center name'), v: ix('Vendor Name'), bill: ix('Vendor Bill No.'), inv: ix('Invoice Posting Date'), pay: ix('Payment Posting Date'), base: ix('Invoice Amount'), tax: ix('Invoice Amount(inc. tax)'), net: ix('Net payable amount'), paid: ix('Payment Amount'), fi: ix('FI Invoice No'), pd: ix('Payment Document No.'), vc: ix('Vendor Code') };
+    const c = { fund: ix('Fund'), pc: ix('Profit Center name'), v: ix('Vendor Name'), bill: ix('Vendor Bill No.'), inv: ix('Invoice Posting Date'), pay: ix('Payment Posting Date'), base: ix('Invoice Amount'), tax: ix('Invoice Amount(inc. tax)'), net: ix('Net payable amount'), paid: ix('Payment Amount'), fi: ix('FI Invoice No'), pd: ix('Payment Document No.'), vc: ix('Vendor Code'), ct: ix('Contract No.'), di: ix('DI No.') };
     const rows = []; const seen = new Set(); let first = '', last = '';
     for (let r = h + 1; r < aoa.length; r++) {
       const row = aoa[r] || []; const pc = String(row[c.pc] ?? '').trim(); if (!pc) continue;
       const key = [row[c.fi], row[c.pd], row[c.vc], row[c.bill]].map((x) => String(x ?? '').trim()).join('|'); if (seen.has(key)) continue; seen.add(key);
-      const inv = iso(row[c.inv]) || null, pay = iso(row[c.pay]) || null; const d = pay || inv;   // file period by payment posting date if (d) { if (!first || d < first) first = d; if (!last || d > last) last = d; }
-      rows.push({ key, fund: String(row[c.fund] ?? '').trim(), pc, vendor: String(row[c.v] ?? '').trim(), bill: String(row[c.bill] ?? '').trim(), inv, pay, base: num(row[c.base]), tax: num(row[c.tax]), net: num(row[c.net]), paid: num(row[c.paid]), src });
+      const inv = iso(row[c.inv]) || null, pay = iso(row[c.pay]) || null; const d = pay || inv; /* file period by payment posting date */ if (d) { if (!first || d < first) first = d; if (!last || d > last) last = d; }
+      rows.push({ key, fund: String(row[c.fund] ?? '').trim(), pc, vendor: String(row[c.v] ?? '').trim(), bill: String(row[c.bill] ?? '').trim(), inv, pay, base: num(row[c.base]), tax: num(row[c.tax]), net: num(row[c.net]), paid: num(row[c.paid]), contract: c.ct >= 0 ? String(row[c.ct] ?? '').trim() || null : null, di_no: c.di >= 0 ? String(row[c.di] ?? '').trim() || null : null, src });
     }
     return { rows, first, last };
   }
@@ -4784,7 +4784,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     });
     return { G, I, f1, t1, from, to, uws: Object.keys(um) };
   }
-  A.erp = { readAoa, fastAoa, DIVS, RDIVS, HEADS, RTYPES, RM, CFG, mergeCfg, parseMaterial, parseLabour, compare, received, classify, shiftYear, fyOf, fyStart, iso, rateOf, matType, wsDiv, norm };
+  A.erp = { readAoa, fastAoa, DIVS, RDIVS, HEADS, RTYPES, RM, CFG, mergeCfg, parseMaterial, parseLabour, compare, received, classify, shiftYear, fyOf, fyStart, iso, rateOf, matType, wsDiv, norm, pcDiv };
 })();
 
 </script>
@@ -5704,6 +5704,82 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return [{ key: 'dtnall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes }];
   }
 
+
+  /* --------------- Work type wise summary: work orders (DI list) and payments against them --------------- */
+  const WT = [['rep', 'Repairing'], ['repl', 'Replacement'], ['car_tf', 'Transformers'], ['car_mat', 'Material'], ['car_oil', 'Oil'], ['recl', 'Oil reclamation'], ['other', 'Other']];
+  const WTN = Object.fromEntries(WT);
+  const wtOf = (s) => { s = String(s || '').toLowerCase(); if (/reclamation|reclaim/.test(s) && !/carriage|loading/.test(s)) return 'recl'; if (/carriage|loading|unloading|stacking|transportation/.test(s)) return /\boil\b/.test(s) ? 'car_oil' : /material/.test(s) ? 'car_mat' : 'car_tf'; if (/replacement|replacing/.test(s)) return 'repl'; if (/repair/.test(s)) return 'rep'; return 'other'; };
+  const WDIV = { AZM: 'AZAMGARH', BASTI: 'BASTI', GKP: 'GORAKHPUR', MZP: 'MIRZAPUR', PYG: 'PRAYAGRAJ', VNS: 'VARANASI' };
+  const WDIVR = Object.fromEntries(Object.entries(WDIV).map(([a, b]) => [b, a]));
+  const divOfText = (s) => { const t = String(s || ''); const m = t.match(/(?:EWD|Workshop Division)[\s,.-]*([A-Za-z]+)/i); const cand = m ? m[1] : t; const h = [['AZM', /azam/i], ['BASTI', /basti/i], ['GKP', /gorakh/i], ['MZP', /mirza/i], ['PYG', /prayag|allahabad/i], ['VNS', /varanasi/i]].find(([, r]) => r.test(cand)) || [['AZM', /azam/i], ['BASTI', /basti/i], ['GKP', /gorakh/i], ['MZP', /mirza/i], ['PYG', /prayag|allahabad/i], ['VNS', /varanasi/i]].find(([, r]) => r.test(t)); return h ? h[0] : null; };
+  // DI list PDF: each work is "... vendor code  contract no.  DI no.  description"
+  async function woFromPdf(file) {
+    const pdfjs = window.pdfjsLib; pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise; let txt = '';
+    for (let i = 1; i <= doc.numPages; i++) { const tc = await (await doc.getPage(i)).getTextContent(); txt += ' ' + tc.items.map((it) => it.str + (it.hasEOL ? ' ' : '')).join(' '); }
+    return woFromText(txt);
+  }
+  function woFromText(txt) {
+    const T = txt.replace(/\s+/g, ' '); const re = /\b(7\d{9})\s+(7\d{9})\s+(1\d{9})\b/g; const ms = []; let m;
+    while ((m = re.exec(T))) ms.push({ i: m.index, e: re.lastIndex, vc: m[1], ct: m[2], di: m[3] });
+    const headRe = /\d+\s*\/\s*EWSC\s*\(V\)\s*\/\s*\d{4}-\s*\d{2}/;
+    return ms.map((x, k) => {
+      const prevEnd = k ? ms[k - 1].e : 0; let seg = T.slice(prevEnd, x.i); const h = seg.search(headRe); const head = h >= 0 ? seg.slice(h) : seg;
+      const nextSeg = T.slice(x.e, k + 1 < ms.length ? ms[k + 1].i : T.length); const hn = nextSeg.search(headRe); const desc = (hn >= 0 ? nextSeg.slice(0, hn) : nextSeg).replace(/\s*\b20\d{2}-\d{2}\s*$/, '').trim();
+      const dm = head.match(/(\d{2})\.(\d{2})\.(\d{4})\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+(.*)$/);
+      const ords = head.match(/\d+\s*\/\s*EWSC\s*\(V\)\s*\/?\s*\d{4}-\s*\d{2}(?:\s*\(GEMC-\s*\d+\s*\))?/g) || [];
+      return { contract: x.ct, vendor_code: x.vc, di_no: x.di, descr: desc, wtype: wtOf(desc), div: divOfText(desc),
+        order_no: (ords[0] || '').replace(/\s+/g, ''), agreement_no: (ords[1] || '').replace(/\s+/g, ' ').trim(), wo_date: dm ? `${dm[3]}-${dm[2]}-${dm[1]}` : null,
+        value: dm ? num(dm[4].replace(/,/g, '')) : 0, value2: dm ? num(dm[5].replace(/,/g, '')) : null, vendor: dm ? dm[6].trim() : '' };
+    });
+  }
+  // DI list in Excel: columns by heading (Contract / DI / Vendor / Value / Work)
+  async function woFromExcel(file) {
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' }); const out = [];
+    wb.SheetNames.forEach((n) => { const aoa = window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' });
+      const hi = aoa.findIndex((r) => r.some((v) => /contract/i.test(String(v)))); if (hi < 0) { out.push(...woFromText(aoa.map((r) => r.join(' ')).join(' '))); return; }
+      const H = aoa[hi].map((v) => String(v).toLowerCase()); const col = (re) => H.findIndex((h) => re.test(h));
+      const cc = col(/contract/), cd = col(/\bdi\b|di no/), cv = col(/vendor name|firm|contractor|agency/), cvc = col(/vendor code/), cw = col(/work|description|name of work|particular/), ca = col(/amount|value|cost/), cdt = col(/date/), co = col(/order|letter/), cdv = col(/division/);
+      aoa.slice(hi + 1).forEach((r) => { const ct = String(r[cc] ?? '').trim(); if (!/^\d{6,}$/.test(ct)) return; const desc = String(r[cw] ?? '').trim(); const dt = r[cdt];
+        out.push({ contract: ct, di_no: cd >= 0 ? String(r[cd] ?? '').trim() : null, vendor: cv >= 0 ? String(r[cv] ?? '').trim() : '', vendor_code: cvc >= 0 ? String(r[cvc] ?? '').trim() : null, descr: desc, wtype: wtOf(desc), div: divOfText((cdv >= 0 ? r[cdv] + ' ' : '') + desc),
+          value: ca >= 0 ? num(String(r[ca]).replace(/,/g, '')) : 0, order_no: co >= 0 ? String(r[co] ?? '').trim() : null, wo_date: typeof dt === 'number' ? new Date(Math.round((dt - 25569) * 864e5)).toISOString().slice(0, 10) : A.erp.iso(dt) || null }); }); });
+    return out;
+  }
+  function wtsCompute(WO, L, C, div, fy) {
+    const X = A.erp; const amt = (r) => num(r[C.pay.amt] ?? r.tax) / 1e5;
+    const wos = WO.filter((w) => (!fy || !w.wo_date || X.fyOf(w.wo_date) === fy));
+    const byCt = {}; wos.forEach((w) => { byCt[w.contract] = w; });
+    const pays = L.filter((r) => r.contract && byCt[r.contract]);
+    const dv = (w) => WDIVR[w.division_id] || w.division_id;
+    const z = () => Object.fromEntries(WT.map(([k]) => [k, { n: 0, v: 0, pn: new Set(), p: 0 }]));
+    const T = {}; X.DIVS.forEach(([d]) => { T[d] = z(); });
+    wos.forEach((w) => { const d = dv(w); if (!T[d]) return; const t = T[d][w.wtype || 'other'] || T[d].other; t.n++; t.v += num(w.value) / 1e5; });
+    pays.forEach((r) => { const w = byCt[r.contract]; const d = dv(w); if (!T[d]) return; const t = T[d][w.wtype || 'other'] || T[d].other; t.pn.add(r.contract); t.p += amt(r); });
+    const paidBy = {}; pays.forEach((r) => { paidBy[r.contract] = (paidBy[r.contract] || 0) + amt(r); });
+    // payments whose contract is not in the DI list
+    const un = {}; L.filter((r) => r.contract && !byCt[r.contract] && !WO.some((w) => w.contract === r.contract)).forEach((r) => { const d = X.pcDiv(C, r.pc); if (div && d !== div) return; const u = (un[r.contract] = un[r.contract] || { contract: r.contract, vendor: r.vendor, div: d, n: 0, p: 0, di: r.di_no }); u.n++; u.p += amt(r); });
+    return { T, wos, paidBy, un: Object.values(un).sort((a, b) => b.p - a.p) };
+  }
+  function wtsSheets(R, div, fy, mode) {
+    const X = A.erp; const DV = div ? X.DIVS.filter(([d]) => d === div) : X.DIVS;
+    const H = (t, rs, cs, k) => c(t, 't', k || 'h', cs || 1, rs || 1);
+    const head = [[H('Division', 3), H('Repairing', 1, 2), H('Replacement', 1, 2), H('Carriage', 1, 8), H('Oil reclamation', 1, 2), ...(R.hasOther ? [H('Other', 1, 2)] : []), H('Total', 1, 2)],
+      [H('No.', 1), H('₹ Lakh', 1), H('No.', 1), H('₹ Lakh', 1), H('Transformers', 1, 2), H('Material', 1, 2), H('Oil', 1, 2), H('Carriage total', 1, 2), H('No.', 1), H('₹ Lakh', 1), ...(R.hasOther ? [H('No.'), H('₹ Lakh')] : []), H('No.', 1), H('₹ Lakh', 1)].filter(Boolean),
+      [...Array(4).fill(0).flatMap(() => [H('No.'), H('₹ Lakh')])]];
+    // simpler 2-row heading with sub labels
+    const keys = ['rep', 'repl', 'car_tf', 'car_mat', 'car_oil', 'CAR', 'recl', ...(R.hasOther ? ['other'] : []), 'TOT'];
+    const val = (t, k) => { if (k === 'CAR') return ['car_tf', 'car_mat', 'car_oil'].reduce((a, x) => ({ n: a.n + (mode === 'p' ? t[x].pn.size : t[x].n), v: a.v + (mode === 'p' ? t[x].p : t[x].v) }), { n: 0, v: 0 });
+      if (k === 'TOT') return WT.reduce((a, [x]) => ({ n: a.n + (mode === 'p' ? t[x].pn.size : t[x].n), v: a.v + (mode === 'p' ? t[x].p : t[x].v) }), { n: 0, v: 0 }); return { n: mode === 'p' ? t[k].pn.size : t[k].n, v: mode === 'p' ? t[k].p : t[k].v }; };
+    const line = (name, t, tot) => [c(name, 't', tot ? 't' : 's'), ...keys.flatMap((k) => { const x = val(t, k); return [c(x.n, '0', tot ? 't' : ''), c(x.v, '2', tot ? 't' : k === 'TOT' ? 'y' : '')]; })];
+    const sumT = () => { const s = Object.fromEntries(WT.map(([k]) => [k, { n: 0, v: 0, pn: new Set(), p: 0 }])); DV.forEach(([d]) => WT.forEach(([k]) => { const a = R.T[d][k]; s[k].n += a.n; s[k].v += a.v; a.pn.forEach((x) => s[k].pn.add(x)); s[k].p += a.p; })); return s; };
+    const rows = DV.map(([d, n]) => line('EWD ' + n.toUpperCase(), R.T[d])); if (!div) rows.push(line('TOTAL', sumT(), true));
+    const h2 = [[H('Division', 2), H('Repairing', 1, 2), H('Replacement', 1, 2), H('Carriage · Transformers', 1, 2), H('Carriage · Material', 1, 2), H('Carriage · Oil', 1, 2), H('Carriage total', 1, 2), H('Oil reclamation', 1, 2), ...(R.hasOther ? [H('Other', 1, 2)] : []), H('Total', 1, 2)],
+      keys.flatMap(() => [H('No.'), H('₹ Lakh')])];
+    void head;
+    return { key: 'wts' + mode, name: mode === 'p' ? 'Payment made' : 'Work orders', title: `${mode === 'p' ? 'Payment made against work orders' : 'Work Type Wise Summary · work orders'}${fy ? ' · FY ' + fy : ''}`, unit: '₹ in Lakh', widths: [24, ...keys.flatMap(() => [7, 11])], head: h2, rows,
+      notes: mode === 'p' ? ['No. = work orders with payment. ₹ Lakh = payment (as set in Expenditure: amount column) against the contract numbers of the DI list.'] : ['From the DI list: work order value and number of work orders (contracts).'] };
+  }
+
   // reads any layout: divisions × capacity rows with FY-wise columns, or capacity across the top
   async function dtBook(file) {
     const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
@@ -5764,13 +5840,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Budget',
     async render(el, prm) {
       const admin = A.isAdmin(); const isDiv = A.profile.role === 'division';
-      const DIV_TABS = ['exp', 'recv', 'dtr', 'dtn'];
+      const DIV_TABS = ['exp', 'recv', 'dtr', 'dtn', 'wts'];
       let tab = prm.standalone ? 'upload' : (prm.tab === 'upload' ? 'damage' : prm.tab || 'damage');
       if (isDiv && !DIV_TABS.includes(tab)) tab = 'exp';
       if (BDIV == null) { const m = { AZAMGARH: 'AZM', BASTI: 'BASTI', GORAKHPUR: 'GKP', MIRZAPUR: 'MZP', PRAYAGRAJ: 'PYG', VARANASI: 'VNS' }; BDIV = isDiv ? m[A.profile.division_id] || '' : ''; }
       const divF = () => `<label class="f">Division<select class="sel" id="bdiv"><option value="">All divisions</option>${A.erp.DIVS.map(([d, n]) => `<option value="${d}" ${d === BDIV ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;   // EE: expenditure to new DTs only, read only
-      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store'], ['dtn', 'Only New DTs Received Data']];
-      const DATA_TABS = ['upload', 'exp', 'recv', 'dtr', 'dtn']; const SHF = tab === 'dtn' ? dtnSheets : dtrSheets;
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store'], ['dtn', 'Only New DTs Received Data'], ['wts', 'Work Type Wise Summary']];
+      const DATA_TABS = ['upload', 'exp', 'recv', 'dtr', 'dtn', 'wts']; const SHF = tab === 'dtn' ? dtnSheets : dtrSheets;
       const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let list = allList.filter((b) => b.status !== 'deleted');
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
@@ -5948,6 +6024,29 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
             <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="duf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
               ${X.DIVS.map(([d, n]) => [F1, F2].map((fy, j) => `<tr>${j ? '' : `<th rowspan="2">EWD ${esc(n)}</th>`}<td>${esc(fy)}</td>${K.map((_, i) => `<td>${ui(fy, d, i)}</td>`).join('')}<td class="n"><b>${f0(sum((((D.dtr.unec || {})[fy] || {})[d] || [])))}</b></td></tr>`).join('')).join('')}</tbody></table></div></div>`;
         }
+        if (tab === 'wts') {
+          if (!WO) return '<div class="panel">Run update_v15.sql in Supabase</div>';
+          const X = A.erp; const C = erpCfg(); const fys = [...new Set(WO.map((w) => w.wo_date && X.fyOf(w.wo_date)).filter(Boolean))].sort().reverse();
+          if (UP.wfy == null) UP.wfy = fys[0] || '';
+          const R = wtsCompute(WO, ERP.cache.l, C, BDIV, UP.wfy); R.hasOther = R.wos.some((w) => (w.wtype || 'other') === 'other');
+          const canW = admin || isDiv; const mineDiv = isDiv ? A.profile.division_id : null;
+          const S1 = wtsSheets(R, BDIV, UP.wfy, 'w'), S2 = wtsSheets(R, BDIV, UP.wfy, 'p');
+          const det = UP.wdet || BDIV || ''; const dws = R.wos.filter((w) => !det || (WDIVR[w.division_id] || w.division_id) === det).sort((a, b) => (a.wtype || '').localeCompare(b.wtype || '') || String(a.wo_date).localeCompare(String(b.wo_date)));
+          const tsel = (w) => `<select class="sel" data-wtt="${esc(w.contract)}" ${canW && (!mineDiv || w.division_id === mineDiv) ? '' : 'disabled'}>${WT.map(([k, t]) => `<option value="${k}" ${k === (w.wtype || 'other') ? 'selected' : ''}>${k.startsWith('car_') ? 'Carriage · ' : ''}${t}</option>`).join('')}</select>`;
+          return `<div class="panel"><div class="row" style="align-items:flex-end">${divF()}
+              <label class="f">FY of work order<select class="sel" id="wfy"><option value="">All</option>${fys.map((f) => `<option ${f === UP.wfy ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+              <label class="f">DI list<div class="inp" style="font-weight:700">${WO.length} work orders</div></label>
+              ${canW ? '<label class="btn" style="cursor:pointer;align-self:flex-end">Upload DI list (PDF / Excel)<input type="file" id="wup" accept=".pdf,.xlsx,.xls" multiple hidden></label>' : ''}
+              <button class="btn pri" id="wxl" style="align-self:flex-end">Excel</button><button class="btn" id="wpr" style="align-self:flex-end">Print</button><button class="btn" id="wpdf" style="align-self:flex-end">PDF</button></div></div>
+            ${UP.wmsg ? `<div class="panel" style="border-color:#2e7d62"><div class="ph">DI list uploaded</div>${UP.wmsg}</div>` : ''}
+            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1300px">${sheetHTML(S1, D)}<div style="height:24px"></div>${sheetHTML(S2, D)}</div></div>
+            <div class="panel"><div class="row" style="align-items:flex-end"><div class="ph" style="margin:0">Work orders</div><label class="f">Division<select class="sel" id="wdet"><option value="">All</option>${X.DIVS.map(([d, n]) => `<option value="${d}" ${d === det ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+              <div class="tw" style="margin-top:10px;max-height:70vh"><table class="t"><thead><tr><th>Work type</th><th>Contract No.</th><th>DI No.</th><th>Date</th><th>Firm</th><th>Name of work</th><th>Work order (₹ lakh)</th><th>Paid (₹ lakh)</th><th>Balance (₹ lakh)</th></tr></thead><tbody>
+              ${dws.map((w) => { const pd = R.paidBy[w.contract] || 0; const v = num(w.value) / 1e5; return `<tr><td>${tsel(w)}</td><td>${esc(w.contract)}</td><td>${esc(w.di_no || '')}</td><td>${w.wo_date ? fd(w.wo_date) : ''}</td><td style="text-align:left">${esc(w.vendor || '')}</td><td style="text-align:left;min-width:280px;font-weight:600">${esc(w.descr || '')}</td><td class="n">${f2(v)}</td><td class="n">${f2(pd)}</td><td class="n">${f2(v - pd)}</td></tr>`; }).join('') || '<tr><th colspan="9">No work orders</th></tr>'}</tbody></table></div></div>
+            ${R.un.length ? `<div class="panel"><div class="ph">Payments of contracts not in the DI list <small>${R.un.length}</small></div><div class="tw"><table class="t"><thead><tr><th>Contract No.</th><th>DI No.</th><th>Firm</th><th>Division</th><th>Bills</th><th>Paid (₹ lakh)</th><th>Work type</th></tr></thead><tbody>
+              ${R.un.slice(0, 200).map((u) => `<tr><td>${esc(u.contract)}</td><td>${esc(u.di || '')}</td><td style="text-align:left">${esc(u.vendor || '')}</td><td>${esc(u.div ? (X.DIVS.find((x) => x[0] === u.div) || [, u.div])[1] : '')}</td><td class="n">${u.n}</td><td class="n">${f2(u.p)}</td>
+                <td>${canW ? `<select class="sel" data-wun="${esc(u.contract)}"><option value="">—</option>${WT.map(([k, t]) => `<option value="${k}">${k.startsWith('car_') ? 'Carriage · ' : ''}${t}</option>`).join('')}</select>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+        }
         if (tab === 'versions') {
           return `<div class="panel"><div class="ph">Budget versions <small>${list.length}</small></div>${A.table([{ t: 'FY', k: 'a' }, { t: 'Revision', k: 'b' }, { t: 'Title', k: 'c' }, { t: 'Status', k: 'd' }, { t: 'Approved (₹ Cr)', k: 'e', n: 1 }, { t: 'Projected (₹ Cr)', k: 'f', n: 1 }, { t: 'Additional (₹ Cr)', k: 'g', n: 1 }, { t: 'Updated', k: 'h' }, { t: 'Remarks', k: 'r' }, { t: '', k: 'i' }],
             list.map((b) => { const Cx = compute(merge(b.data)); return { a: esc(b.fy), b: 'R' + b.version, c: esc(b.title || ''), d: b.status === 'final' ? '<span class="chip g">Final</span>' : '<span class="chip a">Draft</span>', e: f2(Cx.tot.app), f: f2(Cx.tot.proj), g: f2(Cx.tot.proj - Cx.tot.app), h: fd(String(b.updated_at || '').slice(0, 10)), r: esc(b.remarks || ''),
@@ -6003,7 +6102,7 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
         if ($('#upl')) $('#upl').onchange = (e) => A.busy(null, async () => {
           for (const f of e.target.files) { const res = A.erp.parseLabour(await readAoa(f), f.name); if (!res.rows.length) { A.toast(`${f.name}: no bills`, true); continue; }
             const fr = await DB.insert('erp_files', [{ kind: 'labour', name: f.name, d1: res.first || null, d2: res.last || null, rows_in: res.rows.length, rows_saved: res.rows.length }]); const fid = fr && fr[0] && fr[0].id;
-            await DB.upsert('erp_labour', res.rows.map((r) => ({ ...r, file_id: fid, del: false })), 'key'); A.toast(`${f.name}: ${res.rows.length} bills saved`); }
+            { const rows = res.rows.map((r) => ({ ...r, file_id: fid, del: false })); try { await DB.upsert('erp_labour', rows, 'key'); } catch (er) { if (!/contract|di_no|column/i.test(String(er.message))) throw er; await DB.upsert('erp_labour', rows.map(({ contract, di_no, ...x }) => { void contract; void di_no; return x; }), 'key'); } } A.toast(`${f.name}: ${res.rows.length} bills saved`); }
           ERP.cache = null; await erpLoad(true); el2(); });
         const fileOf = (id) => (ERP.files || []).find((x) => x.id === Number(id));
         $$('[data-show]').forEach((b) => { b.onclick = () => { UP['show' + b.dataset.show] = !UP['show' + b.dataset.show]; el2(); }; });
@@ -6044,6 +6143,34 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
           if ($('#exl')) $('#exl').onclick = (e) => A.busy(e.target, () => excel({ ...D, fy: tab === 'recv' ? 'Material Received ' + fd(to) : 'Expenditure ' + fd(to) }, null, sheetsNow()));
           if ($('#epr')) $('#epr').onclick = () => A.print(`<div class="bud-doc">${sheetsNow().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
           if ($('#epdf')) $('#epdf').onclick = (e) => A.busy(e.target, () => { const S = sheetsNow(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm('') + '.pdf', S.map((s) => s.widths.length)); });
+        }
+        if (tab === 'wts' && WO) {
+          const X = A.erp; const C = erpCfg();
+          const R = () => { const r = wtsCompute(WO, ERP.cache.l, C, BDIV, UP.wfy); r.hasOther = r.wos.some((w) => (w.wtype || 'other') === 'other'); return r; };
+          const SS = () => { const r = R(); return [wtsSheets(r, BDIV, UP.wfy, 'w'), wtsSheets(r, BDIV, UP.wfy, 'p')]; };
+          const nm = () => A.safeName(`Work Type Wise Summary${BDIV ? ' ' + BDIV : ''}${UP.wfy ? ' FY ' + UP.wfy : ''}`);
+          if ($('#wfy')) $('#wfy').onchange = () => { UP.wfy = $('#wfy').value; el2(); };
+          if ($('#wdet')) $('#wdet').onchange = () => { UP.wdet = $('#wdet').value; el2(); };
+          $('#wxl').onclick = (e) => A.busy(e.target, () => { const r = R(); const det = { key: 'wtsdet', name: 'Work orders', title: 'Work orders with payment', unit: '₹ in Lakh', widths: [16, 14, 13, 11, 28, 50, 12, 12, 12],
+            head: [[c('Work type'), c('Contract No.'), c('DI No.'), c('Date'), c('Firm'), c('Name of work'), c('Work order'), c('Paid'), c('Balance')]],
+            rows: r.wos.filter((w) => !BDIV || (WDIVR[w.division_id] || w.division_id) === BDIV).map((w) => { const pd = r.paidBy[w.contract] || 0, v = num(w.value) / 1e5; return [c(WTN[w.wtype || 'other'] + (String(w.wtype).startsWith('car_') ? ' (carriage)' : ''), 't', 'l'), c(w.contract, 't'), c(w.di_no || '', 't'), c(w.wo_date ? fd(w.wo_date) : '', 't'), c(w.vendor || '', 't', 'l'), c(w.descr || '', 't', 'l'), c(v, '2'), c(pd, '2'), c(v - pd, '2')]; }) };
+            return excel(D, null, [...SS(), det], nm()); });
+          $('#wpr').onclick = () => A.print(`<div class="bud-doc">${SS().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
+          $('#wpdf').onclick = (e) => A.busy(e.target, () => { const S = SS(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm() + '.pdf', S.map((s) => s.widths.length)); });
+          const saveWO = async (rows) => { for (let i = 0; i < rows.length; i += 200) await DB.upsert('work_orders', rows.slice(i, i + 200), 'contract'); };
+          if ($('#wup')) $('#wup').onchange = (e) => A.busy(null, async () => {
+            const files = [...e.target.files]; e.target.value = ''; let list = [];
+            for (const f of files) list.push(...(/\.pdf$/i.test(f.name) ? await woFromPdf(f) : await woFromExcel(f)).map((x) => ({ ...x, src: f.name })));
+            if (!list.length) throw new Error('No work found (Contract No. / DI No. not found)');
+            const mine = isDiv ? WDIVR[A.profile.division_id] : null;
+            const rows = list.map((x) => { const d = x.div || mine || BDIV || null; const { div: _d, ...r } = x; void _d; return { ...r, division_id: d ? WDIV[d] || null : null }; }).filter((r) => !mine || r.division_id === A.profile.division_id || !r.division_id).map((r) => (mine && !r.division_id ? { ...r, division_id: A.profile.division_id } : r));
+            await saveWO(rows);
+            const cnt = {}; rows.forEach((r) => { cnt[r.wtype] = (cnt[r.wtype] || 0) + 1; });
+            UP.wmsg = `${rows.length} work orders saved · ${Object.entries(cnt).map(([k, n]) => `${String(k).startsWith('car_') ? 'Carriage ' : ''}${WTN[k] || k}: ${n}`).join(' · ')}${rows.some((r) => !r.division_id) ? ` · division not found: ${rows.filter((r) => !r.division_id).length}` : ''}`;
+            A.toast('DI list saved'); A.route(); });
+          $$('[data-wtt]').forEach((s) => { s.onchange = () => A.busy(null, async () => { await DB.update('work_orders', { wtype: s.value }, { contract: s.dataset.wtt }); const w = WO.find((x) => x.contract === s.dataset.wtt); if (w) w.wtype = s.value; A.toast('Saved'); el2(); }); });
+          $$('[data-wun]').forEach((s) => { s.onchange = () => { if (!s.value) return; A.busy(null, async () => { const u = R().un.find((x) => x.contract === s.dataset.wun); const r = { contract: u.contract, di_no: u.di || null, vendor: u.vendor, wtype: s.value, value: 0, division_id: u.div ? WDIV[u.div] : (isDiv ? A.profile.division_id : null), src: 'from payment' };
+            await saveWO([r]); WO.push(r); A.toast('Saved'); el2(); }); }; });
         }
         if (tab === 'dtr' || tab === 'dtn') {
           $$('[data-dfy]').forEach((s) => { s.onchange = () => { const R = dtrCompute(D); const f = R.FYS.slice(); f[Number(s.dataset.dfy)] = s.value; D.dtr.fys = f; saveDtr().catch(A.fail); el2(); }; });
@@ -6119,6 +6246,7 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
       if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
       if ($('#bver')) $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
       if (['upload', 'exp', 'recv'].includes(tab)) await erpLoad();
+      let WO = null; if (tab === 'wts') { await erpLoad(); WO = await DB.all('work_orders').catch(() => null); }
       if (tab === 'dtr' || tab === 'dtn') { erpCfg(); await dtLoad(); try { const s = A.M.set && A.M.set.dtr_data; if (s) { const v = JSON.parse(s); D.dtr = { unec: { ...D.dtr.unec, ...(v.unec || {}) }, bp: { ...D.dtr.bp, ...(v.bp || {}) }, fys: v.fys || D.dtr.fys || null }; } } catch (e) {} }
       const saveDtr = async () => { const v = JSON.stringify(D.dtr); await DB.upsert('settings', [{ key: 'dtr_data', value: v }], 'key'); if (A.M.set) A.M.set.dtr_data = v; };
       el2();
