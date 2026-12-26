@@ -4689,7 +4689,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     for (let r = h + 1; r < aoa.length; r++) {
       const row = aoa[r] || []; const pc = String(row[c.pc] ?? '').trim(); if (!pc) continue;
       const key = [row[c.fi], row[c.pd], row[c.vc], row[c.bill]].map((x) => String(x ?? '').trim()).join('|'); if (seen.has(key)) continue; seen.add(key);
-      const inv = iso(row[c.inv]) || null, pay = iso(row[c.pay]) || null; const d = inv || pay; if (d) { if (!first || d < first) first = d; if (!last || d > last) last = d; }
+      const inv = iso(row[c.inv]) || null, pay = iso(row[c.pay]) || null; const d = pay || inv;   // file period by payment posting date if (d) { if (!first || d < first) first = d; if (!last || d > last) last = d; }
       rows.push({ key, fund: String(row[c.fund] ?? '').trim(), pc, vendor: String(row[c.v] ?? '').trim(), bill: String(row[c.bill] ?? '').trim(), inv, pay, base: num(row[c.base]), tax: num(row[c.tax]), net: num(row[c.net]), paid: num(row[c.paid]), src });
     }
     return { rows, first, last };
@@ -5488,6 +5488,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const q = (t, o) => DB.all(t, { ...o, eq: { del: false } }).catch(() => DB.all(t, o).catch(() => []));
     const [m1, m2, l] = await Promise.all([q('erp_material', { gte: { d: f1 }, lte: { d: t1 } }), q('erp_material', { gte: { d: from }, lte: { d: to } }), q('erp_labour', {})]);
       ERP.cache = { key, m: [...m1, ...m2], l };
+      // period of payment files = payment posting dates (files saved before this used invoice dates)
+      if (A.isAdmin()) { const fix = []; ERP.files.filter((f) => f.kind === 'labour').forEach((f) => { const ds = l.filter((r) => r.file_id === f.id).map((r) => r.pay || r.inv).filter(Boolean).sort(); if (ds.length && (ds[0] !== f.d1 || ds[ds.length - 1] !== f.d2)) { f.d1 = ds[0]; f.d2 = ds[ds.length - 1]; fix.push(f); } });
+        if (fix.length) Promise.all(fix.map((f) => DB.update('erp_files', { d1: f.d1, d2: f.d2 }, { id: f.id }))).catch(() => {}); }
     }
   }
   const fyL = (d) => 'FY ' + A.erp.fyOf(d);
