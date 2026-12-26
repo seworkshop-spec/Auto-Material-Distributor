@@ -5750,9 +5750,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           value: ca >= 0 ? num(String(r[ca]).replace(/,/g, '')) : 0, order_no: co >= 0 ? String(r[co] ?? '').trim() : null, wo_date: typeof dt === 'number' ? new Date(Math.round((dt - 25569) * 864e5)).toISOString().slice(0, 10) : A.erp.iso(dt) || null }); }); });
     return out;
   }
-  function wtsCompute(WO, L, C, div, fy) {
-    const X = A.erp; const amt = (r) => num(r[C.pay.amt] ?? r.tax) / 1e5;
-    const wos = WO.filter((w) => (!fy || !w.wo_date || X.fyOf(w.wo_date) === fy));
+  const firmKey = (s) => String(s || '').toLowerCase().replace(/^\s*m\s*\/\s*s\.?\s*/, '').replace(/[^a-z0-9]/g, '');
+  function wtsCompute(WO, L, C, div, fy, o = {}) {
+    const X = A.erp; const amt = (r) => num(r[C.pay.amt] ?? r.tax) / 1e5; const fk = o.firm || '';
+    const pd = (r) => (C.pay.date === 'pay' ? r.pay || r.inv : r.inv || r.pay);
+    const wos = WO.filter((w) => (!fy || !w.wo_date || X.fyOf(w.wo_date) === fy) && (!fk || firmKey(w.vendor) === fk) && (!o.from || !w.wo_date || w.wo_date >= o.from) && (!o.to || !w.wo_date || w.wo_date <= o.to));
+    L = L.filter((r) => (!o.pfrom || (pd(r) || '') >= o.pfrom) && (!o.pto || (pd(r) || '9') <= o.pto) && (!fk || firmKey(r.vendor) === fk));
     const byCt = {}; wos.forEach((w) => { byCt[w.contract] = w; });
     const pays = L.filter((r) => r.contract && byCt[r.contract]);
     const dv = (w) => WDIVR[w.division_id] || w.division_id;
@@ -5765,7 +5768,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const un = {}; L.filter((r) => r.contract && !byCt[r.contract] && !WO.some((w) => w.contract === r.contract)).forEach((r) => { const d = X.pcDiv(C, r.pc); if (div && d !== div) return; const u = (un[r.contract] = un[r.contract] || { contract: r.contract, vendor: r.vendor, div: d, n: 0, p: 0, di: r.di_no }); u.n++; u.p += amt(r); });
     return { T, wos, paidBy, un: Object.values(un).sort((a, b) => b.p - a.p) };
   }
-  function wtsSheets(R, div, fy, mode) {
+  function wtsSheets(R, div, fy, mode, o = {}) {
     const X = A.erp; const DV = div ? X.DIVS.filter(([d]) => d === div) : X.DIVS;
     const H = (t, rs, cs, k) => c(t, 't', k || 'h', cs || 1, rs || 1);
     const head = [[H('Division', 3), H('Repairing', 1, 2), H('Replacement', 1, 2), H('Carriage', 1, 8), H('Oil reclamation', 1, 2), ...(R.hasOther ? [H('Other', 1, 2)] : []), H('Total', 1, 2)],
@@ -5781,7 +5784,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const h2 = [[H('Division', 2), H('Repairing', 1, 2), H('Replacement', 1, 2), H('Carriage · Transformers', 1, 2), H('Carriage · Material', 1, 2), H('Carriage · Oil', 1, 2), H('Carriage total', 1, 2), H('Oil reclamation', 1, 2), ...(R.hasOther ? [H('Other', 1, 2)] : []), H('Total', 1, 2)],
       keys.flatMap(() => [H('No.'), H('₹ Lakh')])];
     void head;
-    return { key: 'wts' + mode, name: mode === 'p' ? 'Payment made' : 'Work orders', title: `${mode === 'p' ? 'Payment made against work orders' : 'Work Type Wise Summary · work orders'}${fy ? ' · FY ' + fy : ''}`, unit: '₹ in Lakh', widths: [24, ...keys.flatMap(() => [7, 11])], head: h2, rows,
+    return { key: 'wts' + mode, name: mode === 'p' ? 'Payment made' : 'Work orders', title: `${mode === 'p' ? 'Payment made against work orders' : 'Work Type Wise Summary · work orders'}${fy ? ' · FY ' + fy : ''}${o.firm ? ' · ' + ((R.wos[0] || {}).vendor || '') : ''}${o.from || o.to ? ' · work orders ' + (o.from ? fd(o.from) : '…') + ' to ' + (o.to ? fd(o.to) : '…') : ''}${mode === 'p' && (o.pfrom || o.pto) ? ' · paid ' + (o.pfrom ? fd(o.pfrom) : '…') + ' to ' + (o.pto ? fd(o.pto) : '…') : ''}`, unit: '₹ in Lakh', widths: [24, ...keys.flatMap(() => [7, 11])], head: h2, rows,
       notes: mode === 'p' ? ['No. = work orders with payment. ₹ Lakh = payment (as set in Expenditure: amount column) against the contract numbers of the DI list.'] : ['From the DI list: work order value and number of work orders (contracts).'] };
   }
 
@@ -6069,18 +6072,21 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
           if (!WO) return '<div class="panel">Run update_v15.sql in Supabase</div>';
           const X = A.erp; const C = erpCfg(); const fys = [...new Set(WO.map((w) => w.wo_date && X.fyOf(w.wo_date)).filter(Boolean))].sort().reverse();
           if (UP.wfy == null) UP.wfy = fys[0] || '';
-          const R = wtsCompute(WO, ERP.cache.l, C, BDIV, UP.wfy); R.hasOther = R.wos.some((w) => (w.wtype || 'other') === 'other');
+          const WOPT = { firm: UP.wfirm || '', from: UP.wfrom || '', to: UP.wto || '', pfrom: UP.wpfrom || '', pto: UP.wpto || '' }; const R = wtsCompute(WO, ERP.cache.l, C, BDIV, UP.wfy, WOPT); R.hasOther = R.wos.some((w) => (w.wtype || 'other') === 'other');
           const canW = admin || isDiv; const mineDiv = isDiv ? A.profile.division_id : null;
-          const S1 = wtsSheets(R, BDIV, UP.wfy, 'w'), S2 = wtsSheets(R, BDIV, UP.wfy, 'p');
+          const S1 = wtsSheets(R, BDIV, UP.wfy, 'w', WOPT), S2 = wtsSheets(R, BDIV, UP.wfy, 'p', WOPT);
           const det = UP.wdet || BDIV || ''; const dws = R.wos.filter((w) => !det || (WDIVR[w.division_id] || w.division_id) === det).sort((a, b) => (a.wtype || '').localeCompare(b.wtype || '') || String(a.wo_date).localeCompare(String(b.wo_date)));
           const tsel = (w) => `<select class="sel" data-wtt="${esc(w.contract)}" ${canW && (!mineDiv || w.division_id === mineDiv) ? '' : 'disabled'}>${WT.map(([k, t]) => `<option value="${k}" ${k === (w.wtype || 'other') ? 'selected' : ''}>${k.startsWith('car_') ? 'Carriage · ' : ''}${t}</option>`).join('')}</select>`;
           return `<div class="panel"><div class="row" style="align-items:flex-end">${divF()}
               <label class="f">FY of work order<select class="sel" id="wfy"><option value="">All</option>${fys.map((f) => `<option ${f === UP.wfy ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+              <label class="f">Firm<select class="sel" id="wfirm" style="max-width:260px"><option value="">All firms</option>${(() => { const m = {}; WO.filter((w) => !BDIV || (WDIVR[w.division_id] || w.division_id) === BDIV).forEach((w) => { const k = firmKey(w.vendor); if (k && !m[k]) m[k] = w.vendor; }); return Object.entries(m).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${k}" ${k === UP.wfirm ? 'selected' : ''}>${esc(n)}</option>`).join(''); })()}</select></label>
+              <label class="f">Work order from<input class="inp" type="date" id="wfrom" value="${UP.wfrom || ''}"></label><label class="f">To<input class="inp" type="date" id="wto" value="${UP.wto || ''}"></label>
+              <label class="f">Payment from<input class="inp" type="date" id="wpfrom" value="${UP.wpfrom || ''}"></label><label class="f">To<input class="inp" type="date" id="wpto" value="${UP.wpto || ''}"></label>
               <label class="f">DI list<div class="inp" style="font-weight:700">${WO.length} work orders</div></label>
               ${canW ? '<label class="btn" style="cursor:pointer;align-self:flex-end">Upload DI list (PDF / Excel)<input type="file" id="wup" accept=".pdf,.xlsx,.xls" multiple hidden></label>' : ''}
               <button class="btn pri" id="wxl" style="align-self:flex-end">Excel</button><button class="btn" id="wpr" style="align-self:flex-end">Print</button><button class="btn" id="wpdf" style="align-self:flex-end">PDF</button></div></div>
             ${UP.wmsg ? `<div class="panel" style="border-color:#2e7d62"><div class="ph">DI list uploaded</div>${UP.wmsg}</div>` : ''}
-            ${(() => { const L = ERP.cache.l || []; const no = L.filter((r) => !r.contract).length; return !L.length ? '<div class="panel" style="border:2px solid #c92a2a;color:#9a1b0b;font-weight:800">No payment data uploaded (Upload data → ZFI_INVOICE VENDOR PAYMENT DATA)</div>' : no ? `<div class="panel" style="border:2px solid #c92a2a;color:#9a1b0b;font-weight:800">${no} of ${L.length} payment bills have no Contract No. — upload the ZFI_INVOICE payment files again (Upload data). Run update_v15.sql first if not done.</div>` : ''; })()}
+            ${(() => { const L = ERP.cache.l || []; const no = L.filter((r) => !r.contract).length; return !L.length ? '<div class="panel" style="border:2px solid #c92a2a;color:#9a1b0b;font-weight:800">No payment data uploaded (Upload data → ZFI_INVOICE VENDOR PAYMENT DATA)</div>' : no > L.length / 2 ? `<div class="panel" style="border:2px solid #c92a2a;color:#9a1b0b;font-weight:800">${no} of ${L.length} payment bills have no Contract No. — upload the ZFI_INVOICE payment files again (Upload data). Run update_v15.sql first if not done.</div>` : ''; })()}
             <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1300px">${sheetHTML(S1, D)}<div style="height:24px"></div>${sheetHTML(S2, D)}</div></div>
             <div class="panel"><div class="row" style="align-items:flex-end"><div class="ph" style="margin:0">Work orders</div><label class="f">Division<select class="sel" id="wdet"><option value="">All</option>${X.DIVS.map(([d, n]) => `<option value="${d}" ${d === det ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
               <div class="tw" style="margin-top:10px;max-height:70vh"><table class="t"><thead><tr><th>Work type</th><th>Contract No.</th><th>DI No.</th><th>Date</th><th>Firm</th><th>Name of work</th><th>Work order (₹ lakh)</th><th>Paid (₹ lakh)</th><th>Balance (₹ lakh)</th></tr></thead><tbody>
@@ -6188,11 +6194,12 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
         }
         if (tab === 'wts' && WO) {
           const X = A.erp; const C = erpCfg();
-          const R = () => { const r = wtsCompute(WO, ERP.cache.l, C, BDIV, UP.wfy); r.hasOther = r.wos.some((w) => (w.wtype || 'other') === 'other'); return r; };
-          const SS = () => { const r = R(); return [wtsSheets(r, BDIV, UP.wfy, 'w'), wtsSheets(r, BDIV, UP.wfy, 'p')]; };
+          const R = () => { const r = wtsCompute(WO, ERP.cache.l, C, BDIV, UP.wfy, { firm: UP.wfirm || '', from: UP.wfrom || '', to: UP.wto || '', pfrom: UP.wpfrom || '', pto: UP.wpto || '' }); r.hasOther = r.wos.some((w) => (w.wtype || 'other') === 'other'); return r; };
+          const SS = () => { const r = R(); const o = { firm: UP.wfirm || '', from: UP.wfrom || '', to: UP.wto || '', pfrom: UP.wpfrom || '', pto: UP.wpto || '' }; return [wtsSheets(r, BDIV, UP.wfy, 'w', o), wtsSheets(r, BDIV, UP.wfy, 'p', o)]; };
           const nm = () => A.safeName(`Work Type Wise Summary${BDIV ? ' ' + BDIV : ''}${UP.wfy ? ' FY ' + UP.wfy : ''}`);
           if ($('#wfy')) $('#wfy').onchange = () => { UP.wfy = $('#wfy').value; el2(); };
           if ($('#wdet')) $('#wdet').onchange = () => { UP.wdet = $('#wdet').value; el2(); };
+          [['wfirm', 'wfirm'], ['wfrom', 'wfrom'], ['wto', 'wto'], ['wpfrom', 'wpfrom'], ['wpto', 'wpto']].forEach(([id, k]) => { if ($('#' + id)) $('#' + id).onchange = () => { UP[k] = $('#' + id).value; el2(); }; });
           $('#wxl').onclick = (e) => A.busy(e.target, () => { const r = R(); const det = { key: 'wtsdet', name: 'Work orders', title: 'Work orders with payment', unit: '₹ in Lakh', widths: [16, 14, 13, 11, 28, 50, 12, 12, 12],
             head: [[c('Work type'), c('Contract No.'), c('DI No.'), c('Date'), c('Firm'), c('Name of work'), c('Work order'), c('Paid'), c('Balance')]],
             rows: r.wos.filter((w) => !BDIV || (WDIVR[w.division_id] || w.division_id) === BDIV).map((w) => { const pd = r.paidBy[w.contract] || 0, v = num(w.value) / 1e5; return [c(WTN[w.wtype || 'other'] + (String(w.wtype).startsWith('car_') ? ' (carriage)' : ''), 't', 'l'), c(w.contract, 't'), c(w.di_no || '', 't'), c(w.wo_date ? fd(w.wo_date) : '', 't'), c(w.vendor || '', 't', 'l'), c(w.descr || '', 't', 'l'), c(v, '2'), c(pd, '2'), c(v - pd, '2')]; }) };
