@@ -956,7 +956,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       weekly_stock: ['week_date', 'division_id', 'material_id'], oil_daily: ['date', 'workshop_id'],
       consumption: ['id'], inspection_reports: ['id'], ir_items: ['id'], distributions: ['id'], distribution_lines: ['id'],
       group_std: ['grp', 'kva'], ws_allotments: ['id'], tf_repairs: ['date', 'division_id', 'workshop_id', 'kva'], letters: ['id'],
-      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'], erp_material: ['id'], erp_labour: ['key'], erp_files: ['id'],
+      dtc_counts: ['date', 'division_id', 'workshop_id', 'kva'], ws_stock: ['week_date', 'division_id', 'workshop_id', 'material_id'], store_receipts: ['distribution_id', 'store'], oil_recovery: ['id'], oil_balance: ['id'], tf_period: ['from_date', 'to_date', 'division_id', 'workshop_id', 'kva'], budgets: ['id'], erp_material: ['id'], erp_labour: ['key'], erp_files: ['id'], ws_repairs: ['fy', 'workshop_id', 'kva'],
     };
     let S = null;
     try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
@@ -974,7 +974,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['consumption', 'inspection_reports', 'ir_items', 'distributions', 'distribution_lines'].forEach((t) => { S[t] = []; });
     }
     if (!S.group_std) S.group_std = JSON.parse(JSON.stringify(window.SEED.group_std || []));
-    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets', 'erp_material', 'erp_labour', 'erp_files'].forEach((t) => { S[t] = S[t] || []; });
+    ['ws_allotments', 'tf_repairs', 'letters', 'dtc_counts', 'ws_stock', 'store_receipts', 'oil_recovery', 'oil_balance', 'tf_period', 'budgets', 'erp_material', 'erp_labour', 'erp_files', 'ws_repairs'].forEach((t) => { S[t] = S[t] || []; });
     (S.materials || []).forEach((m) => { const sm = (window.SEED.materials || []).find((x) => x.id === m.id); if (sm && m.std_after == null) { m.std_per_dt = sm.std_per_dt; m.std_after = sm.std_after; m.dts_per_day = sm.dts_per_day; } });
     (S.workshops || []).forEach((w) => { const sw = (window.SEED.workshops || []).find((x) => x.id === w.id); if (sw && w.alloc_pct == null) w.alloc_pct = sw.alloc_pct; });
     const FILES = {};
@@ -1112,6 +1112,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     oildaily: '<path d="M7 3h10v4H7zM5 7h14v14H5z"/><path d="M9 12h6M9 16h6"/>',
     consumption: '<path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/>',
     import: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    erpup: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>',
+    wsrep: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
     myusers: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
     masters: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   };
@@ -1122,13 +1124,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     pages: {}, M: {}, user: null, profile: { role: 'viewer' },
     nav: [
       ['dashboard', 'Dashboard'], ['ir', 'Inspection Report'], ['distribute', 'Material distribution'], ['oil', 'Oil distribution'],
-      ['register', 'Allotment & DI'], ['mydi', 'DI receive register'], ['wsalloc', 'Workshop allotment'], ['wsstock', 'Workshop stock'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
-      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['budget', 'Budget'], ['myusers', 'Users'], ['masters', 'Masters & settings'],
+      ['register', 'Allotment & DI'], ['mydi', 'DI receive register'], ['wsalloc', 'Workshop allotment'], ['wsstock', 'Workshop stock'], ['wsrep', 'Workshop repairs'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
+      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['erpup', 'Upload data'], ['budget', 'Budget'], ['myusers', 'Users'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
-      admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'budget', 'masters'],
+      admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'erpup', 'budget', 'masters'],
       semm: ['register', 'stock'],
-      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'letters', 'myusers'],
+      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'myusers'],
       workshop: ['myws', 'tf', 'oildaily'],
       viewer: ['dashboard', 'stock', 'oildaily', 'audit', 'budget'],
     },
@@ -1594,7 +1596,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const A = window.App, E = A.E, DB = A.DB;
   const { $, $$, esc, fmt, fd, today } = A;
   const P = A.pages;
-  const PUSH_SCRIPT = "/**\n * PuVVNL Workshop Distributor \u2014 Google Sheets \u2192 Supabase PUSH SYNC\n * Runs inside Google (no browser settings needed). Reads the latest tabs of the\n * weekly material sheet and the daily oil sheet and writes them to Supabase.\n *\n * ONE-TIME SETUP\n *   1. Fill the 3 values marked  >>>  below (password of the app admin login).\n *   2. Save (Ctrl+S).\n *   3. Select function  installTrigger  in the toolbar \u2192 Run \u2192 Authorize \u2192 Allow.\n *      This does a FULL sync once and then syncs every 15 minutes automatically.\n */\n\nvar CONFIG = {\n  SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',\n  SUPABASE_KEY: 'sb_publishable_USDsMXkiOfJOa-vNLC6pTw_-uFa6yBl',\n  EMAIL: 'se.workshop@puvvnl.in',          // >>> app admin login e-mail\n  PASSWORD: 'PUT-YOUR-APP-PASSWORD-HERE',  // >>> app admin login password\n  MATERIAL_SHEET_ID: '1RgMpYs9T3Co8erwdngf9m83AgWorIWRwRHGY1i4tqaE',  // >>> weekly material sheet\n  OIL_SHEET_ID: '125KiABVCKsrK4uQlQCCIxfgF2C689hY9jCAJwr-noig',        // daily oil sheet\n  MATERIAL_TABS: 6,   // latest tabs read on each run (every 15 min)\n  OIL_TABS: 35,       // latest daily tabs read on each run (covers the whole month)\n  SYNC_MONTH: '',\n  SYNC_TF_COUNTS: false, // TF repaired / DTC counts are entered in the app (true = take them from the oil sheet)     // for syncMonth(): '2026-11' = read all tabs of that month ('' = current month)\n};\n\nvar DIVS = ['VARANASI', 'PRAYAGRAJ', 'MIRZAPUR', 'AZAMGARH', 'GORAKHPUR', 'BASTI'];\n\n/* ---------------- entry points ---------------- */\nfunction installTrigger() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(15).create();\n  fullSync();\n}\nfunction syncNow() { run_(false); }\nfunction fullSync() { run_(true); }\n// read every tab of one month (CONFIG.SYNC_MONTH, or current month)\nfunction syncMonth() { run_(false, CONFIG.SYNC_MONTH || Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM')); }\n\n/* ---------------- main ---------------- */\nfunction run_(all, month) {\n  var token = login_();\n  var materials = get_(token, 'materials?select=id,name');\n  var workshops = get_(token, 'workshops?select=id,name,division_id');\n  var m = syncKind_(token, 'material', CONFIG.MATERIAL_SHEET_ID, all ? 0 : CONFIG.MATERIAL_TABS, materials, workshops, month);\n  var o = syncKind_(token, 'oil', CONFIG.OIL_SHEET_ID, all ? 0 : CONFIG.OIL_TABS, materials, workshops, month);\n  var now = new Date().toISOString();\n  post_(token, 'settings?on_conflict=key', [\n    { key: 'gs_material_last', value: now }, { key: 'gs_oil_last', value: now },\n    { key: 'gs_push_info', value: 'Material ' + m.tabs + ' tabs / ' + m.rows + ' rows \u00b7 Oil ' + o.tabs + ' tabs / ' + o.rows + ' rows' },\n  ]);\n  Logger.log('Material: ' + JSON.stringify(m) + '\\nOil: ' + JSON.stringify(o));\n}\n\nfunction syncKind_(token, kind, sheetId, n, materials, workshops, month) {\n  var ss = SpreadsheetApp.openById(sheetId);\n  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })\n    .map(function (s) { return { s: s, d: dateFromName_(s.getName()) }; });\n  if (month) list = list.filter(function (x) { return x.d && String(x.d).slice(0, 7) === month; });\n  else if (n) list = list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n);\n  var res = { tabs: 0, rows: 0, skipped: [] };\n  list.forEach(function (x) {\n    var R = kind === 'material' ? 140 : 150, C = kind === 'material' ? 52 : 46;\n    var v = x.s.getRange(1, 1, Math.min(x.s.getMaxRows(), R), Math.min(x.s.getMaxColumns(), C)).getValues();\n    var rows = kind === 'material' ? parseWeekly_(v, x.s.getName(), materials) : parseOil_(v, x.s.getName(), workshops);\n    if (kind === 'oil' && rows.length) {\n      var cn = parseCounts_(v, rows[0].date, workshops);\n      if (CONFIG.SYNC_TF_COUNTS && cn.tf.length) post_(token, 'tf_repairs?on_conflict=date,division_id,workshop_id,kva', cn.tf);\n      if (CONFIG.SYNC_TF_COUNTS && cn.dtc.length) post_(token, 'dtc_counts?on_conflict=date,division_id,workshop_id,kva', cn.dtc);\n      if (cn.rec.length) post_(token, 'oil_recovery?on_conflict=src_key', cn.rec);\n    }\n    if (!rows.length) { res.skipped.push(x.s.getName()); return; }\n    var table = kind === 'material' ? 'weekly_stock?on_conflict=week_date,division_id,material_id' : 'oil_daily?on_conflict=date,workshop_id';\n    for (var i = 0; i < rows.length; i += 500) post_(token, table, rows.slice(i, i + 500));\n    res.tabs++; res.rows += rows.length;\n  });\n  return res;\n}\n\n/* ---------------- parsers (same rules as the app) ---------------- */\nfunction num_(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }\nfunction blank_(v) { return v === '' || v === null || v === undefined; }\nfunction norm_(s) { return String(s || '').toUpperCase().replace(/[\u201c\u201d\"']/g, '').replace(/\\s+/g, ' ').trim(); }\nfunction iso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }\nfunction dateFromName_(t) {\n  if (t instanceof Date) return Utilities.formatDate(t, 'Asia/Kolkata', 'yyyy-MM-dd');\n  var m = String(t || '').match(/(\\d{1,2})\\s*[.\\/-]\\s*(\\d{1,2})\\s*[.\\/-]\\s*(\\d{2,4})/);\n  if (!m) return null;\n  var d = +m[1], mo = +m[2], y = +m[3]; if (y < 100) y += 2000;\n  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;\n  return iso_(y, mo, d);\n}\n\nfunction parseWeekly_(v, name, materials) {\n  var date = dateFromName_(name) || dateFromName_((v[0] || []).join(' ')) || dateFromName_((v[1] || []).join(' '));\n  if (!date) return [];\n  var hi = -1;\n  for (var i = 0; i < v.length; i++) { if (v[i].some(function (c) { return norm_(c) === 'VARANASI'; })) { hi = i; break; } }\n  if (hi < 0) return [];\n  var hdr = v[hi].map(norm_);\n  var nc = hdr.findIndex(function (h) { return h.indexOf('NAME OF MATERIAL') >= 0; }); if (nc < 0) nc = 1;\n  var cols = {}; DIVS.forEach(function (d) { var k = hdr.indexOf(d); if (k >= 0) cols[d] = k; });\n  var byName = {}; materials.forEach(function (m) { byName[norm_(m.name)] = m.id; });\n  var out = [];\n  for (var r = hi + 1; r < v.length; r++) {\n    var row = v[r];\n    if (typeof row[0] !== 'number' || typeof row[nc] !== 'string' || !row[nc]) continue;\n    var mid = byName[norm_(row[nc])]; if (!mid) continue;\n    Object.keys(cols).forEach(function (d) {\n      var w = row[cols[d]], s = row[cols[d] + 1];\n      if (blank_(w) && blank_(s)) return;\n      out.push({ week_date: date, division_id: d, material_id: mid, workshop_qty: num_(w), store_qty: num_(s) });\n    });\n  }\n  return out;\n}\n\nfunction parseOil_(v, name, workshops) {\n  var nameDate = /\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}/.test(name) ? dateFromName_(name) : null;\n  var cell = ((v[0] || []).join(' ').match(/Date\\s*([0-9.\\/\\-]+)/i) || [])[1];\n  var date = nameDate || dateFromName_(cell);\n  if (!date) return [];\n  var byName = {}; workshops.forEach(function (w) { byName[String(w.name).toLowerCase().trim()] = w.id; });\n  var r2 = function (x) { return Math.round(x * 1000) / 1000; };\n  var out = [];\n  v.forEach(function (r) {\n    if (typeof r[0] !== 'number' || typeof r[1] !== 'string' || !r[1]) return;\n    var wid = byName[r[1].toLowerCase().trim()]; if (!wid) return;\n    var ins = [r[2], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[12], r[13]];\n    if (ins.every(blank_)) return;\n    var of = num_(r[2]), orc = num_(r[3]), od = num_(r[4]), rw = num_(r[6]), rt = num_(r[7]), rd = num_(r[8]);\n    var uf = num_(r[10]), ur = num_(r[11]), ifr = num_(r[12]), irc = num_(r[13]);\n    var hasBal = [r[15], r[16], r[17]].some(function (x) { return typeof x === 'number'; });\n    var bf = hasBal ? num_(r[15]) : of - uf - ifr, br = hasBal ? num_(r[16]) : orc + rw + rt - ur - irc, bd = hasBal ? num_(r[17]) : od + rd;\n    out.push({ date: date, workshop_id: wid, open_fresh: of, open_reclaim: orc, open_dirty: od,\n      recd_fresh: r2(bf - (of - uf - ifr)), recd_reclaim_ws: rw, recd_reclaim_tr: rt, recd_dirty: rd,\n      used_fresh: uf, used_reclaim: ur, issue_fresh: ifr, issue_reclaim: irc,\n      reclaim_adj: r2(br - (orc + rw + rt - ur - irc)), dirty_to_reclaim: r2(od + rd - bd) });\n  });\n  return out;\n}\n\n// TF repaired / damaged received (DTC) per division & KVA, and oil recovered per damaged transformer\nfunction parseCounts_(v, date, workshops) {\n  var KV = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];\n  var out = { tf: [], dtc: [], rec: [] }; var mode = null;\n  var wsBy = {}; workshops.forEach(function (w) { wsBy[String(w.name).toLowerCase().trim()] = w; });\n  // column holding \"Name of Workshop Division\" (moves between sheets)\n  var nc = -1;\n  for (var i = 0; i < v.length && nc < 0; i++) for (var j = 15; j < Math.min(v[i].length, 34); j++) if (/NAME OF WORKSHOP DIVISION/.test(norm_(v[i][j]))) { nc = j; break; }\n  // recovery list header\n  var H = null;\n  for (var i2 = 0; i2 < v.length && !H; i2++) {\n    var row = v[i2].map(norm_); var a = row.indexOf('ACTUAL OIL RECEIVED');\n    if (a >= 0) { var f = function (re) { for (var k = 0; k < row.length; k++) if (re.test(row[k])) return k; return -1; };\n      H = { row: i2, date: f(/DATE OF DTC/), ws: f(/NAME OF WORKSHOP$/), kva: f(/CAPACITY OF TX/), place: f(/PLACE OF DAM/), ss: f(/SUBSTATION/), div: f(/^DIVISION$/), tank: f(/TANK CAPACITY/), act: a, rem: f(/COMMENT|REASON/) }; }\n  }\n  v.forEach(function (r, i) {\n    if (nc >= 0) {\n      var t = norm_(r[nc]) + ' ' + norm_(r[nc + 1]);\n      if (/TRANSFORMER REPAIRED/.test(t)) mode = 'tf';\n      else if (/NO OF DTC/.test(t)) mode = 'dtc';\n      else if (/NAME OF WORKSHOP/.test(norm_(r[nc])) && typeof r[nc + 1] === 'number') mode = null;\n      var dv = norm_(r[nc]);\n      if (mode && DIVS.indexOf(dv) >= 0) KV.forEach(function (k, j) { var c = r[nc + 1 + j]; if (typeof c === 'number') out[mode].push({ date: date, division_id: dv, workshop_id: 0, kva: k, count: Math.round(c) }); });\n    }\n    if (H && i > H.row && H.ws >= 0 && typeof r[H.act] === 'number' && String(r[H.ws] || '').trim()) {\n      var w = wsBy[String(r[H.ws]).toLowerCase().trim()]; var d = norm_(r[H.div]);\n      var dd = r[H.date]; var kd = dd instanceof Date ? iso_(dd.getFullYear(), dd.getMonth() + 1, dd.getDate()) : (dateFromName_(String(dd || '')) || date);\n      out.rec.push({ date: kd, division_id: DIVS.indexOf(d) >= 0 ? d : (w ? w.division_id : null), workshop_id: w ? w.id : null, kva: Math.round(num_(r[H.kva])) || null,\n        place: String(r[H.place] || ''), substation: String(r[H.ss] || ''), tank_l: num_(r[H.tank]), recd_l: num_(r[H.act]), remarks: H.rem >= 0 ? String(r[H.rem] || '') : '', src_key: date + '|' + (i + 1) });\n    }\n  });\n  return out;\n}\n\n/* ---------------- Supabase REST ---------------- */\nfunction login_() {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {\n    method: 'post', contentType: 'application/json', muteHttpExceptions: true,\n    headers: { apikey: CONFIG.SUPABASE_KEY },\n    payload: JSON.stringify({ email: CONFIG.EMAIL, password: CONFIG.PASSWORD }),\n  });\n  if (r.getResponseCode() !== 200) throw new Error('Supabase login failed \u2014 check EMAIL / PASSWORD in CONFIG: ' + r.getContentText());\n  return JSON.parse(r.getContentText()).access_token;\n}\nfunction headers_(token) { return { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }; }\nfunction get_(token, path) {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: headers_(token), muteHttpExceptions: true });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase read failed: ' + r.getContentText());\n  return JSON.parse(r.getContentText());\n}\nfunction post_(token, path, rows) {\n  var h = headers_(token); h.Prefer = 'resolution=merge-duplicates,return=minimal';\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, {\n    method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(rows), muteHttpExceptions: true,\n  });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase write failed (' + path + '): ' + r.getContentText());\n}\n";
+  const PUSH_SCRIPT = "/**\n * PuVVNL Workshop Distributor \u2014 Google Sheets \u2192 Supabase PUSH SYNC\n * Runs inside Google (no browser settings needed). Reads the latest tabs of the\n * weekly material sheet and the daily oil sheet and writes them to Supabase.\n *\n * ONE-TIME SETUP\n *   1. Fill the 3 values marked  >>>  below (password of the app admin login).\n *   2. Save (Ctrl+S).\n *   3. Select function  installTrigger  in the toolbar \u2192 Run \u2192 Authorize \u2192 Allow.\n *      This does a FULL sync once and then syncs every 15 minutes automatically.\n */\n\nvar CONFIG = {\n  SUPABASE_URL: 'https://bprbvdlynhxvxuxdyetm.supabase.co',\n  SUPABASE_KEY: 'sb_publishable_USDsMXkiOfJOa-vNLC6pTw_-uFa6yBl',\n  EMAIL: 'se.workshop@puvvnl.in',          // >>> app admin login e-mail\n  PASSWORD: 'PUT-YOUR-APP-PASSWORD-HERE',  // >>> app admin login password\n  MATERIAL_SHEET_ID: '1RgMpYs9T3Co8erwdngf9m83AgWorIWRwRHGY1i4tqaE',  // >>> weekly material sheet\n  OIL_SHEET_ID: '125KiABVCKsrK4uQlQCCIxfgF2C689hY9jCAJwr-noig',        // daily oil sheet\n  MATERIAL_TABS: 6,   // latest tabs read on each run (every 15 min)\n  OIL_TABS: 6,        // latest daily tabs read on each run; older dates are read when a date range is asked from the app\n  SYNC_MONTH: '',\n  SYNC_TF_COUNTS: false, // TF repaired / DTC counts are entered in the app (true = take them from the oil sheet)     // for syncMonth(): '2026-11' = read all tabs of that month ('' = current month)\n};\n\nvar DIVS = ['VARANASI', 'PRAYAGRAJ', 'MIRZAPUR', 'AZAMGARH', 'GORAKHPUR', 'BASTI'];\n\n/* ---------------- entry points ---------------- */\nfunction installTrigger() {\n  ScriptApp.getProjectTriggers().forEach(function (t) {\n    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);\n  });\n  ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(15).create();\n  fullSync();\n}\nfunction syncNow() { run_(false); }\nfunction fullSync() { run_(true); }\n// read every tab of one month (CONFIG.SYNC_MONTH, or current month)\nfunction syncMonth() { run_(false, CONFIG.SYNC_MONTH || Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM')); }\n\n/* ---------------- main ---------------- */\nfunction run_(all, month) {\n  var token = login_();\n  var materials = get_(token, 'materials?select=id,name');\n  var workshops = get_(token, 'workshops?select=id,name,division_id');\n  // date range asked from the app (Masters & settings / Dashboard): read those tabs once\n  var range = null;\n  if (!all && !month) { try { var q = get_(token, 'settings?key=eq.gs_sync_req&select=value'); if (q.length && q[0].value) { var j = JSON.parse(q[0].value); if (j.from && j.to) range = j; } } catch (e) {} }\n  var m = syncKind_(token, 'material', CONFIG.MATERIAL_SHEET_ID, all ? 0 : CONFIG.MATERIAL_TABS, materials, workshops, month, range);\n  var o = syncKind_(token, 'oil', CONFIG.OIL_SHEET_ID, all ? 0 : CONFIG.OIL_TABS, materials, workshops, month, range);\n  var now = new Date().toISOString();\n  if (range) post_(token, 'settings?on_conflict=key', [{ key: 'gs_sync_req', value: '' }, { key: 'gs_sync_done', value: JSON.stringify({ from: range.from, to: range.to, at: now, tabs: m.tabs + o.tabs }) }]);\n  post_(token, 'settings?on_conflict=key', [\n    { key: 'gs_material_last', value: now }, { key: 'gs_oil_last', value: now },\n    { key: 'gs_push_info', value: 'Material ' + m.tabs + ' tabs / ' + m.rows + ' rows \u00b7 Oil ' + o.tabs + ' tabs / ' + o.rows + ' rows' },\n  ]);\n  Logger.log('Material: ' + JSON.stringify(m) + '\\nOil: ' + JSON.stringify(o));\n}\n\nfunction syncKind_(token, kind, sheetId, n, materials, workshops, month, range) {\n  var ss = SpreadsheetApp.openById(sheetId);\n  var list = ss.getSheets().filter(function (s) { return !s.isSheetHidden(); })\n    .map(function (s) { return { s: s, d: dateFromName_(s.getName()) }; });\n  if (month) list = list.filter(function (x) { return x.d && String(x.d).slice(0, 7) === month; });\n  else if (range) list = list.filter(function (x) { return x.d && x.d >= range.from && x.d <= range.to; })\n    .concat(n ? list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n).filter(function (x) { return x.d < range.from || x.d > range.to; }) : []);\n  else if (n) list = list.filter(function (x) { return x.d; }).sort(function (a, b) { return a.d < b.d ? 1 : -1; }).slice(0, n);\n  var res = { tabs: 0, rows: 0, skipped: [] };\n  list.forEach(function (x) {\n    var R = kind === 'material' ? 140 : 150, C = kind === 'material' ? 52 : 46;\n    var v = x.s.getRange(1, 1, Math.min(x.s.getMaxRows(), R), Math.min(x.s.getMaxColumns(), C)).getValues();\n    var rows = kind === 'material' ? parseWeekly_(v, x.s.getName(), materials) : parseOil_(v, x.s.getName(), workshops);\n    if (kind === 'oil' && rows.length) {\n      var cn = parseCounts_(v, rows[0].date, workshops);\n      if (CONFIG.SYNC_TF_COUNTS && cn.tf.length) post_(token, 'tf_repairs?on_conflict=date,division_id,workshop_id,kva', cn.tf);\n      if (CONFIG.SYNC_TF_COUNTS && cn.dtc.length) post_(token, 'dtc_counts?on_conflict=date,division_id,workshop_id,kva', cn.dtc);\n      if (cn.rec.length) post_(token, 'oil_recovery?on_conflict=src_key', cn.rec);\n    }\n    if (!rows.length) { res.skipped.push(x.s.getName()); return; }\n    var table = kind === 'material' ? 'weekly_stock?on_conflict=week_date,division_id,material_id' : 'oil_daily?on_conflict=date,workshop_id';\n    for (var i = 0; i < rows.length; i += 500) post_(token, table, rows.slice(i, i + 500));\n    res.tabs++; res.rows += rows.length;\n  });\n  return res;\n}\n\n/* ---------------- parsers (same rules as the app) ---------------- */\nfunction num_(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }\nfunction blank_(v) { return v === '' || v === null || v === undefined; }\nfunction norm_(s) { return String(s || '').toUpperCase().replace(/[\u201c\u201d\"']/g, '').replace(/\\s+/g, ' ').trim(); }\nfunction iso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }\nfunction dateFromName_(t) {\n  if (t instanceof Date) return Utilities.formatDate(t, 'Asia/Kolkata', 'yyyy-MM-dd');\n  var m = String(t || '').match(/(\\d{1,2})\\s*[.\\/-]\\s*(\\d{1,2})\\s*[.\\/-]\\s*(\\d{2,4})/);\n  if (!m) return null;\n  var d = +m[1], mo = +m[2], y = +m[3]; if (y < 100) y += 2000;\n  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;\n  return iso_(y, mo, d);\n}\n\nfunction parseWeekly_(v, name, materials) {\n  var date = dateFromName_(name) || dateFromName_((v[0] || []).join(' ')) || dateFromName_((v[1] || []).join(' '));\n  if (!date) return [];\n  var hi = -1;\n  for (var i = 0; i < v.length; i++) { if (v[i].some(function (c) { return norm_(c) === 'VARANASI'; })) { hi = i; break; } }\n  if (hi < 0) return [];\n  var hdr = v[hi].map(norm_);\n  var nc = hdr.findIndex(function (h) { return h.indexOf('NAME OF MATERIAL') >= 0; }); if (nc < 0) nc = 1;\n  var cols = {}; DIVS.forEach(function (d) { var k = hdr.indexOf(d); if (k >= 0) cols[d] = k; });\n  var byName = {}; materials.forEach(function (m) { byName[norm_(m.name)] = m.id; });\n  var out = [];\n  for (var r = hi + 1; r < v.length; r++) {\n    var row = v[r];\n    if (typeof row[0] !== 'number' || typeof row[nc] !== 'string' || !row[nc]) continue;\n    var mid = byName[norm_(row[nc])]; if (!mid) continue;\n    Object.keys(cols).forEach(function (d) {\n      var w = row[cols[d]], s = row[cols[d] + 1];\n      if (blank_(w) && blank_(s)) return;\n      out.push({ week_date: date, division_id: d, material_id: mid, workshop_qty: num_(w), store_qty: num_(s) });\n    });\n  }\n  return out;\n}\n\nfunction parseOil_(v, name, workshops) {\n  var nameDate = /\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}/.test(name) ? dateFromName_(name) : null;\n  var cell = ((v[0] || []).join(' ').match(/Date\\s*([0-9.\\/\\-]+)/i) || [])[1];\n  var date = nameDate || dateFromName_(cell);\n  if (!date) return [];\n  var byName = {}; workshops.forEach(function (w) { byName[String(w.name).toLowerCase().trim()] = w.id; });\n  var r2 = function (x) { return Math.round(x * 1000) / 1000; };\n  var out = [];\n  v.forEach(function (r) {\n    if (typeof r[0] !== 'number' || typeof r[1] !== 'string' || !r[1]) return;\n    var wid = byName[r[1].toLowerCase().trim()]; if (!wid) return;\n    var ins = [r[2], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[12], r[13]];\n    if (ins.every(blank_)) return;\n    var of = num_(r[2]), orc = num_(r[3]), od = num_(r[4]), rw = num_(r[6]), rt = num_(r[7]), rd = num_(r[8]);\n    var uf = num_(r[10]), ur = num_(r[11]), ifr = num_(r[12]), irc = num_(r[13]);\n    var hasBal = [r[15], r[16], r[17]].some(function (x) { return typeof x === 'number'; });\n    var bf = hasBal ? num_(r[15]) : of - uf - ifr, br = hasBal ? num_(r[16]) : orc + rw + rt - ur - irc, bd = hasBal ? num_(r[17]) : od + rd;\n    out.push({ date: date, workshop_id: wid, open_fresh: of, open_reclaim: orc, open_dirty: od,\n      recd_fresh: r2(bf - (of - uf - ifr)), recd_reclaim_ws: rw, recd_reclaim_tr: rt, recd_dirty: rd,\n      used_fresh: uf, used_reclaim: ur, issue_fresh: ifr, issue_reclaim: irc,\n      reclaim_adj: r2(br - (orc + rw + rt - ur - irc)), dirty_to_reclaim: r2(od + rd - bd) });\n  });\n  return out;\n}\n\n// TF repaired / damaged received (DTC) per division & KVA, and oil recovered per damaged transformer\nfunction parseCounts_(v, date, workshops) {\n  var KV = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];\n  var out = { tf: [], dtc: [], rec: [] }; var mode = null;\n  var wsBy = {}; workshops.forEach(function (w) { wsBy[String(w.name).toLowerCase().trim()] = w; });\n  // column holding \"Name of Workshop Division\" (moves between sheets)\n  var nc = -1;\n  for (var i = 0; i < v.length && nc < 0; i++) for (var j = 15; j < Math.min(v[i].length, 34); j++) if (/NAME OF WORKSHOP DIVISION/.test(norm_(v[i][j]))) { nc = j; break; }\n  // recovery list header\n  var H = null;\n  for (var i2 = 0; i2 < v.length && !H; i2++) {\n    var row = v[i2].map(norm_); var a = row.indexOf('ACTUAL OIL RECEIVED');\n    if (a >= 0) { var f = function (re) { for (var k = 0; k < row.length; k++) if (re.test(row[k])) return k; return -1; };\n      H = { row: i2, date: f(/DATE OF DTC/), ws: f(/NAME OF WORKSHOP$/), kva: f(/CAPACITY OF TX/), place: f(/PLACE OF DAM/), ss: f(/SUBSTATION/), div: f(/^DIVISION$/), tank: f(/TANK CAPACITY/), act: a, rem: f(/COMMENT|REASON/) }; }\n  }\n  v.forEach(function (r, i) {\n    if (nc >= 0) {\n      var t = norm_(r[nc]) + ' ' + norm_(r[nc + 1]);\n      if (/TRANSFORMER REPAIRED/.test(t)) mode = 'tf';\n      else if (/NO OF DTC/.test(t)) mode = 'dtc';\n      else if (/NAME OF WORKSHOP/.test(norm_(r[nc])) && typeof r[nc + 1] === 'number') mode = null;\n      var dv = norm_(r[nc]);\n      if (mode && DIVS.indexOf(dv) >= 0) KV.forEach(function (k, j) { var c = r[nc + 1 + j]; if (typeof c === 'number') out[mode].push({ date: date, division_id: dv, workshop_id: 0, kva: k, count: Math.round(c) }); });\n    }\n    if (H && i > H.row && H.ws >= 0 && typeof r[H.act] === 'number' && String(r[H.ws] || '').trim()) {\n      var w = wsBy[String(r[H.ws]).toLowerCase().trim()]; var d = norm_(r[H.div]);\n      var dd = r[H.date]; var kd = dd instanceof Date ? iso_(dd.getFullYear(), dd.getMonth() + 1, dd.getDate()) : (dateFromName_(String(dd || '')) || date);\n      out.rec.push({ date: kd, division_id: DIVS.indexOf(d) >= 0 ? d : (w ? w.division_id : null), workshop_id: w ? w.id : null, kva: Math.round(num_(r[H.kva])) || null,\n        place: String(r[H.place] || ''), substation: String(r[H.ss] || ''), tank_l: num_(r[H.tank]), recd_l: num_(r[H.act]), remarks: H.rem >= 0 ? String(r[H.rem] || '') : '', src_key: date + '|' + (i + 1) });\n    }\n  });\n  return out;\n}\n\n/* ---------------- Supabase REST ---------------- */\nfunction login_() {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=password', {\n    method: 'post', contentType: 'application/json', muteHttpExceptions: true,\n    headers: { apikey: CONFIG.SUPABASE_KEY },\n    payload: JSON.stringify({ email: CONFIG.EMAIL, password: CONFIG.PASSWORD }),\n  });\n  if (r.getResponseCode() !== 200) throw new Error('Supabase login failed \u2014 check EMAIL / PASSWORD in CONFIG: ' + r.getContentText());\n  return JSON.parse(r.getContentText()).access_token;\n}\nfunction headers_(token) { return { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }; }\nfunction get_(token, path) {\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: headers_(token), muteHttpExceptions: true });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase read failed: ' + r.getContentText());\n  return JSON.parse(r.getContentText());\n}\nfunction post_(token, path, rows) {\n  var h = headers_(token); h.Prefer = 'resolution=merge-duplicates,return=minimal';\n  var r = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, {\n    method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify(rows), muteHttpExceptions: true,\n  });\n  if (r.getResponseCode() >= 300) throw new Error('Supabase write failed (' + path + '): ' + r.getContentText());\n}\n";
 
   const chip = (t, k = 'n') => `<span class="chip ${k}">${t}</span>`;
   const kpi = (k, v, n, cls = '') => `<div class="kpi ${cls}"><div class="k">${k}</div><span class="v">${v}</span>${n ? `<div class="n">${n}</div>` : ''}</div>`;
@@ -2534,6 +2536,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     try { localStorage.setItem('md_spc_chk', JSON.stringify({ d: today0, pc })); } catch (e) {}
     show(pc);
   };
+  // ask the Google Sheet sync script (runs every 15 min) to read the tabs of a date range once
+  A.gsRequest = async (from, to) => { const v = JSON.stringify({ from, to, at: new Date().toISOString() }); await DB.upsert('settings', [{ key: 'gs_sync_req', value: v }], 'key'); A.M.set.gs_sync_req = v; A.toast(`Google Sheet ${fd(from)} – ${fd(to)} will be read in the next sync (within 15 minutes)`); };
   P.masters = {
     title: 'Masters & settings',
     async render(el, prm) {
@@ -2702,7 +2706,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <div class="row" style="justify-content:space-between;margin-top:14px">${DB.mode === 'demo' ? '<button class="btn" id="rst">Reset demo data</button>' : '<span></span>'}<button class="btn pri" id="sv">Save</button></div>`;
         B.insertAdjacentHTML('beforeend', `<div class="ph" style="margin-top:22px">Google Sheet sync</div>
           <div class="row" style="align-items:center"><span style="font-weight:800">Last update: ${s.gs_material_last ? esc(new Date(s.gs_material_last).toLocaleString('en-IN')) : '—'}</span>${s.gs_push_info ? chip(esc(s.gs_push_info), 'g') : ''}
-          <button class="btn sm" id="pscopy">Copy sync script</button></div>`);
+          <button class="btn sm" id="pscopy">Copy sync script</button></div>
+          <div class="row" style="align-items:flex-end;margin-top:8px"><label class="f">Read Google Sheet from<input class="inp" type="date" id="gsf"></label><label class="f">To<input class="inp" type="date" id="gst"></label><button class="btn sm" id="gsreq">Read these dates</button>
+          ${(() => { let r = null, d = null; try { r = s.gs_sync_req ? JSON.parse(s.gs_sync_req) : null; d = s.gs_sync_done ? JSON.parse(s.gs_sync_done) : null; } catch (e) {} return r ? chip(`Waiting: ${fd(r.from)} – ${fd(r.to)}`, 'a') : d ? chip(`Read ${fd(d.from)} – ${fd(d.to)} · ${d.tabs} tabs`, 'g') : ''; })()}</div>`);
+        $('#gsreq').onclick = (e) => A.busy(e.target, async () => { const f = $('#gsf').value, t = $('#gst').value; if (!f || !t || t < f) throw new Error('Select From and To'); await A.gsRequest(f, t); A.route(); });
         B.insertAdjacentHTML('beforeend', `<div class="ph" style="margin-top:22px">Server space</div><div id="spc"><button class="btn sm" id="spcb">Check server space</button></div>`);
         if (location.hash.includes('space')) setTimeout(() => { const b0 = $('#spcb'); if (b0) { b0.scrollIntoView(); b0.click(); } }, 50);
         const TNAME = { erp_material: '1S RECEIVE DATA', erp_labour: 'ZFI_INVOICE VENDOR PAYMENT DATA', erp_files: 'Uploaded files list', budgets: 'Budget versions', inspection_reports: 'Inspection reports', ir_items: 'Inspection report items', distributions: 'Distributions', distribution_lines: 'Distribution lines', weekly_stock: 'Weekly stock', oil_daily: 'Oil daily', consumption: 'TF repairs & consumption', audit_log: 'Audit log', settings: 'Settings', profiles: 'Users', materials: 'Materials', material_std: 'Material → transformer', damage_share: 'Damage %', workshops: 'Workshops', oil_centers: 'Oil centers', divisions: 'Divisions', oil_std: 'Oil standard', group_std: 'TF standard (group)', ws_allotments: 'Workshop allotments', tf_repairs: 'TF repairs', letters: 'Letters', dtc_counts: 'DTC counts', ws_stock: 'Workshop stock', di_places: 'DI places', store_receipts: 'Store receipts', oil_recovery: 'Oil recovery', oil_balance: 'Oil balance', tf_period: 'TF period' };
@@ -2819,9 +2826,19 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Dashboard',
     async render(el, prm) {
       const div = A.profile.role === 'division' ? A.profile.division_id : null;
-      const from = prm.from || A.monthStart(), to = prm.to || today();
-      const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30 }), DB.all('distributions', { gte: { di_date: fyStart() } })]);
-      const oilRows = od.complete ? await DB.all('oil_daily', { eq: { date: od.complete } }) : [];
+      const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30, select: 'id' }), DB.all('distributions', { gte: { di_date: fyStart() }, select: 'id,status,di_uploaded_at,source,ir_id' })]);
+      // default period: the latest 6 daily oil sheets (faster); a chosen date range reads more
+      const sixBack = (d) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - 5); return x.toISOString().slice(0, 10); };
+      const to = prm.to || od.complete || today(), from = prm.from || (od.complete ? sixBack(od.complete) : A.monthStart());
+      const eeIds = div ? dists.filter((d) => d.di_uploaded_at || d.source === 'import').map((d) => d.id) : [];
+      const eeStore = div ? (A.M.divisions.find((d) => d.id === div) || {}).name_hi : null;
+      const [oilRows, recS, aud, eeLs, eeRc, eeW, eeBal] = await Promise.all([
+        od.complete ? DB.all('oil_daily', { eq: { date: od.complete }, select: 'workshop_id,bal_fresh' }) : [],
+        A.recoverySummary(from, to, div || '', 0), A.oilAudit(from, to, div || ''),
+        eeIds.length ? DB.all('distribution_lines', { in: { distribution_id: eeIds } }) : [],
+        eeIds.length ? DB.all('store_receipts', { in: { distribution_id: eeIds }, eq: { store: eeStore } }) : [],
+        div ? DB.all('ws_allotments', { eq: { division_id: div }, select: 'line_id,workshop_id,qty,received' }) : [],
+        div ? A.wsBalanceMap(div) : null]);
       const freshWs = {}; oilRows.forEach((r) => { freshWs[r.workshop_id] = num(r.bal_fresh); });
       const freshDiv = {}; A.M.workshops.forEach((w) => { freshDiv[w.division_id] = (freshDiv[w.division_id] || 0) + (freshWs[w.id] || 0); });
       const latest = st.status[0]; const nDiv = A.M.divisions.length;
@@ -2834,18 +2851,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       let eeK = '';
       let wsPanel = '';
       if (div) {
-        const ids = dists.filter((d) => d.di_uploaded_at || d.source === 'import').map((d) => d.id);
-        const ls = ids.length ? await DB.all('distribution_lines', { in: { distribution_id: ids } }) : [];
-        const store = (A.M.divisions.find((d) => d.id === div) || {}).name_hi;
-        const rc = ids.length ? await DB.all('store_receipts', { in: { distribution_id: ids }, eq: { store } }) : [];
+        const ls = eeLs, store = eeStore, rc = eeRc;
         const atStore = new Set(ls.filter((l) => l.target === store && num(l.qty) > 0).map((l) => l.distribution_id));
         const toRecv = [...atStore].filter((id) => !rc.some((r) => r.distribution_id === id && r.status === 'RECEIVED')).length + ls.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0 && !l.received).length;
         const toIssue = ls.filter((l) => l.target === store && l.division_id !== div && num(l.qty) > 0 && !l.issued).length;
-        const W = await DB.all('ws_allotments', { eq: { division_id: div } });
-        const letterOpen = (await DB.all('letters', { eq: { division_id: div, status: 'sent' } })).length;
-        eeK = kpi('DIs to receive', toRecv, '', 'g') + kpi('To issue to other divisions', toIssue, '') + kpi('Workshop receipt pending', W.filter((w) => !w.received && num(w.qty) > 0).length, '') + kpi('Letters to reply', letterOpen, '', letterOpen ? 'd' : '');
+        const W = eeW;
+        const pendAllot = ls.filter((l) => l.division_id === div && l.received && num(l.qty) > 0 && !W.some((w) => w.line_id === l.id)).length;
+        eeK = kpi('DIs to receive', toRecv, '', 'g') + kpi('To issue to other divisions', toIssue, '') + kpi('Pending for workshop allotment', pendAllot, '', pendAllot ? 'd' : '') + kpi('Workshop receipt pending', W.filter((w) => !w.received && num(w.qty) > 0).length, '');
         // workshop monitoring
-        const weeks = await A.wsWeeks(div); const wsm = await A.wsStockMap(div, weeks[0]);
+        const weeks = []; const wsm = {};   // shown only when workshop stock is not entered
         const wss = A.wsOf(div);
         const gws = (g, wid) => A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + num((wsm[m.id] || {})[wid]), 0);
         wsPanel = `<div class="panel"><div class="ph">Workshop monitoring <small>workshop stock ${weeks[0] ? fd(weeks[0]) : '— not entered'} · oil ${od.complete ? fd(od.complete) : '—'}</small></div>
@@ -2863,14 +2877,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const avail = `<div class="tw"><table class="t"><thead>${head}</thead><tbody>${keyItems().map((k) => row(k.label, k.m)).join('')}
         ${totRow('SE Wire', 'Total SE Wire')}${totRow('Strip', 'Total Strip')}${totRow('DPC Wire', 'Total DPC Wire')}</tbody></table></div>`;
       const low = A.M.materials.filter((m) => GROUPS.includes(m.grp)).map((m) => ({ m, s: scopeStock(m.id), d: daysOf(scopeStock(m.id), m, sh(div)) })).filter((x) => x.d != null && x.d < 30).sort((a, b) => a.d - b.d);
-      const recS = await A.recoverySummary(from, to, div || '', 0); const aud = await A.oilAudit(from, to, div || '');
+
       const mName = `${fd(from)} to ${fd(to)}`;
       const oilPanel = `<div class="panel"><div class="ph">Oil recovery · ${esc(mName)} <small>${fd(from)} – ${fd(to)}</small></div>${A.recoveryTable(recS.rows)}</div>
         <div class="panel"><div class="ph">Oil used in repairing · ${esc(mName)} <small>${fd(from)} – ${fd(to)}</small></div>${A.auditTable(aud)}</div>`;
       // EE: workshop-wise availability from workshop stock
       let wsAvail = '';
       if (div) {
-        const bal = await A.wsBalanceMap(div); const weeks = [bal.week].filter(Boolean); const wsm = bal.map; const wss = A.wsOf(div); const cols = [...wss.map((w) => w.id), 0];
+        const bal = eeBal; const weeks = [bal.week].filter(Boolean); const wsm = bal.map; const wss = A.wsOf(div); const cols = [...wss.map((w) => w.id), 0];
         const q = (mid, c) => num((wsm[mid] || {})[c]); const qt = (mid) => cols.reduce((a, c) => a + q(mid, c), 0);
         const gq = (g, c) => A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + (c == null ? qt(m.id) : q(m.id, c)), 0);
         if (weeks[0]) wsAvail = `<div class="panel"><div class="ph">Workshop-wise availability <small>current balance · workshop stock ${fd(weeks[0])} + received after it</small></div><div class="tw"><table class="t"><thead><tr><th>Material</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Store</th><th>Total</th><th>Days</th></tr></thead><tbody>
@@ -2890,7 +2904,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           ${kpi('Stock sheet', st.week ? fd(st.week) : '—', latest && latest.divisions_filled < nDiv ? `Latest ${fd(latest.week_date)}: ${latest.divisions_filled}/${nDiv} filled` : '')}
           ${kpi('Google Sheet update', lastSync, '', 'd')}
         </div></div>
-      <div class="panel"><div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="dfr" value="${from}"></label><label class="f">To<input class="inp" type="date" id="dto" value="${to}"></label></div></div>
+      <div class="panel"><div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="dfr" value="${from}"></label><label class="f">To<input class="inp" type="date" id="dto" value="${to}"></label>${A.isAdmin() && (prm.from || prm.to) ? '<button class="btn" id="dgs">Read Google Sheet for these dates</button>' : ''}</div></div>
       ${wsAvail || wsPanel}
       <div class="panel"><div class="ph">Wire &amp; strip availability <small>stock ${st.week ? fd(st.week) : '—'} · days of stock (red &lt; 30)</small></div>${avail}</div>
       ${oilPanel}
@@ -2900,6 +2914,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         A.M.divisions.map((d) => ({ d: esc(d.name), s: (share(d.id) * 100).toFixed(2) + '%', w: latest ? ((latest.filled || []).includes(d.id) ? chip('Filled', 'g') : chip('Pending', 'a')) : '', o: `<span class="v">${fmt((freshDiv[d.id] || 0) / 1000, 1)}</span>` })))}</div>`}`;
       const go2 = () => A.go(`#/dashboard?from=${$('#dfr').value}&to=${$('#dto').value}`);
       $('#dfr').onchange = go2; $('#dto').onchange = go2;
+      if ($('#dgs')) $('#dgs').onclick = (e) => A.busy(e.target, () => A.gsRequest($('#dfr').value, $('#dto').value));
       const dparts = () => $$('#page .panel').filter((p) => $('table', p)).map((p) => ({ title: ($('.ph', p) || {}).textContent ? $('.ph', p).childNodes[0].textContent.trim() + ($('.ph small', p) ? ' · ' + $('.ph small', p).textContent : '') : '', table: $('table', p) }));
       const dname = () => A.safeName(`Dashboard ${div ? A.divName(div) : 'PuVVNL'} ${fd(from)} to ${fd(to)}`);
       $('#dxl').onclick = () => A.tablesExcel(dname() + '.xlsx', dparts().map((x) => ({ name: x.title.split('·')[0].trim(), title: x.title, table: x.table })));
@@ -3365,15 +3380,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ---------- workshop current balance = latest workshop stock + received after it ---------- */
   A.wsBalanceMap = async (div) => {
     const weeks = await A.wsWeeks(div); const wk = weeks[0];
-    const m = await A.wsStockMap(div, wk); if (!wk) return { week: null, map: m };
-    const al = await DB.all('ws_allotments', { eq: { division_id: div } });
+    if (!wk) return { week: null, map: await A.wsStockMap(div, wk) };
+    const [m, al, lines] = await Promise.all([A.wsStockMap(div, wk), DB.all('ws_allotments', { eq: { division_id: div }, select: 'material_id,workshop_id,qty,received,received_date,alloc_date' }), DB.all('distribution_lines', { eq: { division_id: div, received: true }, gt: { received_date: wk }, select: 'distribution_id,qty,recd_qty' })]);
     al.forEach((x) => {
       if (!x.material_id) return; const r = (m[x.material_id] = m[x.material_id] || {});
       if (x.received && x.received_date > wk) r[x.workshop_id] = num(r[x.workshop_id]) + num(x.qty);
       if (x.alloc_date > wk) r[0] = num(r[0]) - num(x.qty);           // issued out of division store
     });
-    const lines = await DB.all('distribution_lines', { eq: { division_id: div, received: true }, gt: { received_date: wk } });
-    const ds = lines.length ? await DB.all('distributions', { in: { id: [...new Set(lines.map((l) => l.distribution_id))] } }) : [];
+    const ds = lines.length ? await DB.all('distributions', { in: { id: [...new Set(lines.map((l) => l.distribution_id))] }, select: 'id,material_id' }) : [];
     lines.forEach((l) => { const d = ds.find((x) => x.id === l.distribution_id); if (!d || !d.material_id) return; const r = (m[d.material_id] = m[d.material_id] || {}); r[0] = num(r[0]) + num(l.recd_qty ?? l.qty); });
     return { week: wk, map: m };
   };
@@ -3543,6 +3557,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   };
 
   /* =============================== DI RECEIVE REGISTER (EE) =============================== */
+  // workshop allotment sheet (one or many items) for print / PDF
+  A.allotSheetHTML = (div, gs, title) => { const wss = wsOf(div); return A.reportHTML(`Office of the Executive Engineer, Electricity Workshop Division ${A.divName(div)}`, fd(today()),
+    [{ title: title || 'Material allotment to workshops — please collect from division store and confirm receipt', html: `<table><thead><tr><th>Sl</th><th>Name of Material</th><th>Unit</th><th>DI No. / Ref</th><th>Date of allotment</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}</tr></thead><tbody>
+      ${gs.map((g, i) => `<tr><td class="n">${i + 1}</td><td>${esc(g.item)}</td><td>${esc(g.unit || (g.rows[0] || {}).unit || '')}</td><td>${esc(g.di)}</td><td>${fd(g.date)}</td><td class="n"><b>${fmt(g.total)}</b></td>${wss.map((w) => { const r = g.rows.filter((x) => x.workshop_id === w.id).reduce((a, x) => a + num(x.qty), 0); return `<td class="n">${fmt(r)}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` }])
+    .replace(/<div class="sig">[\s\S]*?<\/div>/, `<div class="sig">Executive Engineer<br>Electricity Workshop Division, ${esc(A.divName(div))}</div>`).replace(/<h3>SE WORKSHOP PuVVNL<\/h3>/, `<h3>ELECTRICITY WORKSHOP DIVISION, ${esc(A.divName(div).toUpperCase())}</h3>`); };
   P.mydi = {
     title: 'DI receive register',
     async render(el, prm) {
@@ -3551,23 +3570,47 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       tools('<button class="btn" id="xl">Excel</button>');
       el.innerHTML = `<div class="pills">${[['store', `Receive at store (${esc(A.divName(div))})`], ['other', 'From other store'], ['oil', 'Oil']].map(([k, t]) => `<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="#/mydi?tab=${k}${isEE() ? '' : '&div=' + div}">${t}</a>`).join('')}</div>
         <div class="panel"><div class="row"><label class="f">Division${divPick('dv', div)}</label><label class="f">From<input class="inp" type="date" id="from" value="${prm.from || fyStart()}"></label><label class="f">To<input class="inp" type="date" id="to" value="${prm.to || today()}"></label>
-        <label class="f">Show<select class="sel" id="flt"><option value="open">Pending</option><option value="all" ${prm.all ? 'selected' : ''}>All</option></select></label>${tab !== 'oil' ? '<button class="btn" id="pwa" style="align-self:flex-end">Pending for workshop allotment</button>' : ''}</div></div><div class="panel" id="list"></div>`;
+        <label class="f">Show<select class="sel" id="flt"><option value="open">Pending</option><option value="all" ${prm.all ? 'selected' : ''}>All</option></select></label>${tab !== 'oil' ? '<button class="btn" id="pwa" style="align-self:flex-end">Pending for workshop allotment</button><button class="btn" id="alt" style="align-self:flex-end">Allotted to workshops</button>' : ''}</div></div><div class="panel" id="list"></div>`;
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/mydi?tab=${tab}&div=${$('#dv').value}`);
       let X = null;
       async function load() {
         const D = (await DB.all('distributions', { gte: { di_date: $('#from').value }, lte: { di_date: $('#to').value }, order: ['di_date', false] })).filter((d) => d.status === 'issued' || d.source === 'import');
         const ids = D.map((d) => d.id);
-        const [L, R, W] = ids.length ? await Promise.all([DB.all('distribution_lines', { in: { distribution_id: ids } }), DB.all('store_receipts', { in: { distribution_id: ids } }), DB.all('ws_allotments', { eq: { division_id: div }, select: 'id,line_id,workshop_id,qty,received,alloc_date' })]) : [[], [], []];
+        const [L, R, W] = ids.length ? await Promise.all([DB.all('distribution_lines', { in: { distribution_id: ids } }), DB.all('store_receipts', { in: { distribution_id: ids } }), DB.all('ws_allotments', { eq: { division_id: div }, select: 'id,line_id,workshop_id,qty,received,received_date,alloc_date,unit,item_name,total_qty,di_no,batch' })]) : [[], [], []];
         X = { D, L, R, W }; draw();
       }
-      let PWA = false;
+      let PWA = false, ALT = false;
       const open = () => !PWA && $('#flt').value === 'open';
       const notAllotted = (l) => !!l && l.received && num(l.qty) > 0 && !(X.W || []).some((w) => w.line_id === l.id);
       const gkey = (d) => (d.ir_id ? 'ir' + d.ir_id + '|' + (d.di_no || '') : 'f' + (d.firm || '') + '|' + (d.di_date || '') + '|' + (d.di_no || ''));
       const hasDI = (d) => !!(d.di_uploaded_at || d.source === 'import');
       const wsCell = (lid) => { const ws = (X.W || []).filter((w) => lid && w.line_id === lid && num(w.qty) > 0); return ws.length ? `<span style="font-size:12px">${ws.map((w) => `${esc(wsName(w.workshop_id))} <b>${fmt(w.qty)}</b>${w.received ? ' ✓' : ''}`).join('<br>')}<br><span style="color:#7a6552">${fd(ws[0].alloc_date)}</span></span>` : '—'; };
       const diCopy = (d) => `${d.di_file ? `<a href="#" data-file="${esc(d.di_file)}">DI copy</a><br>` : ''}${d.category !== 'oil' ? `<button class="btn sm" data-dipdf="${d.id}">DI PDF</button> <button class="btn sm" data-dipr="${d.id}">Print</button>` : ''}${hasDI(d) ? '' : '<br>' + chip('Awaiting DI no. (SE MM)', 'a')}`;
+      // DIs already allotted to workshops: one sheet per DI with all its items
+      function drawAllotted() {
+        const wss = wsOf(div); const lineIds = new Set((X.W || []).map((w) => w.line_id));
+        const items = X.L.filter((l) => lineIds.has(l.id)).map((l) => { const d = X.D.find((x) => x.id === l.distribution_id); const rows = X.W.filter((w) => w.line_id === l.id);
+          return d && { d, l, rows, item: rows[0].item_name || d.item_name || '', unit: rows[0].unit || d.unit || '', di: d.di_no || rows[0].di_no || '', total: rows.reduce((a, r) => a + num(r.qty), 0), date: rows.map((r) => r.alloc_date).sort().pop() }; }).filter(Boolean);
+        const G = {}; items.forEach((x) => { const k = (x.d.di_no || 'x' + x.d.id) + '|' + (x.d.firm || ''); (G[k] = G[k] || []).push(x); });
+        const DG = Object.entries(G).map(([k, gs]) => ({ k, gs, d: gs[0].d, date: gs.map((g) => g.date).sort().pop() })).sort((a, b) => (a.date < b.date ? 1 : -1));
+        const recvd = (g) => g.rows.filter((r) => num(r.qty) > 0); const allRecv = (gs) => gs.every((g) => recvd(g).every((r) => r.received));
+        $('#list').innerHTML = `<div class="ph">ALLOTTED TO WORKSHOPS · DI WISE · ${esc(A.divName(div))} <span class="row"><small>${DG.length} DI</small></span></div>
+          <div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th>Name of Firm</th><th>DI No</th><th>DI Date</th><th>Name of Material</th><th>Unit</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Date of allotment</th><th>Workshop receipt</th><th></th></tr></thead><tbody>
+          ${DG.map((G1) => G1.gs.map((g, i) => `<tr>${i ? '' : `<th rowspan="${G1.gs.length}">${esc(G1.d.firm || '')}</th><td rowspan="${G1.gs.length}">${esc(G1.d.di_no || '')}</td><td rowspan="${G1.gs.length}">${fd(G1.d.di_date)}</td>`}
+            <td>${esc(g.item)}</td><td>${esc(g.unit)}</td><td class="n"><b>${fmt(g.total)}</b></td>${wss.map((w) => `<td class="n">${fmt(g.rows.filter((r) => r.workshop_id === w.id).reduce((a, r) => a + num(r.qty), 0))}</td>`).join('')}<td>${fd(g.date)}</td>
+            <td>${recvd(g).every((r) => r.received) ? chip('Received', 'g') : chip(`${recvd(g).filter((r) => r.received).length}/${recvd(g).length}`, 'a')}</td>
+            ${i ? '' : `<td rowspan="${G1.gs.length}" style="white-space:nowrap"><button class="btn sm" data-apdf="${esc(G1.k)}">PDF</button> <button class="btn sm" data-apr="${esc(G1.k)}">Print</button> <button class="btn sm" data-axl="${esc(G1.k)}">Excel</button></td>`}</tr>`).join('')).join('') || `<tr><th colspan="${wss.length + 9}">No DI allotted to workshops in this period</th></tr>`}</tbody></table></div>`;
+        const one = (k) => DG.find((x) => x.k === k); const ttl = (G1) => `Material allotment to workshops — DI ${G1.d.di_no || ''} dt. ${fd(G1.d.di_date)} · ${G1.d.firm || ''}`;
+        $$('[data-apdf]').forEach((b) => { b.onclick = () => A.busy(b, () => { const G1 = one(b.dataset.apdf); return A.pdf(A.allotSheetHTML(div, G1.gs, ttl(G1)), A.safeName(`Allotment ${A.divName(div)} DI ${G1.d.di_no || ''}`) + '.pdf'); }); });
+        $$('[data-apr]').forEach((b) => { b.onclick = () => { const G1 = one(b.dataset.apr); A.print(A.allotSheetHTML(div, G1.gs, ttl(G1))); }; });
+        $$('[data-axl]').forEach((b) => { b.onclick = () => { const G1 = one(b.dataset.axl); const aoa = [[ttl(G1)], ['Sl', 'Name of Material', 'Unit', 'Alloted qty', ...wss.map((w) => w.name), 'Date of allotment']];
+          G1.gs.forEach((g, i) => aoa.push([i + 1, g.item, g.unit, g.total, ...wss.map((w) => g.rows.filter((r) => r.workshop_id === w.id).reduce((a, r) => a + num(r.qty), 0)), fd(g.date)]));
+          A.excel(A.safeName(`Allotment ${A.divName(div)} DI ${G1.d.di_no || ''}`) + '.xlsx', [{ name: 'ALLOTMENT', aoa, widths: [6, 34, 8, 12, ...wss.map(() => 12), 14] }]); }; });
+        if ($('#alt')) $('#alt').textContent = `Allotted to workshops (${DG.length})`;
+      }
       function draw() {
+        if (ALT) return drawAllotted();
+        if ($('#alt')) { const li = new Set((X.W || []).map((w) => w.line_id)); $('#alt').textContent = `Allotted to workshops (${new Set(X.L.filter((l) => li.has(l.id)).map((l) => { const d = X.D.find((x) => x.id === l.distribution_id); return d ? (d.di_no || 'x' + d.id) + '|' + (d.firm || '') : null; }).filter(Boolean)).size})`; }
         const { D, L, R, W } = X; let html = '';
         if (tab === 'store') {
           const rows = D.filter((d) => d.category !== 'oil').map((d) => {
@@ -3684,8 +3727,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }); });
         $$('[data-iss]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.rpc('ee_issue_line', { p_line: Number(b.dataset.iss), p_issued: b.dataset.v === '1', p_date: today(), p_remarks: null }); load(); }); });
       }
-      $('#from').onchange = load; $('#to').onchange = load; $('#flt').onchange = () => { PWA = false; if ($('#pwa')) $('#pwa').classList.remove('pri'); draw(); };
-      if ($('#pwa')) $('#pwa').onclick = () => { PWA = !PWA; $('#pwa').classList.toggle('pri', PWA); draw(); };
+      $('#from').onchange = load; $('#to').onchange = load; $('#flt').onchange = () => { PWA = false; ALT = false; if ($('#pwa')) { $('#pwa').classList.remove('pri'); $('#alt').classList.remove('pri'); } draw(); };
+      if ($('#pwa')) $('#pwa').onclick = () => { PWA = !PWA; ALT = false; $('#pwa').classList.toggle('pri', PWA); $('#alt').classList.remove('pri'); draw(); };
+      if ($('#alt')) $('#alt').onclick = () => { ALT = !ALT; PWA = false; $('#alt').classList.toggle('pri', ALT); $('#pwa').classList.remove('pri'); draw(); };
       $('#xl').onclick = () => {
         const { D, L, R } = X; const others = A.M.divisions.filter((d) => d.id !== div);
         const aoa = [['MATERIAL RECEIVE REGISTER — ' + A.divName(div).toUpperCase()], ['NAME OF FIRM', 'DI NO', 'DI DATE', 'MATERIAL KA NAAM (Name of Material)', 'TOTAL DI', 'ACTUAL RECEIVE', 'ALLOTMENT', 'RECEIVING STATUS', 'RECEIVING DATE', ...others.flatMap((o) => [o.name.toUpperCase(), 'STATUS']), 'REMARKS']];
@@ -3714,19 +3758,23 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (prm.line) { line = (await DB.all('distribution_lines', { eq: { id: Number(prm.line) } }))[0] || null; if (line) { dist = (await DB.all('distributions', { eq: { id: line.distribution_id } }))[0]; if (!isEE()) div = line.division_id; } }
       const can = A.isAdmin() || (isEE() && A.profile.division_id === div);
       const wss = wsOf(div);
-      const bal = await A.wsBalanceMap(div); const week = bal.week; const stock = bal.map;
+      const [bal, REP] = await Promise.all([A.wsBalanceMap(div), DB.all('ws_repairs', { eq: { division_id: div } }).catch(() => [])]); const week = bal.week; const stock = bal.map;
+      const repFys = [...new Set(REP.map((r) => r.fy))].sort().reverse(); let repFy = A.wsRepFy ? A.wsRepFy(REP, div) : null;
+      // share % of a material: workshop repairs (capacity wise × standard) when entered, else saved allot %
+      const pctFor = (mid) => (repFy && A.wsRepairWeights(div, mid, wss, REP, repFy)) || wss.map((w) => num(w.alloc_pct) || Math.round(100 / wss.length));
+      const repSel = (id) => (repFys.length ? `<label class="f">Share as per repairs<select class="sel" id="${id}">${repFys.map((f) => `<option ${f === repFy ? 'selected' : ''}>FY ${f}</option>`).join('')}<option value="">Saved allot %</option></select></label>` : '');
       tools('<button class="btn" id="xl">Excel</button>');
       const stepSel = `<select class="sel" id="stp">${[[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1, 'Manual']].map(([v, t]) => `<option value="${v}" ${v === 50 ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
       el.innerHTML = `${can && MULTI && MULTI.length ? `<div class="panel"><div class="ph">Allot all items of DI ${esc(MULTI[0].d.di_no || '')} · ${esc(MULTI[0].d.firm || '')} · ${fd(MULTI[0].d.di_date)} <small>${MULTI.length} items</small></div>
           <div class="row"><label class="f">Round to<select class="sel" id="mstp">${[[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1, 'Manual']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
-          <label class="f">Date of allotment<input class="inp" type="date" id="mad" value="${today()}"></label></div><div id="msplit" style="margin-top:12px"></div></div>` : ''}
+          <label class="f">Date of allotment<input class="inp" type="date" id="mad" value="${today()}"></label>${repSel('mrfy')}</div><div id="msplit" style="margin-top:12px"></div></div>` : ''}
         ${can && !MULTI ? `<div class="panel"><div class="ph">New allotment to workshops <small>current balance = workshop stock ${week ? fd(week) : '—'} + received after it</small></div><div class="row">
           <label class="f">Division${divPick('dv', div)}</label>
           <label class="f" style="flex:1 1 300px">Material<select class="sel" id="mat"><option value="">— select —</option>${A.matOptions(dist ? dist.material_id : null)}${A.NEWMAT}</select></label>
           <label class="f">DI No. / Ref<input class="inp" id="ref" value="${esc(dist ? dist.di_no || '' : '')}" list="refl"><datalist id="refl"><option>WORKORDER</option>${A.M.divisions.filter((d) => d.id !== div).map((d) => `<option>FROM ${d.name.toUpperCase()}</option>`).join('')}</datalist></label>
           <label class="f">Alloted qty<input class="inp" type="number" step="any" id="aq" value="${line ? num(line.recd_qty ?? line.qty) : ''}"></label>
           <label class="f">Round to${stepSel}</label>
-          <label class="f">Date of allotment<input class="inp" type="date" id="ad" value="${today()}"></label>
+          <label class="f">Date of allotment<input class="inp" type="date" id="ad" value="${today()}"></label>${repSel('rfy')}
           <button class="btn navy" id="calc" style="align-self:flex-end">Calculate</button></div><div id="split" style="margin-top:12px"></div></div>` : ''}
         ${can ? `<div class="panel"><details><summary class="ph" style="cursor:pointer">Workshops &amp; allot % · ${esc(A.divName(div))}</summary><div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Workshop</th><th>Allot %</th><th>Oil store center</th><th></th></tr></thead><tbody>
           ${wss.map((w) => `<tr data-wid="${w.id}"><th><input class="inp" data-wf="name" value="${esc(w.name)}"></th><td class="edit"><input data-wf="alloc_pct" value="${w.alloc_pct ?? ''}"></td><td><select class="sel" data-wf="oil_center_id">${A.M.oil_centers.filter((c) => c.division_id === div).map((c) => `<option value="${c.id}" ${c.id === w.oil_center_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></td><td><button class="btn sm" data-wdel="${w.id}">Delete</button></td></tr>`).join('')}
@@ -3747,7 +3795,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       function calc() {
         const mid = Number($('#mat').value); const q = num($('#aq').value); if (!mid || !q) throw new Error('Select material and qty');
         const ex = wss.map((w) => num((stock[mid] || {})[w.id]));
-        if (!PCT) PCT = wss.map((w) => num(w.alloc_pct) || Math.round(100 / wss.length));
+        if (!PCT || PCT.mid !== mid) { PCT = pctFor(mid); PCT.mid = mid; }
         const pct = PCT.map((x) => num(x) || 0.0001);
         const r = E.allocate(q, ex, pct, num($('#stp').value) || 1);
         SPLIT = { mid, q, ex, pct, r, fin: r.alloc.slice() };
@@ -3804,6 +3852,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       A.bindNewMat($('#mat'), '');
       if ($('#calc')) { $('#calc').onclick = (e) => A.busy(e.target, async () => calc()); $('#stp').onchange = () => { if (SPLIT) calc(); }; }
+      if ($('#rfy')) $('#rfy').onchange = () => { repFy = $('#rfy').value.replace('FY ', ''); PCT = null; if (SPLIT) calc(); };
       $('#from').onchange = loadReg; $('#to').onchange = loadReg;
       $('#xl').onclick = () => {
         const aoa = [['MATERIAL DISTRIBUTION SHEET — ' + A.divName(div).toUpperCase()], ['MATERIAL KA NAAM (Name of Material)', 'DI NO.', 'Alloted qty', ...wss.map((w) => `${w.name.toUpperCase()} (Qty)`), 'DATE OF ALLOTMENT', ...wss.flatMap((w) => [`${w.name.toUpperCase()} TICK ✓`, `${w.name.toUpperCase()} Receiving Date`])]];
@@ -3812,14 +3861,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       };
       // all items of one DI in one go
       if (MULTI && MULTI.length && can) {
-        const MP = wss.map((w) => num(w.alloc_pct) || Math.round(100 / wss.length));
+        let MP = null;
         const M = MULTI.map((x) => { const q = num(x.l.recd_qty ?? x.l.qty); const mid = x.d.material_id; return { ...x, q, mid, fin: null }; });
-        const mcalc = (keep) => { const step = num($('#mstp').value) || 1; M.forEach((x) => { const ex = wss.map((w) => num(((stock[x.mid] || {})[w.id]))); x.ex = ex; const r = E.allocate(x.q, ex, MP.map((v) => num(v) || 0.0001), step); x.auto = r.alloc; if (!keep || !x.fin) x.fin = r.alloc.slice(); }); mdraw(); };
+        const mcalc = (keep) => { const step = num($('#mstp').value) || 1; M.forEach((x) => { const ex = wss.map((w) => num(((stock[x.mid] || {})[w.id]))); x.ex = ex; x.pct = MP ? MP.slice() : pctFor(x.mid); const r = E.allocate(x.q, ex, x.pct.map((v) => num(v) || 0.0001), step); x.auto = r.alloc; if (!keep || !x.fin) x.fin = r.alloc.slice(); }); mdraw(); };
         const mdraw = () => {
-          $('#msplit').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Name of Material</th><th>Unit</th><th>Alloted qty</th>${wss.map((w, i) => `<th>${esc(w.name)}<br><span class="edit"><input data-mpc="${i}" value="${MP[i]}" style="width:60px"></span>%</th>`).join('')}<th>Check</th></tr></thead><tbody>
-            ${M.map((x, j) => { const t = x.fin.reduce((a, b) => a + num(b), 0); const df = E.r2(x.q - t); return `<tr><th>${esc(x.d.item_name || '')}</th><td>${esc(x.d.unit || '')}</td><td class="n"><b>${fmt(x.q)}</b></td>${wss.map((w, i) => `<td class="edit" title="Balance ${fmt(x.ex[i])}"><input data-mf="${j}:${i}" value="${x.fin[i]}"><div style="font-size:11px;color:#7a6552">bal ${fmt(x.ex[i])}</div></td>`).join('')}<td>${df === 0 ? chip('0', 'g') : chip(fmt(df), 'd')}</td></tr>`; }).join('')}</tbody></table></div>
+          $('#msplit').innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Name of Material</th><th>Unit</th><th>Alloted qty</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}<th>Check</th></tr></thead><tbody>
+            ${M.map((x, j) => { const t = x.fin.reduce((a, b) => a + num(b), 0); const df = E.r2(x.q - t); return `<tr><th>${esc(x.d.item_name || '')}</th><td>${esc(x.d.unit || '')}</td><td class="n"><b>${fmt(x.q)}</b></td>${wss.map((w, i) => `<td class="edit" title="Balance ${fmt(x.ex[i])}"><input data-mf="${j}:${i}" value="${x.fin[i]}"><div style="font-size:11px;color:#7a6552">bal ${fmt(x.ex[i])} · ${fmt(x.pct[i], 2)}%</div></td>`).join('')}<td>${df === 0 ? chip('0', 'g') : chip(fmt(df), 'd')}</td></tr>`; }).join('')}</tbody></table></div>
             <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="msave">Save allotment for ${M.length} items</button></div>`;
-          $$('[data-mpc]').forEach((i) => { i.onchange = () => { MP[+i.dataset.mpc] = num(i.value); mcalc(false); }; });
           $$('[data-mf]').forEach((i) => { i.onchange = () => { const [j, k] = i.dataset.mf.split(':').map(Number); M[j].fin[k] = num(i.value); mdraw(); }; });
           $('#msave').onclick = (e) => A.busy(e.target, async () => {
             const bad = M.filter((x) => E.r2(x.q - x.fin.reduce((a, b) => a + num(b), 0)) !== 0);
@@ -3830,7 +3878,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             await DB.insert('ws_allotments', rows); A.toast(`Allotment saved for ${M.length} items`); A.go('#/mydi' + (isEE() ? '' : '?div=' + div));
           });
         };
-        $('#mstp').onchange = () => mcalc(false); mcalc(false);
+        $('#mstp').onchange = () => mcalc(false); if ($('#mrfy')) $('#mrfy').onchange = () => { repFy = $('#mrfy').value.replace('FY ', ''); mcalc(false); }; mcalc(false);
       }
       await loadReg();
       if (line && can) { try { calc(); } catch (e) { /* select material */ } }
@@ -4341,6 +4389,78 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         await A.DB.rpc('div_update_user', { p_user: id, p_name: $('#un' + id).value, p_role: r, p_workshop: r === 'workshop' ? Number($('#uw' + id).value) || null : null }); A.toast('Saved'); A.route(); }); });
       $$('[data-pw]').forEach((b) => { b.onclick = () => { const pw = prompt('New password (at least 6 characters)'); if (!pw) return; A.busy(b, async () => { await A.DB.rpc('div_set_password', { p_user: b.dataset.pw, p_password: pw }); A.toast('Password changed'); }); }; });
       $$('[data-ud]').forEach((b) => { b.onclick = () => { const u = us.find((x) => x.user_id === b.dataset.ud); if (!confirm(`Delete login ${u.email}?`)) return; A.busy(b, async () => { await A.DB.rpc('div_delete_user', { p_user: b.dataset.ud }); A.toast('Deleted'); A.route(); }); }; });
+    },
+  };
+
+  /* =============================== WORKSHOP REPAIRS (proportion for workshop allotment) =============================== */
+  const KV5 = [10, 16, 25, 63, 100, 160, 250, 400, 630, 1000];
+  const fyNow = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; };
+  const fyPrev = (fy, n = 1) => { const y = Number(fy.slice(0, 4)) - n; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; };
+  // share % of each workshop for a material: Σ over KVA (repair share × std qty per TF); no standard → total repairs
+  A.wsRepairWeights = (div, mid, wss, REP, fy) => {
+    const R = (REP || []).filter((r) => r.division_id === div && r.fy === fy); if (!R.length) return null;
+    const cnt = (wid, k) => R.filter((r) => r.workshop_id === wid && (k == null || r.kva === k)).reduce((a, r) => a + num(r.count), 0);
+    const share = (wid, k) => { const t = wss.reduce((a, w) => a + cnt(w.id, k), 0); return t ? cnt(wid, k) / t : 0; };
+    const std = (A.M.std || []).filter((x) => x.material_id === mid && num(x.qty) > 0);
+    let w = std.length ? wss.map((ws) => std.reduce((a, s) => a + share(ws.id, s.kva) * num(s.qty), 0)) : wss.map((ws) => share(ws.id, null));
+    if (!w.some((x) => x > 0)) w = wss.map((ws) => share(ws.id, null));
+    const t = w.reduce((a, b) => a + b, 0); if (!t) return null;
+    return w.map((x) => Math.round((x * 10000) / t) / 100);
+  };
+  A.wsRepFy = (REP, div) => { const fs = [...new Set((REP || []).filter((r) => r.division_id === div).map((r) => r.fy))].sort(); const cur = fyNow(); return fs.filter((f) => f <= cur).pop() || fs.pop() || null; };
+  A.pages.wsrep = {
+    title: 'Workshop repairs',
+    async render(el, prm) {
+      const f0 = (v) => (num(v) ? Math.round(num(v)).toLocaleString('en-IN') : '');
+      const div = A.profile.role === 'division' ? A.profile.division_id : (prm.div || A.M.divIds[0]);
+      const wss = A.M.workshops.filter((w) => w.division_id === div);
+      const REP = await DB.all('ws_repairs', { eq: { division_id: div } }).catch(() => null);
+      if (!REP) throw new Error('Run update_v12.sql in Supabase');
+      const fys = [...new Set([fyNow(), fyPrev(fyNow()), fyPrev(fyNow(), 2), ...REP.map((r) => r.fy)])].sort().reverse();
+      const fy = prm.fy || A.wsRepFy(REP, div) || fyPrev(fyNow());
+      const val = (wid, k) => { const r = REP.find((x) => x.fy === fy && x.workshop_id === wid && x.kva === k); return r ? num(r.count) : ''; };
+      const admin = A.isAdmin(); const can = admin || A.profile.role === 'division';
+      tools('<button class="btn" id="rxl">Excel</button>');
+      el.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">
+          ${admin ? `<label class="f">Division<select class="sel" id="rdv">${A.M.divIds.map((d) => `<option value="${d}" ${d === div ? 'selected' : ''}>${esc(A.divName(d))}</option>`).join('')}</select></label>` : ''}
+          <label class="f">Financial year<select class="sel" id="rfy">${fys.map((f) => `<option ${f === fy ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+          ${can ? '<label class="btn" style="cursor:pointer;align-self:flex-end">Upload Excel<input type="file" id="rup" accept=".xlsx,.xls,.csv" hidden></label><button class="btn" id="rtpl" style="align-self:flex-end">Excel format</button>' : ''}</div></div>
+        <div class="panel"><div class="ph">Transformers repaired · ${esc(A.divName(div))} · FY ${esc(fy)} <small>Nos.</small></div><div class="tw"><table class="t"><thead><tr><th>Workshop</th>${KV5.map((k) => `<th>${k} KVA</th>`).join('')}<th>Total</th></tr></thead><tbody>
+          ${wss.map((w) => `<tr><th>${esc(w.name)}</th>${KV5.map((k) => `<td class="edit"><input data-r="${w.id}:${k}" value="${val(w.id, k)}" ${can ? '' : 'disabled'}></td>`).join('')}<td class="n"><b data-rt="${w.id}">${f0(KV5.reduce((a, k) => a + num(val(w.id, k)), 0))}</b></td></tr>`).join('')}
+          <tr class="tot"><th>Total</th>${KV5.map((k) => `<td class="n" data-rc="${k}">${f0(wss.reduce((a, w) => a + num(val(w.id, k)), 0))}</td>`).join('')}<td class="n" data-rc="all">${f0(wss.reduce((a, w) => a + KV5.reduce((b, k) => b + num(val(w.id, k)), 0), 0))}</td></tr></tbody></table></div>
+          ${can ? '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="rsv">Save</button></div>' : ''}</div>
+        <div class="panel"><div class="ph">Workshop share for allotment · FY ${esc(fy)}</div><div class="tw"><table class="t"><thead><tr><th>Group / Material</th>${wss.map((w) => `<th>${esc(w.name)}</th>`).join('')}</tr></thead><tbody>
+          ${(() => { const seen = {}; return A.M.materials.filter((m) => ['SE Wire', 'Strip', 'DPC Wire'].includes(m.grp)).filter((m) => { const k = m.grp + '|' + (A.M.std || []).filter((x) => x.material_id === m.id && num(x.qty) > 0).map((x) => x.kva + ':' + x.qty).join(','); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 12)
+            .map((m) => { const w = A.wsRepairWeights(div, m.id, wss, REP, fy); return `<tr><th>${esc(m.name)}</th>${wss.map((x, i) => `<td class="n">${w ? w[i].toFixed(2) + '%' : ''}</td>`).join('')}</tr>`; }).join(''); })()}</tbody></table></div></div>`;
+      const go = (f, d) => A.go(`#/wsrep?fy=${f || $('#rfy').value}${admin ? '&div=' + (d || div) : ''}`);
+      $('#rfy').onchange = () => go(); if ($('#rdv')) $('#rdv').onchange = () => go(null, $('#rdv').value);
+      const recalc = () => { wss.forEach((w) => { $(`[data-rt="${w.id}"]`).textContent = f0(KV5.reduce((a, k) => a + num($(`[data-r="${w.id}:${k}"]`).value), 0)); });
+        KV5.forEach((k) => { $(`[data-rc="${k}"]`).textContent = f0(wss.reduce((a, w) => a + num($(`[data-r="${w.id}:${k}"]`).value), 0)); }); };
+      $$('[data-r]').forEach((i) => { i.oninput = recalc; });
+      const save = async (rows) => { await DB.upsert('ws_repairs', rows, 'fy,workshop_id,kva'); };
+      if ($('#rsv')) $('#rsv').onclick = (e) => A.busy(e.target, async () => { const rows = []; $$('[data-r]').forEach((i) => { const [wid, k] = i.dataset.r.split(':').map(Number); rows.push({ fy, division_id: div, workshop_id: wid, kva: k, count: num(i.value) }); }); await save(rows); A.toast('Saved'); A.route(); });
+      const aoaOf = (f) => [[`Transformers repaired · ${A.divName(div)} · FY ${f}`], ['Workshop', ...KV5.map((k) => `${k} KVA`), 'Total'], ...wss.map((w) => { const v = KV5.map((k) => num(val(w.id, k))); return [w.name, ...v, v.reduce((a, b) => a + b, 0)]; })];
+      $('#rxl').onclick = () => A.excel(A.safeName(`Workshop repairs ${A.divName(div)} FY ${fy}`) + '.xlsx', [{ name: 'REPAIRS ' + fy, aoa: aoaOf(fy), widths: [26, ...KV5.map(() => 10), 10] }]);
+      if ($('#rtpl')) $('#rtpl').onclick = () => A.excel(A.safeName(`Workshop repairs format ${A.divName(div)}`) + '.xlsx', [{ name: 'REPAIRS ' + fy, aoa: [[`Transformers repaired · ${A.divName(div)} · FY ${fy}`], ['Workshop', ...KV5.map((k) => `${k} KVA`), 'Total'], ...wss.map((w) => [w.name])], widths: [26, ...KV5.map(() => 10), 10] }]);
+      // any layout: workshops down and KVA across (or KVA down and workshops across); FY from title / sheet name, else the selected FY
+      if ($('#rup')) $('#rup').onchange = (e) => A.busy(null, async () => {
+        const file = e.target.files[0]; if (!file) return; e.target.value = '';
+        const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const norm = (s) => String(s || '').toLowerCase().replace(/^ewc\s*/, '').replace(/[^a-z]/g, '');
+        const wsOf = (s) => { const n = norm(s); if (!n) return null; return wss.find((w) => norm(w.name) === n) || wss.find((w) => n.includes(norm(w.name)) || norm(w.name).includes(n)) || null; };
+        const kOf = (v) => { const s = String(v ?? '').replace(/k\s*v\s*a/i, '').trim(); return /^\d+$/.test(s) && KV5.includes(Number(s)) ? Number(s) : null; };
+        const fyOf = (s) => { const m = String(s || '').match(/(20\d{2}|\d{2})\s*[-–/]\s*(\d{2})(?!\d)/); if (!m) return null; const a = Number(m[1]) % 100, b = Number(m[2]); return (a + 1) % 100 === b ? `20${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}` : null; };
+        const out = {}; let n = 0;
+        wb.SheetNames.forEach((sn) => { const aoa = window.XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' }); const f = fyOf(sn) || fyOf(aoa.slice(0, 3).flat().join(' ')) || fy;
+          let hr = -1, hc = 0; aoa.forEach((r, i) => { const c = r.filter((v) => kOf(v) != null).length; if (c > hc) { hc = c; hr = i; } });
+          if (hc >= 3) { const caps = aoa[hr].map(kOf); aoa.slice(hr + 1).forEach((r) => { const w = r.map(wsOf).find(Boolean); if (!w) return; caps.forEach((k, j) => { if (k != null && r[j] !== '' && isFinite(num(r[j]))) { ((out[f] = out[f] || {})[w.id + ':' + k] = num(r[j])); n++; } }); }); return; }
+          let wr = -1, wc = 0; aoa.forEach((r, i) => { const c = r.filter((v) => wsOf(v)).length; if (c > wc) { wc = c; wr = i; } });
+          if (wc >= 1) { const ws2 = aoa[wr].map(wsOf); aoa.slice(wr + 1).forEach((r) => { const k = r.map(kOf).find((x) => x != null); if (k == null) return; ws2.forEach((w, j) => { if (w && r[j] !== '' && isFinite(num(r[j]))) { ((out[f] = out[f] || {})[w.id + ':' + k] = num(r[j])); n++; } }); }); }
+        });
+        if (!n) throw new Error('No workshop / capacity figures found');
+        const rows = []; Object.entries(out).forEach(([f, m]) => Object.entries(m).forEach(([key, c]) => { const [wid, k] = key.split(':').map(Number); rows.push({ fy: f, division_id: div, workshop_id: wid, kva: k, count: c }); }));
+        await save(rows); A.toast(`${file.name}: ${rows.length} figures saved · FY ${Object.keys(out).sort().join(', ')}`); go(Object.keys(out).sort().pop());
+      });
     },
   };
 })();
@@ -5494,11 +5614,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
   A.askPassword = askPassword;
   let DRAFT = null;
+  P.erpup = { title: 'Upload data', render: (el, prm) => P.budget.render(el, { ...prm, standalone: 1 }) };
   P.budget = {
     title: 'Budget',
     async render(el, prm) {
-      const admin = A.isAdmin(); const tab = prm.tab || 'damage';
-      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['upload', 'Upload data'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store']];
+      const admin = A.isAdmin(); const tab = prm.standalone ? 'upload' : (prm.tab === 'upload' ? 'damage' : prm.tab || 'damage');
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store']];
       const DATA_TABS = ['upload', 'exp', 'recv', 'dtr'];
       const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let list = allList.filter((b) => b.status !== 'deleted');
@@ -5512,7 +5633,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       $('#ptools').innerHTML = DATA_TABS.includes(tab) ? '' : `<select class="sel" id="bver" style="min-width:230px">${list.map((b) => `<option value="${b.id}" ${cur && b.id === cur.id ? 'selected' : ''}>FY ${esc(b.fy)} · R${b.version}${b.status === 'final' ? ' · Final' : ''} · ${esc(b.title || '')}</option>`).join('') || '<option value="">New budget</option>'}</select>
         ${admin ? '<button class="btn" id="bsave">Save</button><button class="btn pri" id="brev">Save as revision</button>' : ''}`;
       const inp = (path, v, w = 90, step = 'any', type = 'number') => `<input class="inp bi" data-p="${path}" type="${type}" step="${step}" value="${esc(v ?? '')}" style="width:${w}px;text-align:${type === 'number' ? 'right' : 'left'}" ${admin ? '' : 'disabled'}>`;
-      const pills = `<div class="pills" style="margin-bottom:12px">${TABS.map(([k, t]) => `${k === 'upload' ? '<span class="pill-sep"></span>' : ''}<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="${link(k, cur && cur.id)}">${t}</a>`).join('')}</div>`;
+      const pills = `<div class="pills" style="margin-bottom:12px">${TABS.map(([k, t]) => `${k === 'exp' ? '<span class="pill-sep"></span>' : ''}<a class="pill ${k === tab ? 'on' : ''}" style="text-decoration:none" href="${link(k, cur && cur.id)}">${t}</a>`).join('')}</div>`;
       const setP = (path, val) => { const ks = path.split('.'); let o = D; for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? Number(ks[i]) : ks[i]; if (o[k] == null) o[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; o = o[k]; } const lk = ks[ks.length - 1]; o[/^\d+$/.test(lk) ? Number(lk) : lk] = val; };
       const C0 = () => compute(D);
       const card = (lbl, v, sub, cls = '') => `<div class="kpi ${cls}"><div class="k">${lbl}</div><span class="v">${v}</span><div class="n">${sub || ''}</div></div>`;
@@ -5684,7 +5805,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         }
         return '';
       }
-      const el2 = () => { if (dirty) DRAFT = { key: curKey, D, dirty }; el.innerHTML = pills + `<div id="bbody">${body()}</div>`; bind(); };
+      const el2 = () => { if (dirty) DRAFT = { key: curKey, D, dirty }; el.innerHTML = (prm.standalone ? '' : pills) + `<div id="bbody">${body()}</div>`; bind(); };
       function bind() {
         $$('.bi', el).forEach((i) => { i.onchange = () => { const v = i.type === 'number' ? (i.value === '' ? '' : num(i.value)) : i.value; setP(i.dataset.p, v); if (/^dtr\./.test(i.dataset.p)) saveDtr().catch(A.fail); else dirty = true; const y = window.scrollY; el2(); window.scrollTo(0, y); }; });
         const lst = (path) => path.split('.').reduce((o, k) => o[k], D);
