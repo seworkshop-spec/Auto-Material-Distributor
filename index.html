@@ -5559,6 +5559,31 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return [{ key: 'dtrall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes, wide: true }];
   }
 
+  // new transformers only: received from stores (workshops do not give new DTs)
+  function dtnSheets(D, R, opt = {}) {
+    const X = A.erp, K = D.kva, [F1, F2] = R.FYS;
+    const W = [opt.one ? 0 : 24, 11, 16, 13, 14, 13, 16, 13, 14, 13, 16].filter((x, i) => !(opt.one && i === 0));
+    const H = (t, rs, cs) => c(t, 't', 'h', cs || 1, rs || 1);
+    const head = [[...(opt.one ? [] : [H('Division', 2)]), H('Capacity (KVA)', 2), H(`FY ${F1}`, 1, 4), H(`FY ${F2}`, 1, 4), H('Total requirement as on date', 2)],
+      [H('Declared uneconomical / scrapped'), H('Business plan'), H('New DT received from store'), H('Difference'), H('Declared uneconomical / scrapped'), H('Business plan'), H('New DT received from store'), H('Difference')],
+      [...(opt.one ? [] : [c('')]), c('1'), c('2'), c('3'), c('4'), c('5=3-4'), c('6'), c('7'), c('8'), c('9=7-8'), c('10=5+9')].map((x) => ({ ...x, k: 's' }))];
+    const pick = (r) => [r[0], r[1], r[2], r[1] - r[2]];
+    const line = (lbl, a, b, tot, first, n) => { const cells = []; if (!opt.one && first) cells.push(c(first, 't', 'h', 1, n)); cells.push(c(String(lbl), 't', tot ? 't' : 's'));
+      [a, b].forEach((v) => v.forEach((x, j) => cells.push(c(x, '0', tot ? 't' : j === 2 ? 'y' : j === 3 ? 'c' : '')))); cells.push(c(a[3] + b[3], '0', tot ? 't' : 'c')); return cells; };
+    const block = (key, name) => { const B = R.out[key]; const ra = B.a.map(pick), rb = B.b.map(pick);
+      const rows = K.map((kva, i) => line(kva, ra[i], rb[i], false, i === 0 ? name : null, K.length + 1));
+      rows.push(line('TOTAL', [0, 1, 2, 3].map((j) => sum(ra.map((r) => r[j]))), [0, 1, 2, 3].map((j) => sum(rb.map((r) => r[j]))), true));
+      if (key === 'ALL') rows.forEach((r) => r.forEach((x) => { x.big = true; })); return rows; };
+    const till = R.last ? fd(R.last) : '';
+    const notes = [`Columns 4, 8: new transformers received from stores (Sender Code VS) in 1S RECEIVE DATA · ${R.FYS.map((fy) => `FY ${fy} ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : 'no data'}`).join(' · ')}.`,
+      `Business plan of divisions = circle business plan × capacity-wise damage share of the division.`];
+    const T0 = `New Transformers Received from Store${till ? ' — till ' + till : ''}`;
+    const mk = (key, name, title) => ({ key: 'dtn' + key, name, title, unit: 'Nos.', widths: W, head, rows: block(key, name), notes });
+    if (opt.one) return [mk('ALL', 'Overall', T0 + ' · Electricity Workshop Circle Varanasi'), ...X.DIVS.map(([d, n]) => mk(d, 'EWD ' + n, T0 + ' · EWD ' + n.toUpperCase()))];
+    const rows = [...block('ALL', 'PUVVNL TOTAL · ELECTRICITY WORKSHOP CIRCLE VARANASI')]; X.DIVS.forEach(([d, n]) => rows.push(...block(d, 'EWD ' + n.toUpperCase())));
+    return [{ key: 'dtnall', name: 'Division wise', title: T0, unit: 'Nos.', widths: W, head, rows, notes }];
+  }
+
   // reads any layout: divisions × capacity rows with FY-wise columns, or capacity across the top
   async function dtBook(file) {
     const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
@@ -5619,8 +5644,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Budget',
     async render(el, prm) {
       const admin = A.isAdmin(); const tab = prm.standalone ? 'upload' : (prm.tab === 'upload' ? 'damage' : prm.tab || 'damage');
-      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store']];
-      const DATA_TABS = ['upload', 'exp', 'recv', 'dtr'];
+      const TABS = [['damage', 'Damage details'], ['rates', 'Rates & norms'], ['sheets', 'Budget sheets'], ['ppt', 'BOD presentation'], ['versions', 'Versions'], ['exp', 'Expenditure Division wise'], ['recv', 'Material Received Comparison'], ['dtr', 'NEW & OLD DTs Received from Store'], ['dtn', 'Only New DTs Received Data']];
+      const DATA_TABS = ['upload', 'exp', 'recv', 'dtr', 'dtn']; const SHF = tab === 'dtn' ? dtnSheets : dtrSheets;
       const allList = await DB.all('budgets', { order: ['updated_at', false] }).catch(() => []);
       let list = allList.filter((b) => b.status !== 'deleted');
       let cur = list.find((b) => b.id === Number(prm.id)) || list[0] || null;
@@ -5779,20 +5804,20 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               ${(C.rates || []).map((l, i) => `<tr><td><input class="inp" data-rl="${i}|remark" value="${esc(l.remark || '')}" style="width:150px" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|from" value="${l.from || ''}" ${admin ? '' : 'disabled'}></td><td><input class="inp" type="date" data-rl="${i}|to" value="${l.to || ''}" ${admin ? '' : 'disabled'}></td>${X.RTYPES.map((t) => `<td><input class="inp" type="number" step="any" data-rl="${i}|r|${esc(t)}" value="${(l.r || {})[t] ?? ''}" style="width:85px;text-align:right" ${admin ? '' : 'disabled'}></td>`).join('')}<td>${admin ? `<button class="btn sm" data-rldel="${i}">✕</button>` : ''}</td></tr>`).join('')}
             </tbody></table></div>${admin ? '<button class="btn sm" style="margin-top:8px" id="rladd">+ Rate line</button>' : ''}</div>`;
         }
-        if (tab === 'dtr') {
+        if (tab === 'dtr' || tab === 'dtn') {
           const R = dtrCompute(D); const X = A.erp; const [F1, F2] = R.FYS;
           const ui = (fy, d, i) => inp(`dtr.unec.${fy}.${d}.${i}`, num((((D.dtr.unec || {})[fy] || {})[d] || [])[i]), 70, '1');
           const bi = (fy, i) => inp(`dtr.bp.${fy}.${i}`, num(((D.dtr.bp || {})[fy] || [])[i]), 80, '1');
           const sk = Object.entries(R.skip);
           return `<div class="panel"><div class="row" style="align-items:flex-end">
               <label class="f">1S data<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.cov[fy] ? fd(R.cov[fy][0]) + ' – ' + fd(R.cov[fy][1]) : '—'}`).join(' · ')}</div></label>
-              <label class="f">Issued to store<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.covH[fy] ? fd(R.covH[fy][0]) + ' – ' + fd(R.covH[fy][1]) : '—'}`).join(' · ')}</div></label>
+${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="font-weight:700">${R.FYS.map((fy) => `FY ${fy}: ${R.covH[fy] ? fd(R.covH[fy][0]) + ' – ' + fd(R.covH[fy][1]) : '—'}`).join(' · ')}</div></label>`}
               ${(() => { const nx = (f) => { const y = Number(f.slice(0, 4)) + 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; }; let fs = [...new Set([D.prevFy, D.fy, ...Object.keys(D.dtr.bp || {}), ...Object.keys(D.dtr.unec || {}), ...Object.keys(R.cov)].filter((f) => /^\d{4}-\d{2}$/.test(f)))].sort(); fs.push(nx(fs[fs.length - 1])); fs = [...new Set(fs)];
                 return [0, 1].map((k) => `<label class="f">${k ? 'Second FY' : 'First FY'}<select class="sel" data-dfy="${k}" ${admin ? '' : 'disabled'}>${fs.map((f) => `<option ${R.FYS[k] === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>`).join(''); })()}
               <button class="btn pri" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button></div></div>
             ${UP.dtmsg ? `<div class="panel" style="border-color:#2e7d62"><div class="ph">Updated from Excel</div>${UP.dtmsg}</div>` : ''}
             ${sk.length ? `<div class="panel"><div class="ph">Not counted</div><table class="t bud-in"><thead><tr><th>Description</th><th>Qty</th></tr></thead><tbody>${sk.map(([k, v]) => `<tr><td style="text-align:left">${esc(k)}</td><td class="n">${f0(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:1500px">${dtrSheets(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>
+            <div class="panel" style="background:#fff;overflow-x:auto"><div style="min-width:${tab === 'dtn' ? 1100 : 1500}px">${SHF(D, R).map((s) => sheetHTML(s, D)).join('')}</div></div>
             <div class="panel"><div class="ph">Business plan · Electricity Workshop Circle <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="dbpf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Capacity (KVA)</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
               ${[F1, F2].map((fy) => `<tr><th>Business plan ${esc(fy)}</th>${K.map((_, i) => `<td>${bi(fy, i)}</td>`).join('')}<td class="n"><b>${f0(sum((D.dtr.bp[fy] || [])))}</b></td></tr>`).join('')}</tbody></table></div></div>
             <div class="panel"><div class="ph">Declared uneconomical / scrapped <small>Nos.</small>${admin ? '<label class="btn sm" style="margin-left:auto;cursor:pointer">Upload Excel<input type="file" id="duf" accept=".xlsx,.xls,.xlsm,.csv" hidden></label>' : ''}</div><div class="tw"><table class="t bud-in"><thead><tr><th>Division</th><th>FY</th>${K.map((k) => `<th>${k}</th>`).join('')}<th>Total</th></tr></thead><tbody>
@@ -5894,7 +5919,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if ($('#epr')) $('#epr').onclick = () => A.print(`<div class="bud-doc">${sheetsNow().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
           if ($('#epdf')) $('#epdf').onclick = (e) => A.busy(e.target, () => { const S = sheetsNow(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm('') + '.pdf', S.map((s) => s.widths.length)); });
         }
-        if (tab === 'dtr') {
+        if (tab === 'dtr' || tab === 'dtn') {
           $$('[data-dfy]').forEach((s) => { s.onchange = () => { const R = dtrCompute(D); const f = R.FYS.slice(); f[Number(s.dataset.dfy)] = s.value; D.dtr.fys = f; saveDtr().catch(A.fail); el2(); }; });
           const upl = (id, want) => { const f0i = $('#' + id); if (!f0i) return; f0i.onchange = (e) => A.busy(null, async () => {
             const file = e.target.files[0]; if (!file) return; e.target.value = '';
@@ -5916,9 +5941,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const fys = Object.keys(out).sort(); const R1 = dtrCompute(D); if (!fys.every((f) => R1.FYS.includes(f))) { const last = fys[fys.length - 1]; if (!R1.FYS.includes(last)) { const prev = `${Number(last.slice(0, 4)) - 1}-${last.slice(2, 4)}`; D.dtr.fys = [prev, last]; } }
             await saveDtr(); A.toast(`${file.name}: updated and saved`); el2(); }); };
           upl('dbpf', 'bp'); upl('duf', 'unec');
-          const S1 = () => dtrSheets(D, dtrCompute(D), { one: true });
-          const nm = () => A.safeName(`New and Old DTs Received from Store${dtrCompute(D).last ? ' till ' + fd(dtrCompute(D).last) : ''}`);
-          if ($('#dxl')) $('#dxl').onclick = (e) => A.busy(e.target, () => { const R = dtrCompute(D); return excel(D, null, [...S1(), ...dtrSheets(D, R)], nm()); });
+          const S1 = () => SHF(D, dtrCompute(D), { one: true });
+          const nm = () => A.safeName(`${tab === 'dtn' ? 'New DTs Received from Store' : 'New and Old DTs Received from Store'}${dtrCompute(D).last ? ' till ' + fd(dtrCompute(D).last) : ''}`);
+          if ($('#dxl')) $('#dxl').onclick = (e) => A.busy(e.target, () => { const R = dtrCompute(D); return excel(D, null, [...S1(), ...SHF(D, R)], nm()); });
           if ($('#dpr')) $('#dpr').onclick = () => A.print(`<div class="bud-doc">${S1().map((s, i) => sheetHTML(s, D, i > 0)).join('')}</div>`, { multi: true });
           if ($('#dpdf')) $('#dpdf').onclick = (e) => A.busy(e.target, () => { const S = S1(); return pdfPages(S.map((s) => sheetHTML(s, D)), nm() + '.pdf', S.map((s) => s.widths.length)); });
         }
@@ -5968,7 +5993,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if ($('#brev')) $('#brev').onclick = (e) => A.busy(e.target, () => save(true));
       if ($('#bver')) $('#bver').onchange = () => { if (dirty && !confirm('Discard unsaved changes?')) return; DRAFT = null; location.hash = link(tab, $('#bver').value); };
       if (['upload', 'exp', 'recv'].includes(tab)) await erpLoad();
-      if (tab === 'dtr') { erpCfg(); await dtLoad(); try { const s = A.M.set && A.M.set.dtr_data; if (s) { const v = JSON.parse(s); D.dtr = { unec: { ...D.dtr.unec, ...(v.unec || {}) }, bp: { ...D.dtr.bp, ...(v.bp || {}) }, fys: v.fys || D.dtr.fys || null }; } } catch (e) {} }
+      if (tab === 'dtr' || tab === 'dtn') { erpCfg(); await dtLoad(); try { const s = A.M.set && A.M.set.dtr_data; if (s) { const v = JSON.parse(s); D.dtr = { unec: { ...D.dtr.unec, ...(v.unec || {}) }, bp: { ...D.dtr.bp, ...(v.bp || {}) }, fys: v.fys || D.dtr.fys || null }; } } catch (e) {} }
       const saveDtr = async () => { const v = JSON.stringify(D.dtr); await DB.upsert('settings', [{ key: 'dtr_data', value: v }], 'key'); if (A.M.set) A.M.set.dtr_data = v; };
       el2();
     },
