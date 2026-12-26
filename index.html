@@ -267,6 +267,19 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .sum-d summary span{font-weight:700;font-size:12px;color:#5c4a42;letter-spacing:.05em}
 .sum-d .tw{margin-top:10px}
 @media (max-width:700px){.sum-title{font-size:22px}}
+/* whole app tables in the summary (TF-Tracker) look */
+.panel:has(> .tw > .t), .panel:has(> div > .tw > .t){background:#fff}
+.t th,.t td{border-right:1.5px solid #2b1d18;border-bottom:1.5px solid #2b1d18}
+.t tr>*:first-child{border-left:1.5px solid #2b1d18}
+.t thead th{background:#fff;color:#1f1410;border-top:1.5px solid #2b1d18;font-size:11.5px}
+.t thead th:first-child{background:#fff}
+.t thead tr:first-child th{background:#fbe3cc}
+.t tbody th{background:#fff;color:#1f1410}
+.t tbody td{background:#fff;color:#1d3fa8;font-weight:800}
+.t tr.tot>*,.t tfoot td,.t tfoot th{background:#fbe9d8!important;color:#1d3fa8}
+.t tr.grp>*{background:#fbd3ad!important;color:#1f1410}
+.t td.edit{background:#fffbee}
+.tw{border-radius:0}
 
 </style>
 </head>
@@ -1205,12 +1218,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   App.divName = (id) => { const d = App.M.divisions.find((x) => x.id === id); return d ? d.name : id; };
 
   /* ---------------- shared data queries ---------------- */
-  App.weeklyStatus = async () => (await DB.all('v_weekly_status')).sort((a, b) => (a.week_date < b.week_date ? 1 : -1));
+  // dates after today (blank sheets made in advance) are not taken as latest data
+  const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  App.weeklyStatus = async () => (await DB.all('v_weekly_status')).filter((r) => r.week_date <= todayIso()).sort((a, b) => (a.week_date < b.week_date ? 1 : -1));
   App.latestWeek = async () => {
     const st = await App.weeklyStatus();
     return { complete: E.latestComplete(st, 'week_date', 'divisions_filled', App.M.divisions.length), status: st };
   };
-  App.oilStatus = async () => (await DB.all('v_oil_status')).sort((a, b) => (a.date < b.date ? 1 : -1));
+  App.oilStatus = async () => (await DB.all('v_oil_status')).filter((r) => r.date <= todayIso()).sort((a, b) => (a.date < b.date ? 1 : -1));
   App.latestOilDay = async () => {
     const st = await App.oilStatus();
     return { complete: E.latestComplete(st, 'date', 'workshops_filled', App.M.workshops.length), status: st };
@@ -2354,13 +2369,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const myDiv = ['division', 'workshop'].includes(A.profile.role) ? A.profile.division_id : '';
       const od0 = await A.latestOilDay();
       let d0 = (od0.status[0] || {}).date;
-      if (myDiv) { const ids = A.M.workshops.filter((w) => w.division_id === myDiv).map((w) => w.id); const r0 = ids.length ? await DB.all('oil_daily', { in: { workshop_id: ids }, order: ['date', false], limit: 1 }) : []; if (r0[0]) d0 = r0[0].date; }
+      if (myDiv) { const ids = A.M.workshops.filter((w) => w.division_id === myDiv).map((w) => w.id); const r0 = ids.length ? await DB.all('oil_daily', { in: { workshop_id: ids }, lte: { date: today() }, order: ['date', false], limit: 1 }) : []; if (r0[0]) d0 = r0[0].date; }
+      const fixDiv = A.profile.role === 'workshop' ? myDiv : '';   // EE can view other divisions too
       const S = { date: prm.date || d0 || today(), div: prm.div ?? myDiv, ws: A.profile.role === 'workshop' ? A.profile.workshop_id : Number(prm.ws) || 0 };
       tools(`<button class="btn" id="xl">Excel</button>`);
       A.pageSync = !!A.Sync;
       el.innerHTML = `<div class="pills"><a class="pill on" style="text-decoration:none" href="#/oildaily">Daily register</a><a class="pill" style="text-decoration:none" href="#/oildaily?tab=rec">Oil recovery</a></div><div class="panel"><div class="row">
         <button class="btn" id="prev">◀</button><label class="f">Date<input class="inp" type="date" id="dt" value="${S.date}"></label><button class="btn" id="next">▶</button>
-        <label class="f">Division${myDiv ? `<input class="inp" value="${esc(A.divName(myDiv))}" disabled><input type="hidden" id="dv" value="${myDiv}">` : A.divSelect('dv', S.div, true)}</label>
+        <label class="f">Division${fixDiv ? `<input class="inp" value="${esc(A.divName(fixDiv))}" disabled><input type="hidden" id="dv" value="${fixDiv}">` : A.divSelect('dv', S.div, true)}</label>
         <label class="f">Workshop<select class="sel" id="wsf"></select></label><button class="btn pri hidden" id="save">Save day</button></div></div>
         <div class="panel" id="grid"></div>`;
       const R = {};
@@ -2854,7 +2870,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Dashboard',
     async render(el, prm) {
       const div = A.profile.role === 'division' ? A.profile.division_id : null;
-      const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30, select: 'id' }), DB.all('distributions', { gte: { di_date: fyStart() }, select: 'id,status,di_uploaded_at,source,ir_id' })]);
+      const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30, select: 'id' }), DB.all('distributions', { gte: { di_date: fyStart() }, select: 'id,status,di_uploaded_at,source,ir_id,di_no,firm' })]);
       // default period: the latest 6 daily oil sheets (faster); a chosen date range reads more
       const sixBack = (d) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - 5); return x.toISOString().slice(0, 10); };
       const to = prm.to || od.complete || today(), from = prm.from || (od.complete ? sixBack(od.complete) : A.monthStart());
@@ -2867,6 +2883,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         eeIds.length ? DB.all('store_receipts', { in: { distribution_id: eeIds }, ...(div ? { eq: { store: eeStore } } : {}), select: 'distribution_id,store,status' }) : [],
         DB.all('ws_allotments', { ...(div ? { eq: { division_id: div } } : {}), select: 'line_id,division_id,workshop_id,qty,received' }),
         div ? A.wsBalanceMap(div) : null]);
+      // counts are of DIs (DI no. + firm), not of items
+      const dKey = (id) => { const d = dists.find((x) => x.id === id); return d ? (d.di_no || 'x' + d.id) + '|' + (d.firm || '') : null; };
+      const lKey = (l) => (l ? dKey(l.distribution_id) : null);
+      const lineById = {}; eeLs.forEach((l) => { lineById[l.id] = l; });
+      const wKey = (w) => lKey(lineById[w.line_id]) || (w.di_no ? 'n' + w.di_no : 'w' + (w.line_id || ''));
+      const nDI = (keys) => new Set(keys.filter(Boolean)).size;
       const freshWs = {}; oilRows.forEach((r) => { freshWs[r.workshop_id] = num(r.bal_fresh); });
       const freshDiv = {}; A.M.workshops.forEach((w) => { freshDiv[w.division_id] = (freshDiv[w.division_id] || 0) + (freshWs[w.id] || 0); });
       const latest = st.status[0]; const nDiv = A.M.divisions.length;
@@ -2881,18 +2903,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (div) {
         const ls = eeLs, store = eeStore, rc = eeRc;
         const atStore = new Set(ls.filter((l) => l.target === store && num(l.qty) > 0).map((l) => l.distribution_id));
-        const toRecv = [...atStore].filter((id) => !rc.some((r) => r.distribution_id === id && r.status === 'RECEIVED')).length + ls.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0 && !l.received).length;
-        const toIssue = ls.filter((l) => l.target === store && l.division_id !== div && num(l.qty) > 0 && !l.issued).length;
+        const toRecv = nDI([...[...atStore].filter((id) => !rc.some((r) => r.distribution_id === id && r.status === 'RECEIVED')).map(dKey), ...ls.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0 && !l.received).map(lKey)]);
+        const toIssue = nDI(ls.filter((l) => l.target === store && l.division_id !== div && num(l.qty) > 0 && !l.issued).map(lKey));
         const W = eeW;
-        const pendAllot = ls.filter((l) => l.division_id === div && l.received && num(l.qty) > 0 && !W.some((w) => w.line_id === l.id)).length;
-        eeK = kpi('DIs to receive', toRecv, '', 'g') + kpi('To issue to other divisions', toIssue, '') + kpi('Pending for workshop allotment', pendAllot, '', pendAllot ? 'd' : '') + kpi('Workshop receipt pending', W.filter((w) => !w.received && num(w.qty) > 0).length, '');
+        const pendAllot = nDI(ls.filter((l) => l.division_id === div && l.received && num(l.qty) > 0 && !W.some((w) => w.line_id === l.id)).map(lKey));
+        eeK = kpi('DIs to receive', toRecv, '', 'g') + kpi('To issue to other divisions', toIssue, '') + kpi('Pending for workshop allotment', pendAllot, '', pendAllot ? 'd' : '') + kpi('Workshop receipt pending', nDI(W.filter((w) => !w.received && num(w.qty) > 0).map(wKey)), '');
         // workshop monitoring
         const weeks = []; const wsm = {};   // shown only when workshop stock is not entered
         const wss = A.wsOf(div);
         const gws = (g, wid) => A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + num((wsm[m.id] || {})[wid]), 0);
         wsPanel = `<div class="panel"><div class="ph">Workshop monitoring <small>workshop stock ${weeks[0] ? fd(weeks[0]) : '— not entered'} · oil ${od.complete ? fd(od.complete) : '—'}</small></div>
           ${A.table([{ t: 'Workshop', k: 'w' }, { t: 'SE Wire (kg)', k: 'se', n: 1 }, { t: 'Strip (kg)', k: 'st', n: 1 }, { t: 'DPC Wire (kg)', k: 'dp', n: 1 }, { t: 'Fresh oil (L)', k: 'fo', n: 1 }, { t: 'Allotments not received', k: 'pr', n: 1 }],
-            [...wss.map((w) => ({ w: esc(w.name), se: fmt(gws('SE Wire', w.id), 0), st: fmt(gws('Strip', w.id), 0), dp: fmt(gws('DPC Wire', w.id), 0), fo: fmt(freshWs[w.id] || 0, 0), pr: W.filter((x) => x.workshop_id === w.id && !x.received && num(x.qty) > 0).length })),
+            [...wss.map((w) => ({ w: esc(w.name), se: fmt(gws('SE Wire', w.id), 0), st: fmt(gws('Strip', w.id), 0), dp: fmt(gws('DPC Wire', w.id), 0), fo: fmt(freshWs[w.id] || 0, 0), pr: nDI(W.filter((x) => x.workshop_id === w.id && !x.received && num(x.qty) > 0).map(wKey)) })),
               { w: 'Store', se: fmt(gws('SE Wire', 0), 0), st: fmt(gws('Strip', 0), 0), dp: fmt(gws('DPC Wire', 0), 0), fo: '', pr: '' }])}</div>`;
       }
       const ex = '<button class="btn" id="dxl">Excel</button><button class="btn" id="dpr">Print</button><button class="btn" id="dpdf">PDF</button>';
@@ -2924,16 +2946,19 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       // ---------- summary table (division wise for circle, workshop wise for EE) ----------
       const MT = (v) => fmt(v / 1000, 2);
       const stockG = (g, d, wid) => (wid != null ? A.M.materials.filter((m) => m.grp === g).reduce((a, m) => a + num(((eeBal && eeBal.map[m.id]) || {})[wid]), 0) : groupTot(g, d));
-      const pipe = (d) => { const store = (A.M.divisions.find((x) => x.id === d) || {}).name_hi; const L = eeLs; const R = eeRc;
+      const pipeK = (d) => { const store = (A.M.divisions.find((x) => x.id === d) || {}).name_hi; const L = eeLs; const R = eeRc;
         const atStore = new Set(L.filter((l) => l.target === store && num(l.qty) > 0).map((l) => l.distribution_id));
-        const toRecv = [...atStore].filter((id) => !R.some((r) => r.distribution_id === id && r.store === store && r.status === 'RECEIVED')).length + L.filter((l) => l.division_id === d && l.target !== store && num(l.qty) > 0 && !l.received).length;
-        const pend = L.filter((l) => l.division_id === d && l.received && num(l.qty) > 0 && !eeW.some((w) => w.line_id === l.id)).length;
-        const wr = eeW.filter((w) => (w.division_id || div) === d && !w.received && num(w.qty) > 0).length; return { toRecv, pend, wr }; };
+        const toRecv = [...[...atStore].filter((id) => !R.some((r) => r.distribution_id === id && r.store === store && r.status === 'RECEIVED')).map(dKey), ...L.filter((l) => l.division_id === d && l.target !== store && num(l.qty) > 0 && !l.received).map(lKey)];
+        const pend = L.filter((l) => l.division_id === d && l.received && num(l.qty) > 0 && !eeW.some((w) => w.line_id === l.id)).map(lKey);
+        const wr = eeW.filter((w) => (w.division_id || div) === d && !w.received && num(w.qty) > 0).map(wKey); return { toRecv, pend, wr }; };
+      const pipe = (d) => { const k = pipeK(d); return { toRecv: nDI(k.toRecv), pend: nDI(k.pend), wr: nDI(k.wr) }; };
+      const wsPend = (wid) => nDI(eeW.filter((x) => x.workshop_id === wid && !x.received && num(x.qty) > 0).map(wKey));
       const recOf = (name) => (recS.rows || []).find((r) => r.name === name) || {};
-      const sumRows = div ? A.wsOf(div).map((w) => ({ name: w.name, se: stockG('SE Wire', div, w.id), st: stockG('Strip', div, w.id), dp: stockG('DPC Wire', div, w.id), fo: freshWs[w.id] || 0, p: { toRecv: '', pend: '', wr: eeW.filter((x) => x.workshop_id === w.id && !x.received && num(x.qty) > 0).length }, rc: recOf(w.name) }))
+      const sumRows = div ? A.wsOf(div).map((w) => ({ name: w.name, se: stockG('SE Wire', div, w.id), st: stockG('Strip', div, w.id), dp: stockG('DPC Wire', div, w.id), fo: freshWs[w.id] || 0, p: { toRecv: '', pend: '', wr: wsPend(w.id) }, rc: recOf(w.name) }))
         : A.M.divisions.map((d) => ({ name: 'EWD ' + d.name.toUpperCase(), se: groupTot('SE Wire', d.id), st: groupTot('Strip', d.id), dp: groupTot('DPC Wire', d.id), fo: freshDiv[d.id] || 0, p: pipe(d.id), rc: recOf(d.name) }));
       if (div) sumRows.push({ name: 'STORE', se: stockG('SE Wire', div, 0), st: stockG('Strip', div, 0), dp: stockG('DPC Wire', div, 0), fo: 0, p: { ...pipe(div), wr: '' }, rc: {} });
       const sumT = sumRows.reduce((a, r) => { ['se', 'st', 'dp', 'fo'].forEach((k) => { a[k] += num(r[k]); }); ['toRecv', 'pend', 'wr'].forEach((k) => { a.p[k] += num(r.p[k]); }); return a; }, { se: 0, st: 0, dp: 0, fo: 0, p: { toRecv: 0, pend: 0, wr: 0 } });
+      { const ks = div ? [pipeK(div)] : A.M.divisions.map((d) => pipeK(d.id)); sumT.p.toRecv = nDI(ks.flatMap((k) => k.toRecv)); sumT.p.pend = nDI(ks.flatMap((k) => k.pend)); sumT.p.wr = nDI(ks.flatMap((k) => k.wr)); }
       const recT = div ? recOf(`${A.divName(div)} total`) : recOf('PuVVNL total');
       const pc = (r) => (r && r.pc != null ? `<span style="color:${r.pc < A.recPct() ? '#c92a2a' : '#1d6b33'}">${fmt(r.pc, 1)}%</span>` : '—');
       const sumTable = `<div class="panel sumbox"><div class="sum-h">${div ? 'WORKSHOP WISE SUMMARY' : 'DIVISION WISE SUMMARY'}</div><div class="tw"><table class="sumt"><thead>
@@ -2942,7 +2967,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         ${sumRows.map((r) => `<tr><th class="l">${esc(r.name)}</th><td>${MT(r.se)}</td><td>${MT(r.st)}</td><td>${MT(r.dp)}</td><td>${r.fo ? fmt(r.fo / 1000, 1) : '—'}</td><td>${r.p.toRecv === '' ? '' : fmt(r.p.toRecv)}</td><td class="${num(r.p.pend) ? 'hot' : ''}">${r.p.pend === '' ? '' : fmt(r.p.pend)}</td><td>${r.p.wr === '' ? '' : fmt(r.p.wr)}</td><td>${r.rc.fed != null ? fmt(r.rc.fed) : '—'}</td><td>${r.rc.recd != null ? fmt(r.rc.recd, 0) : '—'}</td><td>${pc(r.rc)}</td></tr>`).join('')}
         <tr class="tot"><th class="l">TOTAL</th><td>${MT(sumT.se)}</td><td>${MT(sumT.st)}</td><td>${MT(sumT.dp)}</td><td>${fmt(sumT.fo / 1000, 1)}</td><td>${fmt(sumT.p.toRecv)}</td><td>${fmt(sumT.p.pend)}</td><td>${fmt(sumT.p.wr)}</td><td>${recT.fed != null ? fmt(recT.fed) : '—'}</td><td>${recT.recd != null ? fmt(recT.recd, 0) : '—'}</td><td>${pc(recT)}</td></tr></tbody></table></div>
         ${div ? '' : `<details class="sum-d"><summary>WORKSHOP WISE <span>· TAP TO OPEN</span></summary><div class="tw"><table class="sumt"><thead><tr><th class="l">WORKSHOP</th><th class="l">DIVISION</th><th>FRESH OIL (KL) · ${od.complete ? fd(od.complete) : ''}</th><th>WORKSHOP RECEIPT PENDING</th></tr></thead><tbody>
-          ${A.M.workshops.map((w) => `<tr><th class="l">${esc(w.name)}</th><td class="l">${esc(A.divName(w.division_id))}</td><td>${freshWs[w.id] ? fmt(freshWs[w.id] / 1000, 2) : '—'}</td><td>${fmt(eeW.filter((x) => x.workshop_id === w.id && !x.received && num(x.qty) > 0).length)}</td></tr>`).join('')}</tbody></table></div></details>`}</div>`;
+          ${A.M.workshops.map((w) => `<tr><th class="l">${esc(w.name)}</th><td class="l">${esc(A.divName(w.division_id))}</td><td>${freshWs[w.id] ? fmt(freshWs[w.id] / 1000, 2) : '—'}</td><td>${fmt(wsPend(w.id))}</td></tr>`).join('')}</tbody></table></div></details>`}</div>`;
       el.innerHTML = `
       <div class="sum-top"><div><div class="sum-title">${div ? esc(A.divName(div)) + ' Division Summary' : 'PuVVNL Workshops Summary'}</div><div class="sum-sub">${fd(today())} · from ${fd(from)} to ${fd(to)}</div></div>
         <div class="row" style="align-items:flex-end"><label class="f">From<input class="inp" type="date" id="dfr" value="${from}"></label><label class="f">To<input class="inp" type="date" id="dto" value="${to}"></label><button class="btn pri" id="dgo" style="align-self:flex-end">Show Summary</button>${A.isAdmin() && (prm.from || prm.to) ? '<button class="btn" id="dgs" style="align-self:flex-end">Read Google Sheet for these dates</button>' : ''}</div></div>
@@ -3535,7 +3560,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <label class="f">Week date<input class="inp" type="date" id="wk" value="${S.week}"></label>
           <label class="f">Show<select class="sel" id="wmode"><option value="wk">Weekly stock</option><option value="bal">Current balance (stock + received)</option></select></label>
           <label class="f">Saved weeks<select class="sel" id="wks"><option value="">—</option>${weeks.slice(0, 40).map((w) => `<option value="${w}" ${w === S.week ? 'selected' : ''}>${fd(w)}</option>`).join('')}</select></label>
-          ${can ? '<button class="btn pri" id="save" style="align-self:flex-end">Save week</button>' : ''}${can && weeks.length ? '<button class="btn" id="wmv" style="align-self:flex-end">Change date of saved week</button>' : ''}</div>
+          ${can ? '<button class="btn pri" id="save" style="align-self:flex-end">Save week</button>' : ''}${can && weeks.length ? '<button class="btn" id="wmv" style="align-self:flex-end">Change date of saved week</button><button class="btn" id="wdel" style="align-self:flex-end">Delete saved week</button>' : ''}</div>
         ${can ? `<div class="row" style="margin-top:12px">
           <label class="f" style="flex:1 1 380px">Division Google Sheet link<input class="inp" id="lnk" value="${esc(dv.stock_link || '')}" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
           <button class="btn" id="lsave" style="align-self:flex-end">Save link</button><button class="btn navy" id="lfetch" style="align-self:flex-end">Fetch from link</button></div>` : ''}
@@ -3576,12 +3601,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         await DB.upsert('weekly_stock', wkRows, 'week_date,division_id,material_id');
         A.toast(`Saved ${fd(wk)} — division total updated`);
       }
-      async function applySheet(wb, name) {
+      async function applySheet(wb, name, tabDate) {
         let best = null;
         wb.SheetNames.forEach((n) => { const r = E.parseDivisionSheet(XLSX, wb.Sheets[n], n, A.M.materials, wss); if (r.rows.length && (!best || r.rows.length > best.rows.length)) best = r; });
         if (!best) throw new Error(`No workshop columns found (${wss.map((w) => w.name).join(', ')}, STORE)`);
         // a date written in the sheet that is old (or in the future) is not used: stock is saved for today
-        if (best.date) { const dd = (new Date(today()) - new Date(best.date)) / 864e5; if (dd >= 0 && dd <= 10) $('#wk').value = best.date; else { $('#wk').value = today(); A.toast(`Sheet shows date ${fd(best.date)} · saved as ${fd(today())}`); } }
+        if (tabDate) $('#wk').value = tabDate;
+        else if (best.date) { const dd = (new Date(today()) - new Date(best.date)) / 864e5; if (dd >= 0 && dd <= 10) $('#wk').value = best.date; else { $('#wk').value = today(); A.toast(`Sheet shows date ${fd(best.date)} · saved as ${fd(today())}`); } }
         else $('#wk').value = today();
         S.data = {}; best.rows.forEach((r) => { (S.data[r.material_id] = S.data[r.material_id] || {})[r.workshop_id] = r.qty; });
         S.week = $('#wk').value; draw();
@@ -3590,7 +3616,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       if ($('#wmv')) $('#wmv').onclick = (e) => { const from = $('#wks').value || weeks[0]; const to = prompt(`New date for stock of ${fd(from)} (dd.mm.yyyy)`, fd(today())); if (!to) return;
         const iso = E.parseDate(to); if (!iso) return A.toast('Invalid date', true); if (weeks.includes(iso)) return A.toast(`Stock of ${fd(iso)} is already saved`, true);
-        A.busy(e.target, async () => { await DB.updateWhere('ws_stock', { week_date: iso }, { division_id: div, week_date: from }); await DB.updateWhere('weekly_stock', { week_date: iso }, { division_id: div, week_date: from }); A.toast(`Stock of ${fd(from)} moved to ${fd(iso)}`); A.go(`#/wsstock?week=${iso}${isEE() ? '' : '&div=' + div}`); A.route(); }); };
+        A.busy(e.target, async () => { await DB.updateWhere('ws_stock', { week_date: iso }, { division_id: div, week_date: from }); A.toast(`Stock of ${fd(from)} moved to ${fd(iso)}`); A.go(`#/wsstock?week=${iso}${isEE() ? '' : '&div=' + div}`); A.route(); }); };
+      if ($('#wdel')) $('#wdel').onclick = (e) => { const w = $('#wks').value; if (!w) return A.toast('Select the saved week', true); if (!confirm(`Delete workshop stock of ${fd(w)}?`)) return;
+        A.busy(e.target, async () => { await DB.del('ws_stock', { division_id: div, week_date: w }); A.toast(`Stock of ${fd(w)} deleted`); A.go(`#/wsstock${isEE() ? '' : '?div=' + div}`); A.route(); }); };
       $('#wk').onchange = load; $('#wmode').onchange = () => A.busy(null, load); $('#wks').onchange = () => { if ($('#wks').value) { $('#wk').value = $('#wks').value; load(); } };
       if ($('#dv') && !isEE()) $('#dv').onchange = () => A.go(`#/wsstock?div=${$('#dv').value}`);
       if ($('#save')) $('#save').onclick = (e) => A.busy(e.target, saveWeek);
@@ -3598,6 +3626,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if ($('#lsave')) $('#lsave').onclick = (e) => A.busy(e.target, async () => { await DB.update('divisions', { stock_link: $('#lnk').value.trim() || null }, { id: div }); dv.stock_link = $('#lnk').value.trim(); A.toast('Link saved'); });
       if ($('#lfetch')) $('#lfetch').onclick = (e) => A.busy(e.target, async () => {
         const url = E.sheetCsvUrl($('#lnk').value); if (!url) throw new Error('Paste the Google Sheet link');
+        // the sheet has one tab per date (dd.mm.yyyy): read the latest dated tab up to today
+        const base = url.replace(/&gid=\d+/, ''); const iso = (d) => d.toISOString().slice(0, 10);
+        const nm = (d) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+        const days = []; for (let i = 0; i <= 62; i++) { const d = new Date(today() + 'T12:00:00'); d.setDate(d.getDate() - i); days.push(d); }
+        for (let i = 0; i < days.length; i += 8) {
+          const got = await Promise.all(days.slice(i, i + 8).map(async (d) => { try { const r = await fetch(`${base}&sheet=${encodeURIComponent(nm(d))}`); if (!r.ok) return null; const t = await r.text(); if (/<html/i.test(t.slice(0, 200))) return null;
+            const wb = XLSX.read(t, { type: 'string' }); const pr = E.parseDivisionSheet(XLSX, wb.Sheets[wb.SheetNames[0]], nm(d), A.M.materials, wss); return pr.rows.length && pr.date === iso(d) ? { wb, date: iso(d) } : null; } catch (x) { return null; } }));
+          const hit = got.find(Boolean); if (hit) { await applySheet(hit.wb, `Google Sheet tab ${fd(hit.date)}`, hit.date); return; }
+        }
         let txt;
         try { const r = await fetch(url); if (!r.ok) throw new Error(); txt = await r.text(); } catch (x) { throw new Error('Sheet not readable. In Google Sheet: Share → General access → "Anyone with the link" (Viewer). Or use Import Excel.'); }
         if (/<html/i.test(txt.slice(0, 200))) throw new Error('Sheet not shared. In Google Sheet: Share → "Anyone with the link" (Viewer).');
@@ -3677,7 +3714,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const rc = R.find((r) => r.distribution_id === d.id && r.store === store);
             return { d, ls, own, others, rc, total: ls.reduce((a, l) => a + num(l.qty), 0) };
           }).filter(Boolean);
-          const pwaN = rows.filter((x) => notAllotted(x.own)).length; if ($('#pwa')) $('#pwa').textContent = `Pending for workshop allotment (${pwaN})`;
+          const pwaN = new Set(rows.filter((x) => notAllotted(x.own)).map((x) => (x.d.di_no || 'x' + x.d.id) + '|' + (x.d.firm || ''))).size; if ($('#pwa')) $('#pwa').textContent = `Pending for workshop allotment (${pwaN})`;
           rows.splice(0, rows.length, ...rows.filter((x) => (PWA ? notAllotted(x.own) : !open() || !x.rc || x.rc.status !== 'RECEIVED' || x.others.some((l) => !l.issued))));
           { const o = []; const m = new Map(); rows.forEach((x) => { const k = gkey(x.d); if (!m.has(k)) { m.set(k, []); o.push(k); } m.get(k).push(x); }); rows.splice(0, rows.length, ...o.flatMap((k) => m.get(k))); X.G = m; }
           let lastG = '';
@@ -3707,7 +3744,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         } else if (tab === 'other') {
           const rows = L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) }))
             .filter((x) => x.d && x.d.category !== 'oil');
-          { const n = rows.filter((x) => notAllotted(x.l)).length; if ($('#pwa')) $('#pwa').textContent = `Pending for workshop allotment (${n})`; }
+          { const n = new Set(rows.filter((x) => notAllotted(x.l)).map((x) => (x.d.di_no || 'x' + x.d.id) + '|' + (x.d.firm || ''))).size; if ($('#pwa')) $('#pwa').textContent = `Pending for workshop allotment (${n})`; }
           rows.splice(0, rows.length, ...rows.filter((x) => (PWA ? notAllotted(x.l) : !open() || !x.l.received)));
           { const o = []; const m = new Map(); rows.forEach((x) => { const k = 'o' + gkey(x.d) + '|' + x.l.target; if (!m.has(k)) { m.set(k, []); o.push(k); } m.get(k).push(x); }); rows.splice(0, rows.length, ...o.flatMap((k) => m.get(k))); X.GO = m; }
           let lastO = '';
