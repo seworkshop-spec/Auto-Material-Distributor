@@ -4514,13 +4514,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Audit (material & oil)',
     async render(el, prm) {
       const fixed = A.profile.role === 'division' ? A.profile.division_id : null;
-      const S = { from: prm.from || A.monthStart(), to: prm.to || today(), div: fixed || (prm.div ?? (A.profile.role === 'workshop' ? A.profile.division_id || '' : '')), open: prm.open || '', close: prm.close || '' };
+      const S = { from: prm.from || A.monthStart(), to: prm.to || today(), div: fixed || (prm.div ?? (A.profile.role === 'workshop' ? A.profile.division_id || '' : '')), open: prm.open || '', close: prm.close || '', ws: prm.ws != null ? Number(prm.ws) : (A.profile.role === 'workshop' ? -1 : -1) };   // ws: -1 all, 0 store, id workshop
       tools('<button class="btn" id="axl">Excel</button><button class="btn" id="apr">Print</button><button class="btn pri" id="apdf">PDF</button>');
       const status = await A.weeklyStatus();
       el.innerHTML = `<div class="panel"><div class="row">
           <label class="f">From<input class="inp" type="date" id="af" value="${S.from}"></label>
           <label class="f">To<input class="inp" type="date" id="at" value="${S.to}"></label>
           <label class="f">Division${fixed ? `<input class="inp" value="${esc(A.divName(fixed))}" disabled>` : `<select class="sel" id="adv"><option value="">All Divisions</option>${A.M.divisions.map((d) => `<option value="${d.id}" ${d.id === S.div ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`}</label>
+          <label class="f">Workshop<select class="sel" id="aws"></select></label>
           <label class="f">Opening stock sheet<select class="sel" id="aop"></select></label>
           <label class="f">Closing stock sheet<select class="sel" id="acl"></select></label></div></div>
         <div id="ares"></div>`;
@@ -4539,13 +4540,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const divs = scope();
         const [w1, w2, lines, tf, oil] = await Promise.all([
           S.open ? DB.all('weekly_stock', { eq: { week_date: S.open } }) : [], S.close ? DB.all('weekly_stock', { eq: { week_date: S.close } }) : [],
-          DB.all('distribution_lines', { eq: { received: true }, gte: { received_date: S.from }, lte: { received_date: S.to } }),
+          A.recvSrc() === '1s' ? Promise.resolve([]) : DB.all('distribution_lines', { eq: { received: true }, gte: { received_date: S.from }, lte: { received_date: S.to } }),
           A.tfCounts(S.from, S.to),
           DB.all('oil_daily', { gte: { date: S.from }, lte: { date: S.to } }),
         ]);
         const dids = [...new Set(lines.map((l) => l.distribution_id))];
         const dists = dids.length ? await DB.all('distributions', { in: { id: dids } }) : [];
-        const recdMat = (mid, dv) => lines.filter((l) => dv.includes(l.division_id) && (dists.find((d) => d.id === l.distribution_id) || {}).material_id === mid).reduce((a, l) => a + num(l.recd_qty ?? l.qty), 0);
+        // received in the division: 1S receipts at its workshops, or DI receipts in app (setting)
+        const R1 = A.recvSrc() === '1s' ? (await Promise.all(divs.map((d) => A.recv1S(d, S.from, S.to)))).flat() : null;
+        const recdMat = (mid, dv) => R1 ? R1.filter((x) => x.material_id === mid && x.ws && x.q > 0).reduce((a, x) => a + x.q, 0) : lines.filter((l) => dv.includes(l.division_id) && (dists.find((d) => d.id === l.distribution_id) || {}).material_id === mid).reduce((a, l) => a + num(l.recd_qty ?? l.qty), 0);
         const stk = (rows, mid, dv) => rows.filter((r) => r.material_id === mid && dv.includes(r.division_id)).reduce((a, r) => a + num(r.total_qty), 0);
         let cnt = {}; divs.forEach((d) => addC(cnt, countsFor(tf, d)));
         const hasStd = divs.some((d) => Object.keys(countsFor(tf, d) || {}).length);
@@ -4564,7 +4567,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             body += `<tr><td class="n">${++sl}</td><th>${esc(m.name)}</th><td>${esc(m.unit || '')}</td><td class="n">${n0(o)}</td><td class="n">${n0(r)}</td><td class="n">${n0(o + r)}</td><td class="n">${n0(c)}</td><td class="n">${n0(h)}</td><td class="n">${s == null ? '—' : n0(s)}</td><td class="n">${s == null ? '—' : dcell(h - s)}</td></tr>`;
           });
           flush();
-          return `<div class="tw"><table class="t"><thead><tr><th>Sl No</th><th>Name of Material</th><th>Unit</th><th>Opening Balance as on ${fd(o1)}</th><th>Material Received During this Period</th><th>Total</th><th>Total Balance as on ${fd(o2)} in Workshop &amp; Store</th><th>Consumed as per Weekly Balance (Opening &amp; Closing)</th><th>Consumption as per Standard</th><th>Difference (Consumed − Standard)</th></tr>
+          return `<div class="tw"><table class="t"><thead><tr><th>Sl No</th><th>Name of Material</th><th>Unit</th><th>Opening Balance as on ${fd(o1)}</th><th>Material Received During this Period${A.recvSrc() === '1s' ? ' (1S data)' : ' (DI receipts)'}</th><th>Total</th><th>Total Balance as on ${fd(o2)} in Workshop &amp; Store</th><th>Consumed as per Weekly Balance (Opening &amp; Closing)</th><th>Consumption as per Standard</th><th>Difference (Consumed − Standard)</th></tr>
             <tr><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6=4+5</th><th>7</th><th>8=6-7</th><th>9</th><th>10=8-9</th></tr></thead><tbody>${body || '<tr><th colspan="10">No data</th></tr>'}</tbody></table></div>`;
         };
         OUT.push({ key: 'Material', title: `Material availability & balance position · ${title} · ${fd(S.from)} to ${fd(S.to)}`,
@@ -4623,11 +4626,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         else { A.M.divisions.forEach((d) => { const c = countsFor(tf, d.id); addC(TT, c); trows += trow(++sl, d.name, c); }); trows += trow('', 'TOTAL', TT, true); }
         OUT.push({ key: 'Transformer Repaired', title: `Transformer repaired · ${title} · from ${fd(S.from)} to ${fd(S.to)}`,
           html: `<div class="tw"><table class="t"><thead><tr><th>S. No.</th><th>Workshop Division</th>${KVAS.map((k) => `<th>${k} KVA</th>`).join('')}<th>Total</th></tr></thead><tbody>${trows}</tbody></table></div>` });
+        // one workshop chosen: its own material audit only
+        if (S.div && S.ws >= 0) { const wn = S.ws ? (A.M.workshops.find((w) => w.id === S.ws) || {}).name : 'Store'; const has = OUT.some((o) => o.key === 'Material ' + wn);
+          OUT = OUT.filter((o) => o.key === 'Material ' + wn || !o.key.startsWith('Material'));
+          if (!has) OUT.unshift({ key: 'Material ' + wn, title: `Material audit · ${wn} · ${fd(S.from)} to ${fd(S.to)}`, html: '<p class="muted">Workshop stock (Workshop stock page) is not saved for this period, so the workshop audit cannot be made.</p>' }); }
         $('#ares').innerHTML = OUT.map((o, i) => `<div class="panel" data-sec="${i}"><div class="ph">${esc(o.title)}</div>${o.html}</div>`).join('');
       }
+      const fillWs = () => { const s = $('#aws'); s.disabled = !S.div; s.innerHTML = `<option value="-1">All (division)</option>` + (S.div ? [...A.wsOf(S.div), { id: 0, name: 'Store' }].map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join('') : ''); if (!S.div) S.ws = -1; };
+      fillWs(); $('#aws').onchange = () => { S.ws = Number($('#aws').value); A.busy(null, load); };
       fillSheets(!S.open);
       $('#af').onchange = $('#at').onchange = () => { S.from = $('#af').value; S.to = $('#at').value; fillSheets(true); A.busy(null, load); };
-      if ($('#adv')) $('#adv').onchange = () => { S.div = $('#adv').value; fillSheets(true); A.busy(null, load); };
+      if ($('#adv')) $('#adv').onchange = () => { S.div = $('#adv').value; S.ws = -1; fillWs(); fillSheets(true); A.busy(null, load); };
       $('#aop').onchange = $('#acl').onchange = () => A.busy(null, load);
       const parts = () => $$('#ares .panel').map((p) => ({ title: OUT[+p.dataset.sec].title, key: OUT[+p.dataset.sec].key, table: $('table', p) }));
       const fname = () => A.safeName(`Audit ${S.div ? A.divName(S.div) : 'All'} ${fd(S.from)} to ${fd(S.to)}`);
@@ -6311,11 +6320,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     if (div) r = /^ESC/i.test(n) || (!/^EWC/i.test(n) && !w) ? { div, ws: 0 } : { div, ws: w ? w.id : 0 };
     PLANT.set(n, r); return r;
   };
+  const R1C = new Map();   // same date range read once for all divisions
   A.recvSrc = () => ((A.M.set || {}).recv_src || '1s');
   // receipts from 1S data for a division: + at the receiving workshop / store, − at the issuing one (same division)
   A.recv1S = async (div, from, to, gt) => {
     const q = { lte: { d: to }, eq: { del: false } }; q[gt ? 'gt' : 'gte'] = { d: from };
-    const rs = await DB.all('erp_material', q).catch(() => DB.all('erp_material', { lte: { d: to }, [gt ? 'gt' : 'gte']: { d: from } }).catch(() => []));
+    const ck = from + '|' + to + '|' + (gt ? 1 : 0); const hit = R1C.get(ck);
+    const rs = hit && Date.now() - hit.t < 60000 ? hit.rs : await DB.all('erp_material', q).catch(() => DB.all('erp_material', { lte: { d: to }, [gt ? 'gt' : 'gte']: { d: from } }).catch(() => []));
+    R1C.set(ck, { t: Date.now(), rs });
     const out = [];
     rs.forEach((r) => { const m = matOf(r.descr); if (!m) return; const qty = num(r.qty); if (!qty) return;
       const rp = A.plantOf(r.recv), ip = A.plantOf(r.issued);
