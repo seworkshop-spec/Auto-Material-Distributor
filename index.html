@@ -1429,6 +1429,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       DB.all('materials', { order: ['sort'] }), DB.all('material_std'), DB.all('damage_share'), DB.all('oil_std'), DB.all('settings'), DB.all('group_std').catch(() => []),
     ]);
     const set = {}; settings.forEach((s) => { set[s.key] = s.value; });
+    // a material added later (e.g. "Cotton Tape 1" X 25 Mtr" under Others) is kept with its own kind
+    // (next to "Cotton Tape 1" x 50 Mtr", strips with strips …): same group, right after the last of that kind
+    const moved = App.placeMaterials(materials);
+    if (moved.length && App.profile && App.profile.role === 'admin') DB.upsert('materials', moved.map((m) => ({ id: m.id, name: m.name, grp: m.grp, unit: m.unit, sort: m.sort, active: m.active !== false })), 'id').catch(() => {});
     App.M = { divisions, workshops, oil_centers, materials, std, damage, oil_std, set, group_std, divIds: divisions.map((d) => d.id) };
     App.M.mat = new Map(materials.map((m) => [m.id, m]));
     App.M.fy = set.active_fy || '2025-26';
@@ -1741,15 +1745,30 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   // add a material that is not in the list (any material dropdown has "+ Add new material…")
   App.NEWMAT = '<option value="__new">+ Add new material…</option>';
+  // kind of a material from its name: wire (SE / DPC separately), strip, press board, tape …
+  const kindKey = (name) => { const k = E.kindOf(name); if (k !== 'wire') return k; return /D\.?\s?P\.?\s?C|PAPER\s*COVER/i.test(name) ? 'wire-dpc' : 'wire-se'; };
+  App.placeMaterials = (list) => {
+    const byKind = {}; list.forEach((m) => { const k = kindKey(m.name); if (k) (byKind[k] = byKind[k] || []).push(m); });
+    const moved = [];
+    Object.values(byKind).forEach((ms) => {
+      const first = ms.reduce((a, m) => (m.id < a.id ? m : a), ms[0]);   // the original item of that kind decides the group
+      const lastSort = Math.max(...ms.filter((m) => m.grp === first.grp).map((m) => Number(m.sort) || 0));
+      ms.forEach((m) => { if (m.id !== first.id && m.grp !== first.grp) { m.grp = first.grp; m.sort = lastSort; moved.push(m); } });
+    });
+    list.sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || a.id - b.id);
+    return moved;
+  };
   App.addMaterial = async (suggest) => {
     const name = (prompt('Name of new material (write it exactly as in the weekly Google Sheet):', suggest || '') || '').replace(/\s+/g, ' ').trim();
     if (!name) return null;
     const ex = App.M.materials.find((m) => m.name.toUpperCase() === name.toUpperCase()); if (ex) return ex.id;
-    const g0 = /STRIP/i.test(name) ? 'Strip' : /(SE\b|ENAMEL)/i.test(name) && /WIRE/i.test(name) ? 'SE Wire' : /WIRE/i.test(name) ? 'DPC Wire' : 'Others';
+    const kin = kindKey(name); const sib = kin ? App.M.materials.filter((m) => kindKey(m.name) === kin) : [];   // existing items of the same kind
+    const g0 = sib.length ? sib.reduce((a, m) => (m.id < a.id ? m : a), sib[0]).grp : /STRIP/i.test(name) ? 'Strip' : /(SE\b|ENAMEL)/i.test(name) && /WIRE/i.test(name) ? 'SE Wire' : /WIRE/i.test(name) ? 'DPC Wire' : 'Other';
     const grps = [...new Set(App.M.materials.map((m) => m.grp).filter(Boolean))];
     const grp = (prompt(`Group (${grps.join(' / ')}):`, g0) || g0).trim();
-    const unit = (prompt('Unit (KG / NOS / SET / MTR / LTR):', /BUSH|HORN|BREATHER|GASKET|RING/i.test(name) ? 'NOS' : 'KG') || 'KG').trim().toUpperCase();
-    const sort = Math.max(0, ...App.M.materials.filter((m) => m.grp === grp).map((m) => Number(m.sort) || 0)) + 1;
+    const unit = (prompt('Unit (KG / NOS / SET / MTR / LTR):', sib.length ? sib[0].unit || 'KG' : /BUSH|HORN|BREATHER|GASKET|RING|TAPE|SLEEVE|TUBE|SEAL/i.test(name) ? 'NOS' : 'KG') || 'KG').trim().toUpperCase();
+    const same = sib.filter((m) => m.grp === grp);   // right after the last item of the same kind, else at the end of its group
+    const sort = same.length ? Math.max(...same.map((m) => Number(m.sort) || 0)) : Math.max(0, ...App.M.materials.filter((m) => m.grp === grp).map((m) => Number(m.sort) || 0)) + 1;
     const [m] = await App.DB.insert('materials', [{ name, grp, unit, sort, active: true }]);
     await App.loadMasters(); App.toast(`Added: ${name} (${grp}, ${unit})`);
     return m.id;
