@@ -3396,22 +3396,25 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Allotment & DI',
     async render(el, prm) {
       const semm = A.profile.role === 'semm' || A.isAdmin();
-      const cat = ['oil', 'summary'].includes(prm.cat) ? prm.cat : 'material';
+      const cat = ['oil', 'summary', 'pend'].includes(prm.cat) ? prm.cat : 'material';   // pend = DI not yet entered / uploaded (material + oil)
       if (cat === 'summary') return P.register.summary(el, prm);
-      const f = { from: prm.from || fyStart(), to: prm.to || today(), st: A.profile.role === 'semm' ? 'await' : '', q: '' };
+      const f = { from: prm.from || fyStart(), to: prm.to || today(), st: cat === 'pend' || A.profile.role === 'semm' ? 'await' : '', q: '' };
       tools(`<button class="btn" id="xl">Excel</button>${A.isAdmin() ? '<button class="btn" id="imp">Import old register</button><input type="file" id="impf" class="hidden" accept=".xlsx">' : ''}`);
-      el.innerHTML = `<div class="pills">${[['material', 'Material register'], ['oil', 'Oil register'], ['summary', 'Division-wise DI summary']].map(([k, t]) => `<a class="pill ${k === cat ? 'on' : ''}" style="text-decoration:none" href="#/register?cat=${k}">${t}</a>`).join('')}</div><div class="panel"><div class="row">
-        <label class="f">Status<select class="sel" id="st"><option value="">All</option><option value="await" ${f.st === 'await' ? 'selected' : ''}>Awaiting DI</option><option value="di">DI issued</option></select></label>
+      el.innerHTML = `<div class="pills">${[['pend', 'Pending for DI <span id="pcnt"></span>'], ['material', 'Material register'], ['oil', 'Oil register'], ['summary', 'Division-wise DI summary']].map(([k, t]) => `<a class="pill ${k === cat ? 'on' : ''}" style="text-decoration:none" href="#/register?cat=${k}">${t}</a>`).join('')}</div><div class="panel"><div class="row">
+        <label class="f${cat === 'pend' ? ' hidden' : ''}">Status<select class="sel" id="st"><option value="">All</option><option value="await" ${f.st === 'await' ? 'selected' : ''}>Awaiting DI</option><option value="di">DI issued</option></select></label>
         <label class="f">From<input class="inp" type="date" id="from" value="${f.from}"></label><label class="f">To<input class="inp" type="date" id="to" value="${f.to}"></label>
         <label class="f">Receiving<select class="sel" id="rcv"><option value="">All</option><option value="no">Not received</option><option value="yes">Received</option></select></label>
         <label class="f" style="flex:1 1 240px">Search (material / firm / DI)<input class="inp" id="q"></label></div></div><div class="panel" id="list"></div>`;
       let D = [], L = [];
+      // number of items still waiting for DI (shown on the first tab)
+      DB.all('distributions', { gte: { di_date: f.from }, lte: { di_date: f.to }, select: 'id,status,di_uploaded_at,source' }).then((r) => { const n = r.filter((d) => (d.status !== 'draft' || A.isAdmin()) && !d.di_uploaded_at && d.source !== 'import').length; const s = $('#pcnt'); if (s) s.textContent = `(${n})`; }).catch(() => {});
       async function load() {
         f.from = $('#from').value; f.to = $('#to').value; f.st = $('#st').value; f.q = $('#q').value.trim().toLowerCase();
-        D = (await DB.all('distributions', { gte: { di_date: f.from }, lte: { di_date: f.to }, order: ['di_date', true] })).filter((d) => (d.category === 'oil') === (cat === 'oil')).filter((d) => d.status !== 'draft' || A.isAdmin())
+        D = (await DB.all('distributions', { gte: { di_date: f.from }, lte: { di_date: f.to }, order: ['di_date', true] })).filter((d) => cat === 'pend' || (d.category === 'oil') === (cat === 'oil')).filter((d) => d.status !== 'draft' || A.isAdmin())
           .filter((d) => !f.q || [d.item_name, d.firm, d.di_no].join(' ').toLowerCase().includes(f.q))
           .filter((d) => !f.st || (f.st === 'await' ? !d.di_uploaded_at && d.source !== 'import' : (d.di_uploaded_at || d.source === 'import')));
         L = D.length ? await DB.all('distribution_lines', { in: { distribution_id: D.map((d) => d.id) } }) : [];
+        if (cat === 'pend' && $('#pcnt')) $('#pcnt').textContent = `(${D.length})`;
         const rv = $('#rcv').value;
         if (rv) D = D.filter((d) => { const ls = L.filter((l) => l.distribution_id === d.id && num(l.qty) > 0); const all = ls.length && ls.every((l) => l.received); return rv === 'yes' ? all : !all; });
         draw();
@@ -3503,7 +3506,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   P.register.summary = async (el, prm) => {
     const S = { from: prm.from || A.monthStart(), to: prm.to || today(), cat: prm.c || 'material', firm: '', rv: '' };
     tools('<button class="btn" id="sxl">Excel</button>');
-    el.innerHTML = `<div class="pills">${[['material', 'Material register'], ['oil', 'Oil register'], ['summary', 'Division-wise DI summary']].map(([k, t]) => `<a class="pill ${k === 'summary' ? 'on' : ''}" style="text-decoration:none" href="#/register?cat=${k}">${t}</a>`).join('')}</div>
+    el.innerHTML = `<div class="pills">${[['pend', 'Pending for DI'], ['material', 'Material register'], ['oil', 'Oil register'], ['summary', 'Division-wise DI summary']].map(([k, t]) => `<a class="pill ${k === 'summary' ? 'on' : ''}" style="text-decoration:none" href="#/register?cat=${k}">${t}</a>`).join('')}</div>
       <div class="panel"><div class="row">
         <label class="f">From<input class="inp" type="date" id="sf" value="${S.from}"></label><label class="f">To<input class="inp" type="date" id="st2" value="${S.to}"></label>
         <label class="f">Type<select class="sel" id="sc"><option value="material">Material</option><option value="oil" ${S.cat === 'oil' ? 'selected' : ''}>Oil</option></select></label>
