@@ -694,7 +694,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const q = qtys[0]; const pr = pairs.find((p) => near(p[0], q) || near(p[1], q));
         if (pr) { offered = pr[0]; accepted = pr[1]; } else if (role === 'off') { offered = q; accepted = null; } else accepted = q;
       }
-      const label = L.replace(/(?<![xX×*\d.])\d+(?:\.\d+)?\s*(?:NOS?\b\.?|NUMBERS?\b|KGS?\b|KL\b|LTRS?\b|LITRES?\b|SETS?\b|PCS\b|PIECES?\b).*$/i, '').replace(/^[^A-Za-z0-9]*(?:\d+[.)]?\s+)?[^A-Za-z0-9]*/, '').replace(/^[\s\-–—]*\d+[.)]?\s+/, '').replace(/^.*?(?:ACCEPT\w*|OFFER\w*)\s*(?:QUANTITY|QTY)?\.?\s*(?:IN\s*KGS?)?/i, '').replace(/(?<![xX×*.\d])\d+\.\d{2,3}\b.*$/, '').trim();
+      const label = L.replace(/(?<![xX×*\d.])\d+(?:\.\d+)?\s*(?:NOS?\b\.?|NUMBERS?\b|KGS?\b|KL\b|LTRS?\b|LITRES?\b|SETS?\b|PCS\b|PIECES?\b).*$/i, '').replace(/^[^A-Za-z0-9]*(?:\d+[.)]?\s+)?[^A-Za-z0-9]*/, '').replace(/^[\s\-–—]*\d+[.)]?\s+/, '').replace(/^.*?(?:ACCEPT\w*|OFFER\w*)\s*(?:QUANTITY|QTY)?\.?\s*(?:IN\s*KGS?)?/i, '').replace(/(?<![xX×*.\d])\d+\.\d{2,3}\b.*$/, '').replace(/(?:\s+(?:[^\sA-Za-z0-9"”']+|[a-z]))+\s*$/, '').trim();
       const mm = materials && materials.length ? matchMaterial(label, materials) : { material: null, confidence: 0 };
       const f = features(label);
       const key = mm.material ? 'm' + mm.material.id : (f.swg != null ? 'swg' + f.swg : f.dim ? 'dim' + f.dim : label.toUpperCase());
@@ -704,7 +704,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       };
       (groups.get(key) || groups.set(key, []).get(key)).push(item);
     });
-    out.items = mergeGroups(Array.from(groups.values()).map(mergeCandidates)).map(fixAccepted).filter((x) => x.accepted > 0 || x.offered > 0);
+    out.items = mergeGroups(Array.from(groups.values()).map(mergeCandidates)).map(fixAccepted).filter((x) => (x.accepted > 0 || x.offered > 0) && !(String(x.unit).toUpperCase() === 'KG' && x.offered == null && x.accepted < 10));   // a few kg alone is a stray OCR digit
     return out;
   }
 
@@ -1992,14 +1992,19 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = g; hist[g]++; }
           const tot = d.length / 4; let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
           let sB = 0, wB = 0, best = 0, th = 160; for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF; const v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
-          for (let i = 0; i < d.length; i += 4) { const v = d[i] > th ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = v; }
+          // remove the table's ruled lines (long dark runs across / down the page) — they make OCR drop whole rows
+          const W = canvas.width, H = canvas.height; const dark = new Uint8Array(W * H); for (let i = 0, j = 0; i < d.length; i += 4, j++) dark[j] = d[i] <= th ? 1 : 0;
+          const keep = dark.slice(); const LH = Math.round(W * 0.08), LV = Math.round(H * 0.025);
+          for (let y = 0; y < H; y++) { let x = 0; const o = y * W; while (x < W) { if (dark[o + x]) { let x2 = x; while (x2 < W && dark[o + x2]) x2++; if (x2 - x >= LH) keep.fill(0, o + x, o + x2); x = x2; } else x++; } }
+          for (let x = 0; x < W; x++) { let y = 0; while (y < H) { if (dark[y * W + x]) { let y2 = y; while (y2 < H && dark[y2 * W + x]) y2++; if (y2 - y >= LV) for (let k = y; k < y2; k++) keep[k * W + x] = 0; y = y2; } else y++; } }
+          for (let i = 0, j = 0; i < d.length; i += 4, j++) { const v = keep[j] ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; }
           cx.putImageData(im, 0, 0);
         } catch (e) { /* keep original */ }
         const logger = (m) => { if (m.status === 'recognizing text') progress(label + ' — OCR ' + Math.round(m.progress * 100) + '%', base + span * m.progress); };
         let text = '';
         try {
           const w = await window.Tesseract.createWorker('eng', 1, { logger });
-          await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });   // table rows stay on one line
+          await w.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });   // one column of rows: each table row stays on one line
           text = (await w.recognize(canvas)).data.text; await w.terminate();
         } catch (e) { text = (await window.Tesseract.recognize(canvas, 'eng', { logger })).data.text; }
         return text;
@@ -2019,20 +2024,21 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               const tc = await page.getTextContent();
               let t = groupLines(tc.items);
               if (t.replace(/\s/g, '').length < 60) {
-                const vp = page.getViewport({ scale: 3 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+                const vp = page.getViewport({ scale: 4 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
                 t = await ocrCanvas(c, `Page ${i}`, 0, 1);
               }
               const r = E.parseIR(t, A.M.materials);
               const acc = /ACCEPT/i.test(t); const both = r.items.some((x) => x.offered != null && x.accepted != null);
               P.push({ i, t, r, score: (acc ? 2 : 0) + (both ? 2 : 0) + (r.items.length ? 1 : 0) });
-              if (acc && both && plausible(r)) break;
+              // first page that gives items with accepted quantity under an "Accepted" heading wins — later pages are test details
+              if (acc && r.items.some((x) => x.accepted > 0)) { P.forEach((x) => { if (x.i !== i) x.score = -1; }); P[P.length - 1].score = 99; break; }
             }
             const best = P.slice().sort((a, b) => b.score - a.score || a.i - b.i)[0];
             const head = E.parseIR(P.map((x) => x.t).join('\n'), []);
             text = best ? best.t : '';
             // the best page alone is not clean (scanned / OCR) → put all pages together: item by majority, quantities seen most often
-            if (best && !plausible(best.r) && P.length > 1) { const c = E.combineIR(P.map((x) => x.r), A.M.materials); if (c.length) combined = c; }
+            if (best && best.score < 99 && !plausible(best.r) && P.length > 1) { const c = E.combineIR(P.map((x) => x.r), A.M.materials); if (c.length) combined = c; }
             fileHead = { ir_no: head.ir_no, ir_date: head.ir_date, firm: head.firm, po_no: head.po_no, page: best ? best.i : null };
           } else {
             const img = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
