@@ -1684,7 +1684,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   /* ---------------- shell + router ---------------- */
   function shell() {
     const r = App.role();
-    const label = { admin: 'SE Workshop PuVVNL', semm: 'SE MM PuVVNL', division: `EE ${App.divName(App.profile.division_id)}`, workshop: `JE ${((App.M.workshops.find((w) => w.id === App.profile.workshop_id) || {}).name) || ''} Workshop`, viewer: 'Viewer' }[r];
+    const label = { admin: 'SE Workshop PuVVNL', semm: 'SE MM PuVVNL', division: `${App.profile.designation || 'EE'} ${App.divName(App.profile.division_id)}`, workshop: `${App.profile.designation || 'JE'} ${((App.M.workshops.find((w) => w.id === App.profile.workshop_id) || {}).name) || ''} Workshop`, viewer: 'Viewer' }[r];
     const demoSel = DB.mode === 'demo' ? `<label class="who" style="display:flex;flex-direction:column;gap:4px;background:#ffe8cc">DEMO · view as<select class="sel" id="demorole" style="min-height:32px;padding:4px 6px">
       ${[['admin', 'SE Workshop'], ['semm', 'SE MM'], ['division', 'EE Azamgarh'], ['workshop', 'JE Mau']].map(([v, t]) => `<option value="${v}" ${v === r ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : '';
     $('#root').innerHTML = `<div class="app">
@@ -2561,9 +2561,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const myDiv = ['division', 'workshop'].includes(A.profile.role) ? A.profile.division_id : '';
       const od0 = await A.latestOilDay();
       let d0 = (od0.status[0] || {}).date;
-      if (myDiv) { const ids = A.M.workshops.filter((w) => w.division_id === myDiv).map((w) => w.id); const r0 = ids.length ? await DB.all('oil_daily', { in: { workshop_id: ids }, lte: { date: today() }, order: ['date', false], limit: 1 }) : []; if (r0[0]) d0 = r0[0].date; }
-      const fixDiv = A.profile.role === 'workshop' ? myDiv : '';   // EE can view other divisions too
-      const S = { date: prm.date || d0 || today(), div: prm.div ?? myDiv, ws: A.profile.role === 'workshop' ? A.profile.workshop_id : Number(prm.ws) || 0 };
+      // open on the latest day that is really filled (a sheet tab of zeros is not counted)
+      { const ids = (myDiv ? A.M.workshops.filter((w) => w.division_id === myDiv) : A.M.workshops).map((w) => w.id);
+        const rs = ids.length ? await DB.all('oil_daily', { in: { workshop_id: ids }, gte: { date: A.addDays(today(), -60) }, lte: { date: today() }, select: 'date,workshop_id,open_fresh,recd_fresh,used_fresh,issue_fresh,bal_fresh,bal_reclaim,bal_dirty' }).catch(() => []) : [];
+        const filled = rs.filter((r) => ['open_fresh', 'recd_fresh', 'used_fresh', 'issue_fresh', 'bal_fresh', 'bal_reclaim', 'bal_dirty'].some((k) => Number(r[k] || 0) !== 0)).map((r) => r.date).sort();
+        if (filled.length) d0 = myDiv ? filled.pop() : (od0.complete || filled.pop()); }
+      const fixDiv = A.profile.role === 'workshop' ? myDiv : '';   // EE can view other divisions too; JE/AE sees all workshops of own division
+      const S = { date: prm.date || d0 || today(), div: prm.div ?? myDiv, ws: Number(prm.ws) || 0 };
       tools(`<button class="btn" id="xl">Excel</button>`);
       A.pageSync = !!A.Sync;
       el.innerHTML = `<div class="pills"><a class="pill on" style="text-decoration:none" href="#/oildaily">Daily register</a><a class="pill" style="text-decoration:none" href="#/oildaily?tab=rec">Oil recovery</a></div><div class="panel"><div class="row">
@@ -2610,7 +2614,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       const shift = (n) => { const d = new Date($('#dt').value); d.setDate(d.getDate() + n); $('#dt').value = d.toISOString().slice(0, 10); load(); };
       $('#prev').onclick = () => shift(-1); $('#next').onclick = () => shift(1); $('#dt').onchange = load;
-      const fillWs = () => { const ws = A.M.workshops.filter((w) => !S.div || w.division_id === S.div).filter((w) => A.profile.role !== 'workshop' || w.id === S.ws); $('#wsf').innerHTML = (A.profile.role === 'workshop' ? '' : '<option value="0">All workshops</option>') + ws.map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join(''); };
+      const fillWs = () => { const ws = A.M.workshops.filter((w) => !S.div || w.division_id === S.div); $('#wsf').innerHTML = '<option value="0">All workshops</option>' + ws.map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join(''); };
       fillWs();
       $('#wsf').onchange = () => { S.ws = Number($('#wsf').value) || 0; draw(); };
       $('#dv').onchange = () => { S.div = $('#dv').value; S.ws = 0; fillWs(); draw(); };
@@ -3429,24 +3433,41 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   P.myws = {
     title: 'My allotments',
     async render(el, prm) {
-      const wsId = A.profile.workshop_id; const f1 = prm.from || fyStart(), f2 = prm.to || today();
-      const W = (await DB.all('ws_allotments', { eq: { workshop_id: wsId }, gte: { alloc_date: f1 }, lte: { alloc_date: f2 }, order: ['alloc_date', false] })).filter((w) => num(w.qty) > 0);
+      const myWs = A.profile.workshop_id; const div = A.profile.division_id || (A.M.workshops.find((w) => w.id === myWs) || {}).division_id;
+      const f1 = prm.from || fyStart(), f2 = prm.to || today();
+      const pick = prm.ws != null ? Number(prm.ws) : myWs;          // 0 = all workshops of the division
+      const W = (await DB.all('ws_allotments', { eq: pick ? { workshop_id: pick } : { division_id: div }, gte: { alloc_date: f1 }, lte: { alloc_date: f2 }, order: ['alloc_date', false] })).filter((w) => num(w.qty) > 0);
       const lids = [...new Set(W.map((w) => w.line_id).filter(Boolean))]; const L = lids.length ? await DB.all('distribution_lines', { in: { id: lids } }) : [];
       const D = L.length ? await DB.all('distributions', { in: { id: [...new Set(L.map((l) => l.distribution_id))] } }) : [];
+      const gotQ = (w) => (w.recd_qty != null && w.recd_qty !== '' ? num(w.recd_qty) : num(w.qty));
+      const isPart = (w) => w.received && gotQ(w) < num(w.qty) - 1e-9;
       // group by DI: a DI with items still to receive gets one "Receive all items" button
       const info = W.map((w) => { const l = L.find((x) => x.id === w.line_id) || {}; const d = D.find((x) => x.id === l.distribution_id) || {}; return { w, di: w.di_no || d.di_no || '', firm: d.firm || '', item: w.item_name || d.item_name || '' }; });
-      const G = new Map(); info.forEach((x) => { const k = x.di ? 'd' + x.di : 'a' + x.w.alloc_date + '|' + (x.w.batch || ''); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
+      const G = new Map(); info.forEach((x) => { const k = (pick ? '' : x.w.workshop_id + '|') + (x.di ? 'd' + x.di : 'a' + x.w.alloc_date + '|' + (x.w.batch || '')); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
       const gk = [...G.keys()]; let sr = 0;
-      const body = gk.map((k, gi) => { const xs = G.get(k); const pend = xs.filter((x) => !x.w.received);
-        const head = `<tr class="fg"><td colspan="6" style="text-align:left;background:#fdf1e4"><b>DI ${esc(xs[0].di || '—')}</b>${xs[0].firm ? ' · ' + esc(xs[0].firm) : ''} · allotted ${fd(xs[0].w.alloc_date)} · ${xs.length} item${xs.length > 1 ? 's' : ''}
-          ${pend.length ? `<span style="margin-left:12px;display:inline-flex;gap:6px;align-items:center"><input class="inp" type="date" id="gd${gi}" value="${today()}" style="min-height:32px"><button class="btn sm pri" data-gall="${gi}">Receive all items (${pend.length})</button></span>` : ' · ' + chip('All received', 'g')}</td></tr>`;
-        return head + xs.map((x) => { sr++; const w = x.w; return `<tr><td>${sr}</td><td>${esc(x.item)}</td><td>${esc(x.di)}</td><td class="n">${fmt(w.qty)}</td><td>${fd(w.alloc_date)}</td><td>${w.received ? chip('Received ' + fd(w.received_date), 'g') : `<div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" id="wd${w.id}" value="${today()}" style="min-height:34px"><button class="btn sm pri" data-wr="${w.id}">Received</button></div>`}</td></tr>`; }).join(''); }).join('');
-      el.innerHTML = `<div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="mf" value="${f1}"></label><label class="f">To<input class="inp" type="date" id="mt" value="${f2}"></label></div></div><div class="panel"><div class="ph">${esc(wsName(wsId))} workshop</div>
-        <div class="tw"><table class="t"><thead><tr><th>Sr</th><th>Material</th><th>DI</th><th>Qty</th><th>Allotted on</th><th>Status</th></tr></thead><tbody>${body || '<tr><th colspan="6">No allotments</th></tr>'}</tbody></table></div></div>`;
-      $$('[data-wr]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.wr); await DB.update('ws_allotments', { received: true, received_date: $('#wd' + id).value }, { id }); A.toast('Receipt confirmed — added to workshop balance'); A.route(); }); });
-      $$('[data-gall]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const gi = Number(b.dataset.gall); const dt = $('#gd' + gi).value; const ids = G.get(gk[gi]).filter((x) => !x.w.received).map((x) => x.w.id);
-        await DB.updateIn('ws_allotments', { received: true, received_date: dt }, 'id', ids); A.toast(`${ids.length} items received — added to workshop balance`); A.route(); }); });
-      $('#mf').onchange = $('#mt').onchange = () => A.go(`#/myws?from=${$('#mf').value}&to=${$('#mt').value}`);
+      const mine = (w) => w.workshop_id === myWs;
+      const cell = (w) => {
+        if (!mine(w)) return w.received ? (isPart(w) ? chip(`Partial ${fmt(gotQ(w))} of ${fmt(w.qty)} · ${fd(w.received_date)}`, 'a') : chip('Received ' + fd(w.received_date), 'g')) : chip('Pending', 'a');
+        if (w.received && !isPart(w)) return chip('Received ' + fd(w.received_date), 'g');
+        return `<div class="row" style="flex-wrap:nowrap;align-items:center">${isPart(w) ? chip(`Partial ${fmt(gotQ(w))}`, 'a') : ''}<input class="inp" type="number" step="any" min="0" id="wq${w.id}" value="${isPart(w) ? gotQ(w) : num(w.qty)}" title="Received qty" style="min-height:34px;max-width:110px"><input class="inp" type="date" id="wd${w.id}" value="${w.received_date || today()}" style="min-height:34px"><button class="btn sm pri" data-wr="${w.id}">${isPart(w) ? 'Update' : 'Received'}</button></div>`;
+      };
+      const body = gk.map((k, gi) => { const xs = G.get(k); const pend = xs.filter((x) => !x.w.received && mine(x.w));
+        const head = `<tr class="fg"><td colspan="${pick ? 6 : 7}" style="text-align:left;background:#fdf1e4">${pick ? '' : `<b>${esc(wsName(xs[0].w.workshop_id))}</b> · `}<b>DI ${esc(xs[0].di || '—')}</b>${xs[0].firm ? ' · ' + esc(xs[0].firm) : ''} · allotted ${fd(xs[0].w.alloc_date)} · ${xs.length} item${xs.length > 1 ? 's' : ''}
+          ${pend.length ? `<span style="margin-left:12px;display:inline-flex;gap:6px;align-items:center"><input class="inp" type="date" id="gd${gi}" value="${today()}" style="min-height:32px"><button class="btn sm pri" data-gall="${gi}">Receive all items (${pend.length})</button></span>` : xs.every((x) => x.w.received && !isPart(x.w)) ? ' · ' + chip('All received', 'g') : ''}</td></tr>`;
+        return head + xs.map((x) => { sr++; const w = x.w; return `<tr><td>${sr}</td>${pick ? '' : `<td>${esc(wsName(w.workshop_id))}</td>`}<td>${esc(x.item)}</td><td>${esc(x.di)}</td><td class="n">${fmt(w.qty)}</td><td>${fd(w.alloc_date)}</td><td>${cell(w)}</td></tr>`; }).join(''); }).join('');
+      const wsOpts = `<option value="0" ${pick === 0 ? 'selected' : ''}>All workshops of ${esc(A.divName(div))}</option>` + A.wsOf(div).map((w) => `<option value="${w.id}" ${w.id === pick ? 'selected' : ''}>${esc(w.name)}${w.id === myWs ? ' (mine)' : ''}</option>`).join('');
+      el.innerHTML = `<div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="mf" value="${f1}"></label><label class="f">To<input class="inp" type="date" id="mt" value="${f2}"></label><label class="f">Workshop<select class="sel" id="mw">${wsOpts}</select></label></div></div><div class="panel"><div class="ph">${pick ? esc(wsName(pick)) + ' workshop' : esc(A.divName(div)) + ' division · all workshops'}</div>
+        <div class="tw"><table class="t"><thead><tr><th>Sr</th>${pick ? '' : '<th>Workshop</th>'}<th>Material</th><th>DI</th><th>Allotted qty</th><th>Allotted on</th><th>Status · received qty · date</th></tr></thead><tbody>${body || `<tr><th colspan="${pick ? 6 : 7}">No allotments</th></tr>`}</tbody></table></div></div>`;
+      // received qty less than allotted = partial receipt (only the received quantity goes to the workshop balance)
+      $$('[data-wr]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.wr); const w = W.find((x) => x.id === id); const q = num($('#wq' + id).value);
+        if (!(q > 0)) throw new Error('Enter received quantity'); if (q > num(w.qty) + 1e-9) throw new Error(`Received ${fmt(q)} is more than allotted ${fmt(w.qty)}`);
+        await DB.update('ws_allotments', { received: true, received_date: $('#wd' + id).value, recd_qty: q }, { id }); A.toast(q < num(w.qty) ? `Partial receipt saved: ${fmt(q)} of ${fmt(w.qty)}` : 'Receipt confirmed — added to workshop balance'); A.route(); }); });
+      $$('[data-gall]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const gi = Number(b.dataset.gall); const dt = $('#gd' + gi).value; const xs = G.get(gk[gi]).filter((x) => !x.w.received && mine(x.w));
+        // each item with the quantity typed in its row (full allotted qty unless changed)
+        await Promise.all(xs.map((x) => { const q = $('#wq' + x.w.id) ? num($('#wq' + x.w.id).value) : num(x.w.qty); return DB.update('ws_allotments', { received: true, received_date: dt, recd_qty: Math.min(num(x.w.qty), q > 0 ? q : num(x.w.qty)) }, { id: x.w.id }); }));
+        A.toast(`${xs.length} items received — added to workshop balance`); A.route(); }); });
+      const go = () => A.go(`#/myws?from=${$('#mf').value}&to=${$('#mt').value}&ws=${$('#mw').value}`);
+      $('#mf').onchange = $('#mt').onchange = $('#mw').onchange = go;
     },
   };
 
@@ -3547,7 +3568,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const al = (v1 && v2 && v2 > v1) ? (await DB.all('ws_allotments', { eq: { division_id: div, received: true }, gt: { received_date: v1 }, lte: { received_date: v2 } })) : [];
         wss.forEach((w) => {
           const c = countsOf(wsRows.filter((r) => r.workshop_id === w.id)); const e = expOf(c); const a = {};
-          if (v1 && v2 && v2 > v1) GROUPS.forEach((g) => { const ids = grpIds(g); let s = 0; ids.forEach((id) => { s += num((m1[id] || {})[w.id]) - num((m2[id] || {})[w.id]); }); s += al.filter((x) => x.workshop_id === w.id && ids.has(x.material_id)).reduce((t, x) => t + num(x.qty), 0); a[g] = s; });
+          if (v1 && v2 && v2 > v1) GROUPS.forEach((g) => { const ids = grpIds(g); let s = 0; ids.forEach((id) => { s += num((m1[id] || {})[w.id]) - num((m2[id] || {})[w.id]); }); s += al.filter((x) => x.workshop_id === w.id && ids.has(x.material_id)).reduce((t, x) => t + num(x.recd_qty ?? x.qty), 0); a[g] = s; });
           const ol = oil.filter((r) => r.workshop_id === w.id); a.Oil = ol.length ? ol.reduce((t, r) => t + num(r.used_fresh) + num(r.used_reclaim), 0) : null;
           wsOut.push({ ws: w, tf: Object.values(c).reduce((x, y) => x + y, 0), exp: e, act: a });
         });
@@ -3582,8 +3603,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const B = $('#tb', el);
       if (tab === 'enter') {
         const fixedDiv = myDiv(); const fixedWs = role === 'workshop' ? A.profile.workshop_id : null;
-        const R = fixedWs ? [{ div: A.profile.division_id, ws: fixedWs, name: wsName(fixedWs) }]
-          : fixedDiv ? A.wsOf(fixedDiv).map((w) => ({ div: fixedDiv, ws: w.id, name: w.name }))
+        const R = fixedDiv ? A.wsOf(fixedDiv).map((w) => ({ div: fixedDiv, ws: w.id, name: w.name }))
           : A.M.divisions.map((d) => ({ div: d.id, ws: 0, name: d.name.toUpperCase() }));
         const head = `<tr><th>S. No.</th><th>Workshop Division</th>${KVAS.map((k) => `<th>${k} KVA</th>`).join('')}<th>Total</th></tr>`;
         B.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">
@@ -3591,7 +3611,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             <button class="btn" id="pxl">Excel</button><button class="btn" id="ppr">Print</button></div>
           <div class="ph" style="margin-top:14px" id="klabel"></div>
           <div class="tw"><table class="t" id="tgrid"><thead>${head}</thead><tbody>
-            ${R.map((r, i) => `<tr data-i="${i}"><td class="n">${i + 1}</td><th>${esc(r.name)}</th>${KVAS.map((k) => `<td class="edit"><input data-k="${k}" inputmode="numeric"></td>`).join('')}<td class="n" data-rt="${i}">0</td></tr>`).join('')}
+            ${R.map((r, i) => { const ro = fixedWs && r.ws !== fixedWs; return `<tr data-i="${i}"><td class="n">${i + 1}</td><th>${esc(r.name)}</th>${KVAS.map((k) => `<td class="edit ${ro ? 'ro' : ''}"><input data-k="${k}" inputmode="numeric" ${ro ? 'readonly' : ''}></td>`).join('')}<td class="n" data-rt="${i}">0</td></tr>`; }).join('')}
             <tr class="tot"><td></td><th>TOTAL</th>${KVAS.map((k) => `<td class="n" data-ct="${k}">0</td>`).join('')}<td class="n" id="gt">0</td></tr></tbody></table></div>
           <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="tsave">Save</button></div></div>
           <div class="panel" id="plist"></div>`;
@@ -3613,13 +3633,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           $('#plist').innerHTML = `<div class="ph">Saved periods</div>${A.table([{ t: 'S. No.', k: 's', n: 1 }, { t: 'From', k: 'f' }, { t: 'To', k: 't' }, { t: 'Total repaired', k: 'n', n: 1 }, { t: '', k: 'x' }],
             Object.entries(P2).map(([k, n], i) => { const [f, t] = k.split('|'); return { s: i + 1, f: fd(f), t: fd(t), n: fmt(n), x: `<button class="btn sm" data-po="${k}">Open</button> <button class="btn sm" data-pd="${k}">Delete</button>` }; }))}`;
           $$('[data-po]').forEach((b) => { b.onclick = () => { const [f, t] = b.dataset.po.split('|'); $('#pf').value = f; $('#pt').value = t; A.busy(null, load); window.scrollTo(0, 0); }; });
-          $$('[data-pd]').forEach((b) => { b.onclick = () => { const [f, t] = b.dataset.pd.split('|'); if (confirm(`Delete repairing count ${fd(f)} to ${fd(t)}?`)) A.busy(b, async () => { for (const r0 of R) await DB.del('tf_period', { from_date: f, to_date: t, division_id: r0.div, workshop_id: r0.ws }); load(); }); }; });
+          $$('[data-pd]').forEach((b) => { b.onclick = () => { const [f, t] = b.dataset.pd.split('|'); if (confirm(`Delete repairing count ${fd(f)} to ${fd(t)}?`)) A.busy(b, async () => { for (const r0 of R.filter((x) => !fixedWs || x.ws === fixedWs)) await DB.del('tf_period', { from_date: f, to_date: t, division_id: r0.div, workshop_id: r0.ws }); load(); }); }; });
         }
         $$('#tgrid input[data-k]').forEach((i) => { i.oninput = tot; });
         $('#pf').onchange = $('#pt').onchange = () => A.busy(null, load);
         $('#tsave').onclick = (e) => A.busy(e.target, async () => {
           const d1 = $('#pf').value, d2 = $('#pt').value; if (!d1 || !d2 || d2 < d1) throw new Error('Select From and To date');
-          const rows = []; $$('#tgrid tr[data-i]').forEach((tr) => { const r0 = R[+tr.dataset.i]; $$('input[data-k]', tr).forEach((i) => rows.push({ from_date: d1, to_date: d2, division_id: r0.div, workshop_id: r0.ws, kva: Number(i.dataset.k), count: Math.round(num(i.value)) })); });
+          const rows = []; $$('#tgrid tr[data-i]').forEach((tr) => { const r0 = R[+tr.dataset.i]; if (fixedWs && r0.ws !== fixedWs) return; $$('input[data-k]', tr).forEach((i) => rows.push({ from_date: d1, to_date: d2, division_id: r0.div, workshop_id: r0.ws, kva: Number(i.dataset.k), count: Math.round(num(i.value)) })); });
           await DB.upsert('tf_period', rows, 'from_date,to_date,division_id,workshop_id,kva'); A.toast('Saved'); load();
         });
         const pTitle = () => `from ${fd($('#pf').value)} to ${fd($('#pt').value)}`;
@@ -3734,11 +3754,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   A.wsBalanceMap = async (div) => {
     const weeks = await A.wsWeeks(div); const wk = weeks[0];
     if (!wk) return { week: null, map: await A.wsStockMap(div, wk) };
-    const [m, al, lines] = await Promise.all([A.wsStockMap(div, wk), DB.all('ws_allotments', { eq: { division_id: div }, select: 'material_id,workshop_id,qty,received,received_date,alloc_date' }), DB.all('distribution_lines', { eq: { division_id: div, received: true }, gt: { received_date: wk }, select: 'distribution_id,qty,recd_qty' })]);
+    const [m, al, lines] = await Promise.all([A.wsStockMap(div, wk), DB.all('ws_allotments', { eq: { division_id: div } }), DB.all('distribution_lines', { eq: { division_id: div, received: true }, gt: { received_date: wk }, select: 'distribution_id,qty,recd_qty' })]);
     al.forEach((x) => {
       if (!x.material_id) return; const r = (m[x.material_id] = m[x.material_id] || {});
-      if (x.received && x.received_date > wk) r[x.workshop_id] = num(r[x.workshop_id]) + num(x.qty);
-      if (x.alloc_date > wk) r[0] = num(r[0]) - num(x.qty);           // issued out of division store
+      const got = x.recd_qty != null && x.recd_qty !== '' ? num(x.recd_qty) : num(x.qty);   // partial receipt: only the quantity received
+      if (x.received && x.received_date > wk) r[x.workshop_id] = num(r[x.workshop_id]) + got;
+      if (x.alloc_date > wk) r[0] = num(r[0]) - (x.received ? got : num(x.qty));           // issued out of division store (short quantity stays in store)
     });
     const ds = lines.length ? await DB.all('distributions', { in: { id: [...new Set(lines.map((l) => l.distribution_id))] }, select: 'id,material_id' }) : [];
     lines.forEach((l) => { const d = ds.find((x) => x.id === l.distribution_id); if (!d || !d.material_id) return; const r = (m[d.material_id] = m[d.material_id] || {}); r[0] = num(r[0]) + num(l.recd_qty ?? l.qty); });
@@ -4288,7 +4309,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const fixedDiv = ['division', 'workshop'].includes(A.profile.role) ? A.profile.division_id : null;
     const fixedWs = A.profile.role === 'workshop' ? A.profile.workshop_id : null;
     const can = A.isAdmin() || isEE() || !!fixedWs;
-    const S = { from: prm.from || monthStart(), to: prm.to || today(), div: fixedDiv || prm.div || '', ws: fixedWs || Number(prm.ws) || 0 };
+    const S = { from: prm.from || monthStart(), to: prm.to || today(), div: fixedDiv || prm.div || '', ws: Number(prm.ws) || 0 };   // JE/AE sees all workshops of own division; adds only for own workshop
     const tank = A.oilTank(); const pct = A.recPct();
     el.innerHTML = `<div class="pills"><a class="pill" style="text-decoration:none" href="#/oildaily">Daily register</a><a class="pill on" style="text-decoration:none" href="#/oildaily?tab=rec">Oil recovery</a></div>
       <div class="panel"><div class="row">
@@ -4306,8 +4327,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         <label class="f" style="flex:1 1 200px">Comment / reason (&lt;${pct}%)<input class="inp" id="nrm"></label>
         <button class="btn pri" id="nadd" style="align-self:flex-end">Add</button></div></div>` : ''}
       <div class="panel" id="rlist"></div>`;
-    const wsList = () => A.M.workshops.filter((w) => !($('#rdv') ? $('#rdv').value : fixedDiv) || w.division_id === ($('#rdv') ? $('#rdv').value : fixedDiv)).filter((w) => !fixedWs || w.id === fixedWs);
-    const fillWs = () => { $('#rws').innerHTML = (fixedWs ? '' : '<option value="0">All</option>') + wsList().map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join(''); if ($('#nws')) $('#nws').innerHTML = wsList().map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join(''); };
+    const wsList = () => A.M.workshops.filter((w) => !($('#rdv') ? $('#rdv').value : fixedDiv) || w.division_id === ($('#rdv') ? $('#rdv').value : fixedDiv));
+    const fillWs = () => { $('#rws').innerHTML = '<option value="0">All</option>' + wsList().map((w) => `<option value="${w.id}" ${w.id === S.ws ? 'selected' : ''}>${esc(w.name)}</option>`).join(''); if ($('#nws')) $('#nws').innerHTML = wsList().filter((w) => !fixedWs || w.id === fixedWs).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join(''); };
     fillWs();
     if ($('#nk')) $('#nk').onchange = () => { $('#ntk').value = tank[$('#nk').value] || ''; };
     async function load() {
@@ -4432,7 +4453,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             [...A.wsOf(S.div), { id: 0, name: 'Store' }].forEach((w) => {
               const c = w.id ? countsFor(tf, S.div, w.id) : null;
               OUT.push({ key: 'Material ' + w.name, title: `Material audit · ${w.name} workshop · ${fd(S.from)} to ${fd(S.to)}`,
-                html: matTable(w.name, (mid) => num((m1[mid] || {})[w.id]), (mid) => al.filter((x) => x.workshop_id === w.id && x.material_id === mid).reduce((a, x) => a + num(x.qty), 0), (mid) => num((m2[mid] || {})[w.id]), (mid) => (c ? stdMat(mid, c) : null), v1, v2) });
+                html: matTable(w.name, (mid) => num((m1[mid] || {})[w.id]), (mid) => al.filter((x) => x.workshop_id === w.id && x.material_id === mid).reduce((a, x) => a + num(x.recd_qty ?? x.qty), 0), (mid) => num((m2[mid] || {})[w.id]), (mid) => (c ? stdMat(mid, c) : null), v1, v2) });
             });
           }
         }
