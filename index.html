@@ -1314,14 +1314,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'erpup', 'budget', 'masters'],
       semm: ['register', 'stock'],
       division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'budget', 'myusers'],
-      workshop: ['myws', 'tf', 'oildaily'],
+      workshop: ['dashboard', 'myws', 'wsstock', 'stock', 'oildaily', 'tf', 'audit'],
       viewer: ['dashboard', 'stock', 'oildaily', 'audit', 'budget'],
     },
     ROLE_BNAV: {
       admin: [['dashboard', 'Home'], ['distribute', 'Material'], ['oil', 'Oil'], ['register', 'DI'], ['stock', 'Stock']],
       semm: [['register', 'DI'], ['stock', 'Stock']],
       division: [['dashboard', 'Home'], ['mydi', 'DIs'], ['wsalloc', 'Allot'], ['wsstock', 'WS stock'], ['tf', 'TF']],
-      workshop: [['myws', 'Allotments'], ['tf', 'TF'], ['oildaily', 'Oil']],
+      workshop: [['dashboard', 'Home'], ['myws', 'Allotments'], ['wsstock', 'WS stock'], ['stock', 'Stock'], ['oildaily', 'Oil']],
       viewer: [['dashboard', 'Home'], ['stock', 'Stock']],
     },
   };
@@ -1787,6 +1787,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       App.user = s.user;
       App.profile = await DB.profile(s.user.id);
       await App.loadMasters();
+      // workshop login: its division (for dashboard, workshop stock, audit)
+      if (App.profile.role === 'workshop' && !App.profile.division_id) App.profile.division_id = (App.M.workshops.find((w) => w.id === App.profile.workshop_id) || {}).division_id || null;
       shell();
       window.onhashchange = route;
       await route();
@@ -3058,7 +3060,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   P.dashboard = {
     title: 'Dashboard',
     async render(el, prm) {
-      const div = A.profile.role === 'division' ? A.profile.division_id : null;
+      const div = ['division', 'workshop'].includes(A.profile.role) ? A.profile.division_id : null;
       const [st, od, irs, dists] = await Promise.all([latestStock(), A.latestOilDay(), div ? [] : DB.all('inspection_reports', { order: ['id', false], limit: 30, select: 'id' }), DB.all('distributions', { gte: { di_date: fyStart() }, select: 'id,status,di_uploaded_at,source,ir_id,di_no,firm,di_date' })]);
       // default period: the latest 6 daily oil sheets (faster); a chosen date range reads more
       const oilChk = A.addDays(A.todayIso(), -2);   // oil sheet status 2 days back
@@ -3430,12 +3432,19 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const W = (await DB.all('ws_allotments', { eq: { workshop_id: wsId }, gte: { alloc_date: f1 }, lte: { alloc_date: f2 }, order: ['alloc_date', false] })).filter((w) => num(w.qty) > 0);
       const lids = [...new Set(W.map((w) => w.line_id).filter(Boolean))]; const L = lids.length ? await DB.all('distribution_lines', { in: { id: lids } }) : [];
       const D = L.length ? await DB.all('distributions', { in: { id: [...new Set(L.map((l) => l.distribution_id))] } }) : [];
-      el.innerHTML = `<div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="mf" value="${f1}"></label><label class="f">To<input class="inp" type="date" id="mt" value="${f2}"></label></div></div><div class="panel"><div class="ph">${esc(wsName(wsId))} workshop</div>` + A.table(
-        [{ t: 'Sr', k: 'sr', n: 1 }, { t: 'Material', k: 'm' }, { t: 'DI', k: 'di' }, { t: 'Qty', k: 'q', n: 1 }, { t: 'Allotted on', k: 'a' }, { t: 'Status', k: 's' }],
-        W.map((w, i) => { const l = L.find((x) => x.id === w.line_id) || {}; const d = D.find((x) => x.id === l.distribution_id) || {};
-          return { sr: i + 1, m: esc(w.item_name || d.item_name || ''), di: esc(w.di_no || d.di_no || ''), q: fmt(w.qty), a: fd(w.alloc_date),
-            s: w.received ? chip('Received ' + fd(w.received_date), 'g') : `<div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" id="wd${w.id}" value="${today()}" style="min-height:34px"><button class="btn sm pri" data-wr="${w.id}">Received</button></div>` }; })) + '</div>';
+      // group by DI: a DI with items still to receive gets one "Receive all items" button
+      const info = W.map((w) => { const l = L.find((x) => x.id === w.line_id) || {}; const d = D.find((x) => x.id === l.distribution_id) || {}; return { w, di: w.di_no || d.di_no || '', firm: d.firm || '', item: w.item_name || d.item_name || '' }; });
+      const G = new Map(); info.forEach((x) => { const k = x.di ? 'd' + x.di : 'a' + x.w.alloc_date + '|' + (x.w.batch || ''); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
+      const gk = [...G.keys()]; let sr = 0;
+      const body = gk.map((k, gi) => { const xs = G.get(k); const pend = xs.filter((x) => !x.w.received);
+        const head = `<tr class="fg"><td colspan="6" style="text-align:left;background:#fdf1e4"><b>DI ${esc(xs[0].di || '—')}</b>${xs[0].firm ? ' · ' + esc(xs[0].firm) : ''} · allotted ${fd(xs[0].w.alloc_date)} · ${xs.length} item${xs.length > 1 ? 's' : ''}
+          ${pend.length ? `<span style="margin-left:12px;display:inline-flex;gap:6px;align-items:center"><input class="inp" type="date" id="gd${gi}" value="${today()}" style="min-height:32px"><button class="btn sm pri" data-gall="${gi}">Receive all items (${pend.length})</button></span>` : ' · ' + chip('All received', 'g')}</td></tr>`;
+        return head + xs.map((x) => { sr++; const w = x.w; return `<tr><td>${sr}</td><td>${esc(x.item)}</td><td>${esc(x.di)}</td><td class="n">${fmt(w.qty)}</td><td>${fd(w.alloc_date)}</td><td>${w.received ? chip('Received ' + fd(w.received_date), 'g') : `<div class="row" style="flex-wrap:nowrap"><input class="inp" type="date" id="wd${w.id}" value="${today()}" style="min-height:34px"><button class="btn sm pri" data-wr="${w.id}">Received</button></div>`}</td></tr>`; }).join(''); }).join('');
+      el.innerHTML = `<div class="panel"><div class="row"><label class="f">From<input class="inp" type="date" id="mf" value="${f1}"></label><label class="f">To<input class="inp" type="date" id="mt" value="${f2}"></label></div></div><div class="panel"><div class="ph">${esc(wsName(wsId))} workshop</div>
+        <div class="tw"><table class="t"><thead><tr><th>Sr</th><th>Material</th><th>DI</th><th>Qty</th><th>Allotted on</th><th>Status</th></tr></thead><tbody>${body || '<tr><th colspan="6">No allotments</th></tr>'}</tbody></table></div></div>`;
       $$('[data-wr]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const id = Number(b.dataset.wr); await DB.update('ws_allotments', { received: true, received_date: $('#wd' + id).value }, { id }); A.toast('Receipt confirmed — added to workshop balance'); A.route(); }); });
+      $$('[data-gall]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const gi = Number(b.dataset.gall); const dt = $('#gd' + gi).value; const ids = G.get(gk[gi]).filter((x) => !x.w.received).map((x) => x.w.id);
+        await DB.updateIn('ws_allotments', { received: true, received_date: dt }, 'id', ids); A.toast(`${ids.length} items received — added to workshop balance`); A.route(); }); });
       $('#mf').onchange = $('#mt').onchange = () => A.go(`#/myws?from=${$('#mf').value}&to=${$('#mt').value}`);
     },
   };
@@ -3687,7 +3696,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const divOfStore = (store) => A.M.divisions.find((d) => d.name_hi === store || d.name === store || d.id === store);
   const myStore = (div) => (A.M.divisions.find((d) => d.id === div) || {}).name_hi;
   const isEE = () => A.profile.role === 'division';
-  const scopeDiv = (prm) => (isEE() ? A.profile.division_id : (prm.div || A.M.divIds[0]));
+  const scopeDiv = (prm) => (isEE() ? A.profile.division_id : (prm.div || (A.profile.role === 'workshop' && A.profile.division_id) || A.M.divIds[0]));
   const divPick = (id, v) => (isEE() ? `<input class="inp" value="${esc(A.divName(v))}" disabled>` : A.divSelect(id, v));
   const openFile = (path) => A.busy(null, async () => window.open(await DB.fileUrl(path), '_blank'));
   A.KVAS = KVAS; A.monthStart = monthStart; A.wsOf = wsOf; A.wsName = wsName; A.divOfStore = divOfStore;
@@ -3971,6 +3980,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           A.excel(A.safeName(`Allotment ${A.divName(div)} DI ${G1.d.di_no || ''}`) + '.xlsx', [{ name: 'ALLOTMENT', aoa, widths: [6, 34, 8, 12, ...wss.map(() => 12), 14] }]); }; });
         if ($('#alt')) $('#alt').textContent = `Allotted to workshops (${DG.length})`;
       }
+      // per-item received quantity in a "receive all items" form (status PARTIAL lets each quantity be typed)
+      const itemsTbl = (k, items) => `<div class="tw" data-gitems="${esc(k)}" style="margin-top:8px;max-width:760px"><table class="t"><thead><tr><th>Name of material</th><th>DI qty</th><th>Received qty</th></tr></thead><tbody>
+        ${items.map((it) => `<tr><td>${esc(it.name)}</td><td class="n">${fmt(it.full)} ${esc(it.unit || '')}</td><td><input class="inp" type="number" step="any" min="0" data-gq="${esc(k)}" data-id="${it.id}" data-full="${it.full}" value="${it.val}" ${it.partial ? '' : 'readonly'} style="max-width:150px;min-height:32px"></td></tr>`).join('')}</tbody></table></div>`;
+      const stSel = (attr, k, cur) => `<select class="sel" ${attr}="${esc(k)}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+      const qOf = (k) => { const m = {}; $$('[data-gq]').filter((i) => i.dataset.gq === k).forEach((i) => { m[i.dataset.id] = { q: i.value === '' ? 0 : Math.max(0, num(i.value)), full: num(i.dataset.full) }; }); return m; };
       function draw() {
         if (ALT) return drawAllotted();
         if ($('#alt')) { const li = new Set((X.W || []).map((w) => w.line_id)); $('#alt').textContent = `Allotted to workshops (${new Set(X.L.filter((l) => li.has(l.id)).map((l) => { const d = X.D.find((x) => x.id === l.distribution_id); return d ? (d.di_no || 'x' + d.id) + '|' + (d.firm || '') : null; }).filter(Boolean)).size})`; }
@@ -3992,10 +4006,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const toAllot = isEE() ? g.filter((y) => y.own && y.own.received && num(y.own.qty) > 0 && !(X.W || []).some((w) => w.line_id === y.own.id)).map((y) => y.own.id) : [];
             return `<tr class="fg"><td colspan="14" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-grcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button>${toAllot.length ? ` <a class="btn sm pri" style="text-decoration:none;margin-left:6px" href="#/wsalloc?lines=${toAllot.join(',')}">Allot all items to workshops (${toAllot.length})</a>` : ''}</td></tr>
               <tr class="hidden" data-grf="${esc(k)}"><td colspan="14"><div class="row">
-                <label class="f">Status<select class="sel" data-grs="${esc(k)}"><option>RECEIVED</option><option>NOT RECEIVED</option></select></label>
+                <label class="f">Status${stSel('data-grs', k, g.some((y) => y.rc && y.rc.status === 'PARTIAL') ? 'PARTIAL' : 'RECEIVED')}</label>
                 <label class="f">Receiving date<input class="inp" type="date" data-grd="${esc(k)}" value="${today()}"></label>
                 <label class="f" style="flex:1 1 220px">Remarks<input class="inp" data-grr="${esc(k)}"></label>
-                <button class="btn pri" data-grsave="${esc(k)}">Save for ${g.length} items</button></div></td></tr>`; };
+                <button class="btn pri" data-grsave="${esc(k)}">Save for ${g.length} items</button></div>
+                ${itemsTbl(k, g.map((y) => ({ id: y.d.id, name: y.d.item_name, unit: y.d.unit, full: y.total, val: y.rc && y.rc.recd_qty != null ? y.rc.recd_qty : y.total, partial: y.rc && y.rc.status === 'PARTIAL' })))}</td></tr>`; };
           html = `<div class="ph">MATERIAL RECEIVE REGISTER · ${esc(A.divName(div))} store <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
             <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Actual receive</th><th>Allotment (${esc(A.divName(div))})</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>Other divisions (issue)</th><th>Remarks</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map((x) => `${ghead(x)}<tr><th>${esc(x.d.firm || '')}</th><td>${esc(x.d.di_no || '')}</td><td>${fd(x.d.di_date)}</td><td>${esc(x.d.item_name)}</td><td class="n"><b>${fmt(x.total)}</b> ${esc(x.d.unit || '')}</td>
@@ -4022,10 +4037,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const toAllot = isEE() ? g.filter((y) => notAllotted(y.l)).map((y) => y.l.id) : [];
             return `<tr class="fg"><td colspan="13" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${esc(x.l.target)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-gorcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button>${toAllot.length ? ` <a class="btn sm pri" style="text-decoration:none;margin-left:6px" href="#/wsalloc?lines=${toAllot.join(',')}">Allot all items to workshops (${toAllot.length})</a>` : ''}</td></tr>
               <tr class="hidden" data-gorf="${esc(k)}"><td colspan="13"><div class="row">
-                <label class="f">Status<select class="sel" data-gors="${esc(k)}"><option>RECEIVED</option><option>NOT RECEIVED</option></select></label>
+                <label class="f">Status${stSel('data-gors', k, g.some((y) => y.l.received && num(y.l.recd_qty ?? y.l.qty) < num(y.l.qty)) ? 'PARTIAL' : 'RECEIVED')}</label>
                 <label class="f">Receiving date<input class="inp" type="date" data-gord="${esc(k)}" value="${today()}"></label>
                 <label class="f" style="flex:1 1 220px">Remarks<input class="inp" data-gorr="${esc(k)}"></label>
-                <button class="btn pri" data-gorsave="${esc(k)}">Save for ${g.length} items</button></div></td></tr>`; };
+                <button class="btn pri" data-gorsave="${esc(k)}">Save for ${g.length} items</button></div>
+                ${itemsTbl(k, g.map((y) => ({ id: y.l.id, name: y.d.item_name, unit: y.d.unit, full: num(y.l.qty), val: y.l.received ? (y.l.recd_qty ?? y.l.qty) : y.l.qty, partial: y.l.received && num(y.l.recd_qty ?? y.l.qty) < num(y.l.qty) })))}</td></tr>`; };
           html = `<div class="ph">DI FROM OTHER STORE · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
             <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Allotment (${esc(A.divName(div))})</th><th>Receive from</th><th>Issued by store</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map(({ l, d }) => { const sd = divOfStore(l.target); const st = !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED';
@@ -4064,17 +4080,23 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         $$('[data-gorcv]').forEach((b) => { b.onclick = () => gq('data-gorf', b.dataset.gorcv).classList.toggle('hidden'); });
         $$('[data-gorsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const k = b.dataset.gorsave; const st = gq('data-gors', k).value; const dt = gq('data-gord', k).value; const rm = gq('data-gorr', k).value;
-          const g = (X.GO.get(k) || []).filter((y) => hasDI(y.d));
-          await Promise.all(g.map((y) => DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num(y.l.qty), received_date: st === 'NOT RECEIVED' ? null : dt, recd_remarks: rm }, { id: y.l.id })));
+          const g = (X.GO.get(k) || []).filter((y) => hasDI(y.d)); const Q = qOf(k);
+          await Promise.all(g.map((y) => { const q = st === 'PARTIAL' ? (Q[y.l.id] || {}).q || 0 : num(y.l.qty); const got = st !== 'NOT RECEIVED' && q > 0;
+            return DB.update('distribution_lines', { received: got, recd_qty: got ? q : null, received_date: got ? dt : null, recd_remarks: rm }, { id: y.l.id }); }));
           A.toast(`Saved for ${g.length} items`); load();
         }); });
         $$('[data-grsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const k = b.dataset.grsave; const st = gq('data-grs', k).value; const dt = gq('data-grd', k).value; const rm = gq('data-grr', k).value;
-          const g = (X.G.get(k) || []).filter((y) => hasDI(y.d));
-          await DB.upsert('store_receipts', g.map((y) => ({ distribution_id: y.d.id, store, recd_qty: st === 'NOT RECEIVED' ? null : y.total, status: st, recd_date: st === 'NOT RECEIVED' ? null : dt, remarks: rm })), 'distribution_id,store');
-          await Promise.all(g.filter((y) => y.own).map((y) => DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num(y.own.qty), received_date: st === 'NOT RECEIVED' ? null : dt }, { id: y.own.id })));
+          const g = (X.G.get(k) || []).filter((y) => hasDI(y.d)); const Q = qOf(k);
+          // each item: quantity typed (PARTIAL) or full DI quantity; its own status from the quantity
+          const qy = (y) => (st === 'NOT RECEIVED' ? 0 : st === 'PARTIAL' ? (Q[y.d.id] || {}).q || 0 : y.total);
+          const sy = (y) => { const q = qy(y); return st === 'NOT RECEIVED' || q <= 0 ? 'NOT RECEIVED' : q + 1e-9 >= y.total ? 'RECEIVED' : 'PARTIAL'; };
+          await DB.upsert('store_receipts', g.map((y) => ({ distribution_id: y.d.id, store, recd_qty: sy(y) === 'NOT RECEIVED' ? null : qy(y), status: sy(y), recd_date: sy(y) === 'NOT RECEIVED' ? null : dt, remarks: rm })), 'distribution_id,store');
+          await Promise.all(g.filter((y) => y.own).map((y) => { const got = sy(y) !== 'NOT RECEIVED'; return DB.update('distribution_lines', { received: got, recd_qty: got ? Math.min(num(y.own.qty), qy(y)) : null, received_date: got ? dt : null }, { id: y.own.id }); }));
           A.toast(`Saved for ${g.length} items`); load();
         }); });
+        $$('[data-grs],[data-gors]').forEach((s) => { const k = s.dataset.grs || s.dataset.gors; const sync = () => { const box = gq('data-gitems', k); if (box) box.classList.toggle('hidden', s.value === 'NOT RECEIVED');
+          $$('[data-gq]').filter((i) => i.dataset.gq === k).forEach((i) => { i.readOnly = s.value !== 'PARTIAL'; if (s.value === 'RECEIVED') i.value = i.dataset.full; }); }; s.onchange = sync; sync(); });
         $$('[data-orcv]').forEach((b) => { b.onclick = () => $('#of' + b.dataset.orcv).classList.toggle('hidden'); });
         $$('[data-rsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const id = Number(b.dataset.rsave); const st = $('#rs' + id).value; const q = num($('#rq' + id).value);
@@ -4344,7 +4366,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     title: 'Audit (material & oil)',
     async render(el, prm) {
       const fixed = A.profile.role === 'division' ? A.profile.division_id : null;
-      const S = { from: prm.from || A.monthStart(), to: prm.to || today(), div: fixed || prm.div || '', open: prm.open || '', close: prm.close || '' };
+      const S = { from: prm.from || A.monthStart(), to: prm.to || today(), div: fixed || (prm.div ?? (A.profile.role === 'workshop' ? A.profile.division_id || '' : '')), open: prm.open || '', close: prm.close || '' };
       tools('<button class="btn" id="axl">Excel</button><button class="btn" id="apr">Print</button><button class="btn pri" id="apdf">PDF</button>');
       const status = await A.weeklyStatus();
       el.innerHTML = `<div class="panel"><div class="row">
