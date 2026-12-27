@@ -563,11 +563,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (ka && kb) s += ka === kb ? 6 : -12;
       const mb = metalOf(m.name); if (ma && mb && ma !== mb) continue;            // aluminium ≠ copper
       if (a.swg != null && b.swg != null && a.swg !== b.swg) continue;              // size decides: 21 SWG ≠ 19 SWG
-      if (a.dim && b.dim && a.dim !== b.dim) continue;
+      if (a.dim && b.dim && a.dim !== b.dim) { if (['strip', 'block', 'pboard', 'cork', 'gasket', ''].includes(ka || kb || '')) continue; s -= 2; }   // tape 1"x25 m vs 1"x50 m: same item, other roll length
       if (ka && kb && ka !== kb) continue;
       if (ka === 'wire' && kb === 'wire') { const wb = wireType(m.name); if (wa && wb) s += wa === wb ? 3 : -8; }
       if (a.swg != null && b.swg != null) s += a.swg === b.swg ? 6 : -6;
-      if (a.dim && b.dim) s += a.dim === b.dim ? 6 : -6;
+      if (a.dim && b.dim && a.dim === b.dim) s += 6;
       if (a.mm != null && b.mm != null && !a.dim && !b.dim) s += a.mm === b.mm ? 3 : -3;
       if (a.strip !== b.strip) s -= 3; else if (a.strip) s += 1;
       if (a.wire && b.wire) s += 1;
@@ -620,6 +620,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const fixNums = (l) => digitFix(l).replace(/(\d{3,}),(\d{2,3})(?![\d,])/g, '$1.$2').replace(/(\d)\.\s+(\d{3})\b/g, '$1.$2').replace(/(\d),(?=\d{3}\b)/g, '$1');
     // quantities: decimals first; if a row has fewer than two, also take whole numbers after the item name/size
     const qtyOf = (l) => {
+      // "80000 Nos.   80000 Nos." — quantities written before their unit
+      const wu = [...l.matchAll(/(\d+(?:\.\d+)?)\s*(?:NOS?\b\.?|NUMBERS?\b|KGS?\b|KL\b|LTRS?\b|LITRES?\b|SETS?\b|PCS\b|PIECES?\b)/gi)].filter((m) => !/[xX×*]\s*$/.test(l.slice(0, m.index))).map((m) => parseFloat(m[1])).filter((x) => x >= 1);
+      if (wu.length >= 2 || (wu.length === 1 && !/\d\s*$/.test(l.slice(0, l.search(/\d+(?:\.\d+)?\s*(?:NOS?|NUMBERS?|KGS?|KL|LTRS?|LITRES?|SETS?|PCS|PIECES?)\b/i)).trim()))) return wu;
       const dec = [...l.matchAll(/\d+\.\d{2,3}\b/g)].filter((m) => !/[xX×*]\s*$/.test(l.slice(0, m.index))).map((m) => parseFloat(m[0])).filter((x) => x >= 1);
       const um = [...l.matchAll(/SWG|\bMM\b|M\.M\.|\bKGS?\b|\bNOS\.?\b|\bKL\b|\bLTRS?\b/gi)].pop();
       const tail = um ? l.slice(um.index + um[0].length) : l.replace(/^\s*\d+[.)]?\s+/, '').replace(/^[^0-9]*/, '');
@@ -691,13 +694,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const q = qtys[0]; const pr = pairs.find((p) => near(p[0], q) || near(p[1], q));
         if (pr) { offered = pr[0]; accepted = pr[1]; } else if (role === 'off') { offered = q; accepted = null; } else accepted = q;
       }
-      const label = L.replace(/^[\s\-–—]*\d+[.)]?\s+/, '').replace(/^.*?(?:ACCEPT\w*|OFFER\w*)\s*(?:QUANTITY|QTY)?\.?\s*(?:IN\s*KGS?)?/i, '').replace(/(?<![xX×*.\d])\d+\.\d{2,3}\b.*$/, '').trim();
+      const label = L.replace(/(?<![xX×*\d.])\d+(?:\.\d+)?\s*(?:NOS?\b\.?|NUMBERS?\b|KGS?\b|KL\b|LTRS?\b|LITRES?\b|SETS?\b|PCS\b|PIECES?\b).*$/i, '').replace(/^[^A-Za-z0-9]*(?:\d+[.)]?\s+)?[^A-Za-z0-9]*/, '').replace(/^[\s\-–—]*\d+[.)]?\s+/, '').replace(/^.*?(?:ACCEPT\w*|OFFER\w*)\s*(?:QUANTITY|QTY)?\.?\s*(?:IN\s*KGS?)?/i, '').replace(/(?<![xX×*.\d])\d+\.\d{2,3}\b.*$/, '').trim();
       const mm = materials && materials.length ? matchMaterial(label, materials) : { material: null, confidence: 0 };
       const f = features(label);
       const key = mm.material ? 'm' + mm.material.id : (f.swg != null ? 'swg' + f.swg : f.dim ? 'dim' + f.dim : label.toUpperCase());
       const item = {
         item_text: label, material_id: mm.material ? mm.material.id : null, material_name: mm.material ? mm.material.name : '',
-        confidence: mm.confidence, unit: mm.material ? mm.material.unit : (/OIL/i.test(L) ? 'KL' : 'KG'), offered, accepted, role,
+        confidence: mm.confidence, unit: mm.material ? mm.material.unit : (/\bNOS?\b|NUMBERS?|PCS|PIECES?/i.test(L) ? 'NOS' : /\bSETS?\b/i.test(L) ? 'SET' : /OIL|\bKL\b/i.test(L) ? 'KL' : 'KG'), offered, accepted, role,
       };
       (groups.get(key) || groups.set(key, []).get(key)).push(item);
     });
@@ -2009,7 +2012,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
             // Use only the page that shows the ACCEPTED quantity; other pages (letters, joint report) are ignored.
             const maxPages = Math.min(pdf.numPages, 8); const P = [];
-            const plausible = (r) => r.items.length && r.items.every((x) => x.material_id && x.offered != null && x.accepted > 0 && x.accepted <= x.offered + 1e-6 && x.accepted >= x.offered * 0.8);
+            const plausible = (r) => r.items.length && r.items.every((x) => x.offered != null && x.accepted > 0 && x.accepted <= x.offered + 1e-6 && x.accepted >= x.offered * 0.8);
             for (let i = 1; i <= maxPages; i++) {
               progress(`Reading page ${i} of ${maxPages}`, 0);
               const page = await pdf.getPage(i);
