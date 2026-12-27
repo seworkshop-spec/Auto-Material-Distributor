@@ -1296,6 +1296,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     consumption: '<path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/>',
     import: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
     erpup: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>',
+    rdp: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>',
     wsrep: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
     myusers: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
     masters: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -1308,13 +1309,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     nav: [
       ['dashboard', 'Dashboard'], ['ir', 'Inspection Report'], ['distribute', 'Material distribution'], ['oil', 'Oil distribution'],
       ['register', 'Allotment & DI'], ['mydi', 'DI receive register'], ['wsalloc', 'Workshop allotment'], ['wsstock', 'Workshop stock'], ['wsrep', 'Workshop repairs'], ['myws', 'My allotments'], ['stock', 'Stock & availability'],
-      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['erpup', 'Upload data'], ['budget', 'Budget'], ['myusers', 'Users'], ['masters', 'Masters & settings'],
+      ['oildaily', 'Oil register & recovery'], ['tf', 'TF repairs & consumption'], ['audit', 'Audit (material & oil)'], ['letters', 'Letters'], ['erpup', 'Upload data'], ['rdp', 'Receive data & payment'], ['budget', 'Budget'], ['myusers', 'Users'], ['masters', 'Masters & settings'],
     ],
     ROLE_NAV: {
       admin: ['dashboard', 'distribute', 'oil', 'register', 'mydi', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'erpup', 'budget', 'masters'],
       semm: ['register', 'stock'],
-      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'budget', 'myusers'],
-      workshop: ['dashboard', 'myws', 'wsstock', 'stock', 'oildaily', 'tf', 'audit'],
+      division: ['dashboard', 'mydi', 'wsalloc', 'wsstock', 'wsrep', 'stock', 'oildaily', 'tf', 'audit', 'rdp', 'budget', 'myusers'],
+      workshop: ['dashboard', 'myws', 'wsstock', 'stock', 'oildaily', 'tf', 'audit', 'rdp'],
       viewer: ['dashboard', 'stock', 'oildaily', 'audit', 'budget'],
     },
     ROLE_BNAV: {
@@ -5838,6 +5839,49 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       head: ['Received Date', 'Division', 'Received Plant', 'Issued Plant', 'From store', 'Mat Code', 'Mat Description', 'Unit', 'Qty', 'Total (₹)'],
       widths: [13, 12, 30, 30, 10, 14, 40, 8, 13, 15], left: [0, 0, 1, 1, 0, 0, 1, 0, 0, 0] };
   }
+  // Excel / Print / PDF of uploaded rows (how: x / p / f)
+  async function dlUploaded(kind, o, how) {
+    const T = await uploadedRows(kind, o); if (!T.rows.length) throw new Error('No data in this date range');
+    if (how === 'x') return A.excel(T.fname + '.xlsx', [{ name: kind === 'labour' ? 'Payment' : '1S receive', aoa: [[T.title], [], T.head, ...T.rows.map((r) => r.map((v) => (v && v.n != null ? v.n : v))), [], ['Total', ...T.tot]], widths: T.widths }]);
+    const LIM = 2500; const rs = T.rows.slice(0, LIM);
+    const html = `<div class="bud-doc"><div class="bud-sheet"><div class="bs-org">Electricity Workshop Circle, PuVVNL, Varanasi</div><div class="bs-t">${esc(T.title)}</div><div class="bs-u">${T.rows.length} rows${T.rows.length > LIM ? ` · first ${LIM} shown — use Excel for all` : ''}</div>
+      <table><thead><tr>${T.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rs.map((r) => `<tr>${r.map((v, j) => `<td${T.left[j] ? ' class="l"' : ''}>${v && v.n != null ? f2(v.n) : esc(String(v ?? ''))}</td>`).join('')}</tr>`).join('')}
+      <tr>${['Total', ...T.tot].map((v, j) => `<td class="tt${T.left[j] ? ' l' : ''}">${typeof v === 'number' ? f2(v) : esc(String(v ?? ''))}</td>`).join('')}</tr></tbody></table></div></div>`;
+    if (how === 'p') return A.print(html, { multi: true });
+    return A.pdf(html, T.fname + '.pdf', { multi: true });
+  }
+  // Division / JE: uploaded 1S receive data and payment data — view and download for any date range
+  P.rdp = {
+    title: 'Receive data & payment',
+    async render(el, prm) {
+      const X = A.erp; const own = WDIVR[A.profile.division_id] || '';
+      const files = (await DB.all('erp_files', { order: ['d1', true] }).catch(() => [])).filter((f) => !f.deleted_at);
+      const kOk = (f, kind) => f.kind === kind || (kind === 'material' && f.kind === 'store');
+      const cov = (kind) => { const fs = files.filter((f) => kOk(f, kind) && f.d1); if (!fs.length) return 'No data uploaded';
+        const by = {}; fs.forEach((f) => { const fy = X.fyOf(f.d1); const b = by[fy] = by[fy] || [f.d1, f.d2]; if (f.d1 < b[0]) b[0] = f.d1; if (f.d2 > b[1]) b[1] = f.d2; });
+        return Object.keys(by).sort().map((fy) => `FY ${fy}: ${fd(by[fy][0])} – ${fd(by[fy][1])}`).join(' · '); };
+      const last = (kind) => files.filter((f) => kOk(f, kind)).reduce((m, f) => (f.d2 && f.d2 > m ? f.d2 : m), '') || today();
+      const S = {}; ['material', 'labour'].forEach((k) => { S[k] = { from: X.fyStart(last(k)), to: last(k), div: own }; });
+      const panel = (kind, title) => `<div class="panel"><div class="ph">${title} <small>data uploaded · ${esc(cov(kind))}</small></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="f">From<input class="inp" type="date" data-f="${kind}" value="${S[kind].from}"></label><label class="f">To<input class="inp" type="date" data-t="${kind}" value="${S[kind].to}"></label>
+          <label class="f">Division<select class="sel" data-d="${kind}"><option value="">PuVVNL (all divisions)</option>${X.DIVS.map(([d, n]) => `<option value="${d}" ${S[kind].div === d ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+          <button class="btn navy" data-v="${kind}">Show</button><button class="btn pri" data-x="${kind}">Excel</button><button class="btn" data-p="${kind}">Print</button><button class="btn" data-pf="${kind}">PDF</button></div>
+        <div id="pv_${kind}" style="margin-top:12px"></div></div>`;
+      el.innerHTML = panel('material', '1S receive data (EXPORT)') + panel('labour', 'Payment data (ZFI_INVOICE)');
+      const rd = (kind) => { const g = (a) => $(`[data-${a}="${kind}"]`).value; S[kind] = { from: g('f'), to: g('t'), div: g('d') }; return S[kind]; };
+      const show = async (kind) => { const T = await uploadedRows(kind, rd(kind)); const LIM = 300;
+        $('#pv_' + kind).innerHTML = T.rows.length ? `<div class="muted" style="margin-bottom:6px">${T.rows.length} rows${T.rows.length > LIM ? ` · first ${LIM} shown here — Excel has all` : ''}</div><div class="tw" style="max-height:60vh"><table class="t"><thead><tr>${T.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
+          ${T.rows.slice(0, LIM).map((r) => `<tr>${r.map((v, j) => `<td class="${T.left[j] ? '' : 'n'}">${v && v.n != null ? f2(v.n) : esc(String(v ?? ''))}</td>`).join('')}</tr>`).join('')}
+          <tr class="tot">${['Total', ...T.tot].map((v) => `<td class="n">${typeof v === 'number' ? f2(v) : esc(String(v ?? ''))}</td>`).join('')}</tr></tbody></table></div>` : '<p class="muted">No data in this date range.</p>'; };
+      ['material', 'labour'].forEach((k) => {
+        $(`[data-v="${k}"]`).onclick = (e) => A.busy(e.target, () => show(k));
+        $(`[data-x="${k}"]`).onclick = (e) => A.busy(e.target, () => dlUploaded(k, rd(k), 'x'));
+        $(`[data-p="${k}"]`).onclick = (e) => A.busy(e.target, () => dlUploaded(k, rd(k), 'p'));
+        $(`[data-pf="${k}"]`).onclick = (e) => A.busy(e.target, () => dlUploaded(k, rd(k), 'f'));
+      });
+    },
+  };
   const fyL = (d) => 'FY ' + A.erp.fyOf(d);
   const rng = (a, b) => `${fd(a)} to ${fd(b)}`;
   const pctv = (a, b) => (a ? (b - a) / a : null);
@@ -6523,14 +6567,7 @@ ${tab === 'dtn' ? '' : `<label class="f">Issued to store<div class="inp" style="
           ERP.cache = null; await erpLoad(true); el2(); });
         const fileOf = (id) => (ERP.files || []).find((x) => x.id === Number(id));
         $$('[data-dlf],[data-dlt],[data-dld]').forEach((i) => { i.onchange = () => { const k = i.dataset.dlf || i.dataset.dlt || i.dataset.dld; const o = UP.dl[k]; if (i.dataset.dlf) o.from = i.value; else if (i.dataset.dlt) o.to = i.value; else o.div = i.value; }; });
-        const dlGo = (kind, how, btn) => A.busy(btn, async () => { const T = await uploadedRows(kind, UP.dl[kind]); if (!T.rows.length) throw new Error('No data in this date range');
-          if (how === 'x') return A.excel(T.fname + '.xlsx', [{ name: kind === 'labour' ? 'Payment' : '1S receive', aoa: [[T.title], [], T.head, ...T.rows.map((r) => r.map((v) => (v && v.n != null ? v.n : v))), [], ['Total', ...T.tot]], widths: T.widths }]);
-          const LIM = 2500; const rs = T.rows.slice(0, LIM);
-          const html = `<div class="bud-doc"><div class="bud-sheet"><div class="bs-org">Electricity Workshop Circle, PuVVNL, Varanasi</div><div class="bs-t">${esc(T.title)}</div><div class="bs-u">${T.rows.length} rows${T.rows.length > LIM ? ` · first ${LIM} shown — use Excel for all` : ''}</div>
-            <table><thead><tr>${T.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rs.map((r) => `<tr>${r.map((v, j) => `<td${T.left[j] ? ' class="l"' : ''}>${v && v.n != null ? f2(v.n) : esc(String(v ?? ''))}</td>`).join('')}</tr>`).join('')}
-            <tr>${['Total', ...T.tot].map((v, j) => `<td class="tt${T.left[j] ? ' l' : ''}">${typeof v === 'number' ? f2(v) : esc(String(v ?? ''))}</td>`).join('')}</tr></tbody></table></div></div>`;
-          if (how === 'p') return A.print(html, { multi: true });
-          return A.pdf(html, T.fname + '.pdf', { multi: true }); });
+        const dlGo = (kind, how, btn) => A.busy(btn, () => dlUploaded(kind, UP.dl[kind], how));
         $$('[data-dlx]').forEach((b) => { b.onclick = () => dlGo(b.dataset.dlx, 'x', b); });
         $$('[data-dlp]').forEach((b) => { b.onclick = () => dlGo(b.dataset.dlp, 'p', b); });
         $$('[data-dlpdf]').forEach((b) => { b.onclick = () => dlGo(b.dataset.dlpdf, 'f', b); });
