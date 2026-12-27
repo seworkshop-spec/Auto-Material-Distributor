@@ -1736,7 +1736,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return `<div class="tw" style="${opts.maxh ? 'max-height:' + opts.maxh + 'px' : ''}"><table class="t"><thead><tr>${th}</tr></thead><tbody>${body || `<tr><th colspan="${cols.length}" style="text-align:center;color:#7a6552">No data</th></tr>`}</tbody>${foot}</table></div>`;
   };
   App.divSelect = (id, val, all) => `<select class="sel" id="${id}">${all ? '<option value="">All divisions</option>' : ''}${App.M.divisions.map((d) => `<option value="${d.id}" ${d.id === val ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`;
-  App.matOptions = (val) => App.M.materials.map((m) => `<option value="${m.id}" ${m.id === Number(val) ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  App.matList = () => App.M.materials.filter((m) => m.active !== false);   // switched-off (deleted) materials are not offered
+  App.matOptions = (val) => App.matList().filter((m) => true).concat(App.M.materials.filter((m) => m.active === false && m.id === Number(val))).map((m) => `<option value="${m.id}" ${m.id === Number(val) ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
 
   // add a material that is not in the list (any material dropdown has "+ Add new material…")
   App.NEWMAT = '<option value="__new">+ Add new material…</option>';
@@ -2028,7 +2029,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
                 t = await ocrCanvas(c, `Page ${i}`, 0, 1);
               }
-              const r = E.parseIR(t, A.M.materials);
+              const r = E.parseIR(t, A.matList());
               const acc = /ACCEPT/i.test(t); const both = r.items.some((x) => x.offered != null && x.accepted != null);
               P.push({ i, t, r, score: (acc ? 2 : 0) + (both ? 2 : 0) + (r.items.length ? 1 : 0) });
               // first page that gives items with accepted quantity under an "Accepted" heading wins — later pages are test details
@@ -2038,14 +2039,14 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const head = E.parseIR(P.map((x) => x.t).join('\n'), []);
             text = best ? best.t : '';
             // the best page alone is not clean (scanned / OCR) → put all pages together: item by majority, quantities seen most often
-            if (best && best.score < 99 && !plausible(best.r) && P.length > 1) { const c = E.combineIR(P.map((x) => x.r), A.M.materials); if (c.length) combined = c; }
+            if (best && best.score < 99 && !plausible(best.r) && P.length > 1) { const c = E.combineIR(P.map((x) => x.r), A.matList()); if (c.length) combined = c; }
             fileHead = { ir_no: head.ir_no, ir_date: head.ir_date, firm: head.firm, po_no: head.po_no, page: best ? best.i : null };
           } else {
             const img = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
             text = await ocrCanvas(c, 'Image', 0, 1);
           }
           progress(fileHead && fileHead.page ? `Done — items read from page ${fileHead.page}` : 'Done', 1);
-          const ir = E.parseIR(text, A.M.materials);
+          const ir = E.parseIR(text, A.matList());
           if (combined) ir.items = combined;
           if (fileHead) ['ir_no', 'ir_date', 'firm', 'po_no'].forEach((k) => { if (!ir[k] && fileHead[k]) ir[k] = fileHead[k]; });
           $('#form').innerHTML = formHTML(ir, text, f.name); bindForm();
@@ -2937,15 +2938,20 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       }
       if (tab === 'materials') {
         B.innerHTML = `<div class="ph">Materials </div>
-          <div class="tw" style="max-height:66vh"><table class="t"><thead><tr><th>Sort</th><th>Name of Material</th><th>Group</th><th>Unit</th><th>Std wt / DT</th><th>Std wt after old use</th><th>DTs repaired / day</th><th>Active</th></tr></thead><tbody>
-          ${A.M.materials.map((m) => `<tr data-id="${m.id}"><th><input class="inp" style="width:60px" data-f="sort" value="${m.sort ?? ''}"></th><td class="edit"><input data-f="name" value="${esc(m.name)}" style="text-align:left;min-width:320px"></td><td class="edit"><input data-f="grp" value="${esc(m.grp || '')}" style="text-align:left"></td><td class="edit"><input data-f="unit" value="${esc(m.unit || '')}" style="text-align:left;width:70px"></td><td class="edit"><input data-f="std_per_dt" value="${m.std_per_dt ?? ''}"></td><td class="edit"><input data-f="std_after" value="${m.std_after ?? ''}"></td><td class="edit"><input data-f="dts_per_day" value="${m.dts_per_day ?? ''}"></td><td class="c"><input type="checkbox" data-f="active" ${m.active !== false ? 'checked' : ''}></td></tr>`).join('')}
-          <tr data-id=""><th><input class="inp" style="width:60px" data-f="sort" placeholder="new"></th><td class="edit"><input data-f="name" placeholder="New material name" style="text-align:left"></td><td class="edit"><input data-f="grp" style="text-align:left"></td><td class="edit"><input data-f="unit" value="KG" style="text-align:left;width:70px"></td><td class="edit"><input data-f="std_per_dt"></td><td class="edit"><input data-f="std_after"></td><td class="edit"><input data-f="dts_per_day"></td><td class="c"><input type="checkbox" data-f="active" checked></td></tr>
+          <div class="tw" style="max-height:66vh"><table class="t"><thead><tr><th>Sort</th><th>Name of Material</th><th>Group</th><th>Unit</th><th>Std wt / DT</th><th>Std wt after old use</th><th>DTs repaired / day</th><th>Active</th><th></th></tr></thead><tbody>
+          ${A.M.materials.map((m) => `<tr data-id="${m.id}"><th><input class="inp" style="width:60px" data-f="sort" value="${m.sort ?? ''}"></th><td class="edit"><input data-f="name" value="${esc(m.name)}" style="text-align:left;min-width:320px"></td><td class="edit"><input data-f="grp" value="${esc(m.grp || '')}" style="text-align:left"></td><td class="edit"><input data-f="unit" value="${esc(m.unit || '')}" style="text-align:left;width:70px"></td><td class="edit"><input data-f="std_per_dt" value="${m.std_per_dt ?? ''}"></td><td class="edit"><input data-f="std_after" value="${m.std_after ?? ''}"></td><td class="edit"><input data-f="dts_per_day" value="${m.dts_per_day ?? ''}"></td><td class="c"><input type="checkbox" data-f="active" ${m.active !== false ? 'checked' : ''}></td><td><button class="btn sm" data-mdel="${m.id}" title="Delete this material">✕</button></td></tr>`).join('')}
+          <tr data-id=""><th><input class="inp" style="width:60px" data-f="sort" placeholder="new"></th><td class="edit"><input data-f="name" placeholder="New material name" style="text-align:left"></td><td class="edit"><input data-f="grp" style="text-align:left"></td><td class="edit"><input data-f="unit" value="KG" style="text-align:left;width:70px"></td><td class="edit"><input data-f="std_per_dt"></td><td class="edit"><input data-f="std_after"></td><td class="edit"><input data-f="dts_per_day"></td><td class="c"><input type="checkbox" data-f="active" checked></td><td></td></tr>
           </tbody></table></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="sv">Save</button></div>`;
         $('#sv').onclick = (e) => A.busy(e.target, async () => {
           const rows = $$('tr[data-id]', B).map((tr) => { const g = (k) => tr.querySelector(`[data-f="${k}"]`); const nn = (k) => (g(k).value === '' ? null : num(g(k).value)); return { id: tr.dataset.id ? Number(tr.dataset.id) : undefined, sort: num(g('sort').value), name: g('name').value.trim(), grp: g('grp').value.trim(), unit: g('unit').value.trim(), std_per_dt: nn('std_per_dt'), std_after: nn('std_after'), dts_per_day: nn('dts_per_day'), active: g('active').checked }; }).filter((r) => r.name);
           const upd = rows.filter((r) => r.id); const add = rows.filter((r) => !r.id).map(({ id, ...r }) => r);
           if (upd.length) await DB.upsert('materials', upd, 'id'); if (add.length) await DB.insert('materials', add); await reload();
         });
+        // wrong name added by mistake: delete it; if it is already used in stock / DI data it is only switched off (hidden from lists)
+        $$('[data-mdel]', B).forEach((b) => { b.onclick = () => { const m = A.M.mat.get(Number(b.dataset.mdel)) || {}; if (!confirm(`Delete material "${m.name}"?`)) return;
+          A.busy(b, async () => { try { await DB.del('materials', { id: m.id }); A.toast('Material deleted'); }
+            catch (e) { await DB.update('materials', { active: false }, { id: m.id }); A.toast('This material is used in saved data — switched off (hidden from lists)'); }
+            await reload(); }); }; });
       }
       if (tab === 'workshops') {
         const cOpt = (v) => `<option value="">—</option>` + A.M.oil_centers.map((c) => `<option value="${c.id}" ${c.id === v ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
