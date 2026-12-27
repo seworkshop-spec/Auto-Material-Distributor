@@ -313,6 +313,11 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .sumt tr[data-dd]{cursor:pointer}
 .sumt tr[data-dd] td,.sumt tr[data-dd] th{text-decoration:underline dotted rgba(29,63,168,.45);text-underline-offset:3px}
 .sumt tr[data-dd]:hover td,.sumt tr[data-dd]:hover th{background:#eef3ff}
+/* tighter rows when a print / PDF page would overflow — width stays full */
+.fit1 th,.fit1 td{padding-top:3px!important;padding-bottom:3px!important}.fit1 .sumbox{margin-bottom:10px}.fit1 .rh{margin-bottom:8px}
+.fit2 th,.fit2 td{padding:2px 5px!important;font-size:12px!important}.fit2 thead th{font-size:10px!important}.fit2 .sumbox{margin-bottom:7px}.fit2 .sum-h{font-size:13.5px;margin-bottom:3px}
+.fit3 th,.fit3 td{padding:1px 4px!important;font-size:11px!important}.fit3 thead th{font-size:9.5px!important}.fit3 .sumbox{margin-bottom:5px}
+@media print{.pp{padding:5mm 0!important}}
 
 </style>
 </head>
@@ -1559,9 +1564,11 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   App.printPages = (list) => {
     const pa = $('#printArea'); pa.style.zoom = ''; pa.style.width = '';
     pa.innerHTML = list.map((h) => `<div class="pp">${h}</div>`).join('');
-    [...pa.children].forEach((pg) => { pg.style.width = '1060px'; const H = pg.scrollHeight; const z = Math.min(1, 740 / Math.max(1, H)); if (z < 1) pg.style.zoom = String(Math.max(0.55, z)); });
+    // full page width; when too tall, tighten row spacing / font first (keeps the width), shrink only as last step
+    [...pa.children].forEach((pg) => { pg.style.width = '1080px'; App.fitBlock(pg, 730); const H = pg.scrollHeight; const z = Math.min(1, 730 / Math.max(1, H)); if (z < 1 && z > 0.6) pg.style.zoom = String(z); });
     setTimeout(() => { window.print(); }, 150);
   };
+  App.fitBlock = (el, maxH) => { for (let c = 1; c <= 3 && el.scrollHeight > maxH; c++) { el.classList.remove('fit' + (c - 1)); el.classList.add('fit' + c); } };
   // detail window opened from a summary figure: table(s) + Excel / Print / PDF
   App.drill = (o) => {
     const old = $('.dd-back'); if (old) old.remove();
@@ -5387,6 +5394,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1100px;background:#fff;z-index:-1;pointer-events:none';
       host.innerHTML = h; document.body.appendChild(host); const el = host.firstElementChild; el.style.boxSizing = 'border-box'; el.style.padding = '18px 22px';
       let W = 1100; host.style.width = W + 'px'; el.style.width = W + 'px';
+      if (el.classList.contains('dash-rep')) { A.fitBlock(el, 1100 / ((297 - 16) / (210 - 16))); }
       const portrait = ((cols[li] || 99) <= 9 || el.scrollHeight > 1500) && el.scrollHeight * ((297 - 16) / (210 - 16)) > 1250; const ratio = portrait ? (210 - 16) / (297 - 16) : (297 - 16) / (210 - 16);
       for (let k = 0; k < 6; k++) { host.style.width = W + 'px'; el.style.width = W + 'px'; const want = Math.round(Math.min(1100, Math.max(820, el.scrollHeight * ratio))); if (Math.abs(want - W) < 15) break; W = want; }
       if (el.scrollWidth > W + 2) W = Math.min(1700, el.scrollWidth + 4);
