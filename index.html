@@ -3421,6 +3421,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   };
 
   /* ===================== ALLOTMENT & DI (SE Workshop + SE MM) ===================== */
+  // DI revision asked by SE MM: rev_req = { reason, at, by, rev } ; done when the DI gets a higher revision (or marked done / not needed)
+  A.revState = (d) => { const r = d && d.rev_req; if (!r || !r.at) return null; if (r.rejected) return 'rejected'; if (r.done || (Number(d.rev) || 0) > (Number(r.rev) || 0)) return 'done'; return 'req'; };
+  A.revChip = (d) => { const s = A.revState(d); const r = d.rev_req || {};
+    return s === 'req' ? chip('Revision requested', 'a') : s === 'done' && !r.seen ? chip(`Revision done${d.rev ? ' R' + d.rev : ''}`, 'g') : s === 'rejected' && !r.seen ? chip('Revision not done' + (r.reply ? ': ' + r.reply : ''), 'd') : ''; };
   P.register = {
     title: 'Allotment & DI',
     async render(el, prm) {
@@ -3468,14 +3472,16 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
                 <label class="f">DI number<input class="inp" data-gno="${esc(k)}" value="${esc(f0.di_no || '')}"></label>
                 <label class="f">DI date<input class="inp" type="date" data-gdt="${esc(k)}" value="${f0.di_uploaded_at ? f0.di_date || today() : today()}"></label>
                 <label class="f">DI copy (PDF)<input type="file" accept=".pdf,image/*" data-gfl="${esc(k)}"></label>
-                <button class="btn pri" data-gsave="${esc(k)}">Save DI for ${g.length} items</button></div></td></tr>`;
+                <button class="btn pri" data-gsave="${esc(k)}">Save DI for ${g.length} items</button><button class="btn" data-grreq="${esc(k)}" style="align-self:flex-end">Request DI change for ${g.length} items</button></div></td></tr>`;
             }
           }
           sr++;
           const ls = L.filter((l) => l.distribution_id === d.id);
           const cell = (dv) => { const xs = ls.filter((l) => l.division_id === dv && num(l.qty) > 0); const q = xs.reduce((a, l) => a + num(l.qty), 0); if (!q) return '<td class="n">0</td>'; const r = xs.every((l) => l.received); const rd = xs.map((l) => l.received_date).filter(Boolean).sort().pop(); return `<td class="n">${fmt(q)}<br>${r ? chip('Recd ' + fd(rd), 'g') : chip('Not recd', 'd')}</td>`; };
           const hasDI = d.di_uploaded_at || d.source === 'import';
-          const diCell = hasDI ? `<b>${esc(d.di_no || '')}</b><br>${fd(d.di_date)}${d.di_file ? `<br><a href="#" data-file="${esc(d.di_file)}">DI copy</a>` : ''}` : (d.status === 'draft' ? chip('Draft', 'b') : chip('Awaiting DI', 'a'));
+          const rc = A.revChip(d);
+          const diCell = (hasDI ? `<b>${esc(d.di_no || '')}</b><br>${fd(d.di_date)}${d.di_file ? `<br><a href="#" data-file="${esc(d.di_file)}">DI copy</a>` : ''}` : (d.status === 'draft' ? chip('Draft', 'b') : chip('Awaiting DI', 'a')))
+            + (rc ? `<br>${rc}${semm && ['done', 'rejected'].includes(A.revState(d)) ? ` <button class="btn sm" data-rseen="${d.id}" title="Seen">OK</button>` : ''}` : '');
           const act = `${A.isAdmin() ? `<a class="btn sm" style="text-decoration:none" href="#/${d.category === 'oil' ? 'oil' : 'distribute'}?di=${d.id}">Open</a>` : ''}
             ${semm && d.status === 'issued' && d.source !== 'import' ? `<button class="btn sm ${hasDI ? '' : 'pri'}" data-di="${d.id}">${hasDI ? 'Edit DI' : 'Enter DI'}</button>` : ''}
             ${A.isAdmin() ? `<button class="btn sm" data-del="${d.id}">✕</button>` : ''}`;
@@ -3486,9 +3492,18 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               <label class="f">DI number<input class="inp" id="dino${d.id}" value="${esc(d.di_no || '')}"></label>
               <label class="f">DI date<input class="inp" type="date" id="did${d.id}" value="${d.di_uploaded_at ? d.di_date || today() : today()}"></label>
               <label class="f">DI copy (PDF)<input type="file" accept=".pdf,image/*" id="dif_${d.id}"></label>
-              <button class="btn pri" data-disave="${d.id}">Save DI</button></div></td></tr>`;
+              <button class="btn pri" data-disave="${d.id}">Save DI</button>${A.revState(d) === 'req' ? '' : `<button class="btn" data-rreq="${d.id}" style="align-self:flex-end">Request DI change</button>`}</div></td></tr>`;
         }).join('');
-        $('#list').innerHTML = `<div class="ph">${cat === 'oil' ? 'Oil allotments' : 'Material allotments'} <small>${D.length}</small></div><div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th>Sr</th><th>${cat === 'oil' ? 'Item' : 'Material'} / Firm</th><th>Total</th>${A.M.divisions.map((d) => `<th>${esc(d.name)}</th>`).join('')}${cat === 'oil' ? '<th>Tankers</th>' : ''}<th>DI</th><th></th></tr></thead><tbody>${rows || '<tr><th colspan="12">No data</th></tr>'}</tbody></table></div>`;
+        const nReq = D.filter((d) => A.revState(d) === 'req').length, nDone = D.filter((d) => ['done', 'rejected'].includes(A.revState(d)) && !(d.rev_req || {}).seen).length;
+        $('#list').innerHTML = `${nReq || nDone ? `<div class="note ${nDone ? 'i' : 'w'}" style="margin-bottom:10px">${nReq ? `${nReq} DI item${nReq > 1 ? 's' : ''} sent to SE Workshop for revision. ` : ''}${nDone ? `<b>${nDone} revision request${nDone > 1 ? 's' : ''} answered</b> — see the DI column, press OK after seeing.` : ''}</div>` : ''}<div class="ph">${cat === 'oil' ? 'Oil allotments' : 'Material allotments'} <small>${D.length}</small></div><div class="tw" style="max-height:72vh"><table class="t"><thead><tr><th>Sr</th><th>${cat === 'oil' ? 'Item' : 'Material'} / Firm</th><th>Total</th>${A.M.divisions.map((d) => `<th>${esc(d.name)}</th>`).join('')}${cat === 'oil' ? '<th>Tankers</th>' : ''}<th>DI</th><th></th></tr></thead><tbody>${rows || '<tr><th colspan="12">No data</th></tr>'}</tbody></table></div>`;
+        // SE MM: ask SE Workshop to change (revise) the DI
+        const askRev = async (ds) => { const why = (prompt('What change is needed in this DI? (reason for revision)') || '').trim(); if (!why) return;
+          const by = A.profile.full_name || A.profile.email || 'SE MM'; const at = new Date().toISOString();
+          await Promise.all(ds.map((d) => DB.update('distributions', { rev_req: { reason: why, at, by, rev: Number(d.rev) || 0 } }, { id: d.id })));
+          A.toast(`Revision requested for ${ds.length} item${ds.length > 1 ? 's' : ''} — sent to SE Workshop`); load(); };
+        $$('[data-rreq]').forEach((b) => { b.onclick = () => A.busy(b, () => askRev(D.filter((d) => d.id === Number(b.dataset.rreq)))); });
+        $$('[data-grreq]').forEach((b) => { b.onclick = () => A.busy(b, () => askRev((byG.get(b.dataset.grreq) || []).filter(elig))); });
+        $$('[data-rseen]').forEach((b) => { b.onclick = () => A.busy(b, async () => { const d = D.find((x) => x.id === Number(b.dataset.rseen)); await DB.update('distributions', { rev_req: { ...d.rev_req, seen: true } }, { id: d.id }); load(); }); });
         $$('[data-di]').forEach((b) => { b.onclick = () => $('#dif' + b.dataset.di).classList.toggle('hidden'); });
         $$('[data-gdi]').forEach((b) => { b.onclick = () => document.getElementById('gdf_' + b.dataset.gdi).classList.toggle('hidden'); });
         $$('[data-gsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
@@ -4696,17 +4711,39 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const pills = (cur, list, base) => `<div class="pills" style="margin-bottom:12px">${list.map(([k, t]) => `<a class="pill ${k === cur ? 'on' : ''}" style="text-decoration:none" href="#/${base}${k ? '?tab=' + k : ''}">${t}</a>`).join('')}</div>`;
 
   /* ============================ tabs ============================ */
-  const DIST_TABS = [['ir', 'Upload inspection report'], ['irprev', 'Previous inspection reports'], ['', 'Distribution'], ['min', 'Min DI similar items']];
+  const DIST_TABS = [['ir', 'Upload inspection report'], ['irprev', 'Previous inspection reports'], ['', 'Distribution'], ['min', 'Min DI similar items'], ['rev', 'Requested for revision DIs <span class="revn"></span>']];
   const distRender = P.distribute.render;
   const irRender = P.ir.render;
   P.distribute.render = async function (el, prm) {
     if (!A.isAdmin()) return distRender.call(this, el, prm);
     if (prm.tab === 'min') return minDI(el, prm);
+    if (prm.tab === 'rev') return revReq(el, prm);
     if (prm.tab === 'irprev') return prevIR(el, prm);
     if (prm.tab === 'ir') { await irRender.call(P.ir, el, prm); el.insertAdjacentHTML('afterbegin', pills('ir', DIST_TABS, 'distribute')); return; }
     await distRender.call(this, el, prm);
     if (!prm.ir && !prm.di) el.insertAdjacentHTML('afterbegin', pills('', DIST_TABS, 'distribute'));
   };
+
+  // number of open requests on the tab name (all distribution tabs)
+  const revCount = () => DB.all('distributions', { select: 'id,rev,rev_req' }).then((r) => { const n = r.filter((d) => A.revState(d) === 'req').length; $$('.revn').forEach((s) => { s.textContent = n ? `(${n})` : ''; }); }).catch(() => {});
+  new MutationObserver(() => { if ($('.revn') && !$('.revn').dataset.done) { $$('.revn').forEach((s) => { s.dataset.done = 1; }); revCount(); } }).observe(document.body, { childList: true, subtree: true });
+
+  /* ===================== DIs SE MM asked to revise ===================== */
+  async function revReq(el, prm) {
+    tools('');
+    const show = prm.all ? 'all' : 'open';
+    const D = (await DB.all('distributions', { order: ['di_date', false] })).filter((d) => A.revState(d) && (show === 'all' || A.revState(d) === 'req'));
+    const st = (d) => ({ req: chip('Requested', 'a'), done: chip(`Revised${d.rev ? ' R' + d.rev : ''}`, 'g'), rejected: chip('Not revised', 'd') })[A.revState(d)];
+    el.innerHTML = `${pills('rev', DIST_TABS, 'distribute')}<div class="panel"><div class="row"><label class="f">Show<select class="sel" id="rshow"><option value="open">Pending requests</option><option value="all" ${show === 'all' ? 'selected' : ''}>All requests</option></select></label></div></div>
+      <div class="panel"><div class="ph">Requested for revision DIs <small>${D.length}</small></div>${D.length ? `<div class="tw"><table class="t"><thead><tr><th>Sr</th><th>Material / Firm</th><th>DI no. / date</th><th>Total</th><th>Change asked by SE MM</th><th>Asked on</th><th>Status</th><th></th></tr></thead><tbody>
+      ${D.map((d, i) => { const r = d.rev_req || {}; return `<tr><td class="n">${i + 1}</td><th>${esc(d.item_name)}<br><span style="font-size:11px;color:#7a6552">${esc(d.firm || '')}</span></th><td>${esc(d.di_no || '—')}<br>${fd(d.di_date)}${d.rev ? ' · R' + d.rev : ''}</td><td class="n">${fmt(d.total_qty)} ${esc(d.unit || '')}</td>
+        <td style="text-align:left;max-width:360px">${esc(r.reason || '')}</td><td>${r.at ? new Date(r.at).toLocaleDateString('en-GB').replace(/\//g, '.') : ''}<br><span style="font-size:11px">${esc(r.by || '')}</span></td><td>${st(d)}${r.reply ? `<br><span style="font-size:11px">${esc(r.reply)}</span>` : ''}</td>
+        <td style="white-space:nowrap">${A.revState(d) === 'req' ? `<a class="btn sm pri" style="text-decoration:none" href="#/${d.category === 'oil' ? 'oil' : 'distribute'}?di=${d.id}">Revise</a> <button class="btn sm" data-rdone="${d.id}">Mark done</button> <button class="btn sm" data-rno="${d.id}">Not needed</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">No revision request.</p>'}</div>`;
+    $('#rshow').onchange = () => A.go('#/distribute?tab=rev' + ($('#rshow').value === 'all' ? '&all=1' : ''));
+    const upd = (id, patch) => { const d = D.find((x) => x.id === id); return DB.update('distributions', { rev_req: { ...d.rev_req, ...patch, done_at: new Date().toISOString() } }, { id }); };
+    $$('[data-rdone]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await upd(Number(b.dataset.rdone), { done: true }); A.toast('Marked done — SE MM will see it'); A.route(); }); });
+    $$('[data-rno]').forEach((b) => { b.onclick = () => { const why = (prompt('Reason (shown to SE MM):') || '').trim(); A.busy(b, async () => { await upd(Number(b.dataset.rno), { rejected: true, reply: why }); A.toast('Sent back to SE MM'); A.route(); }); }; });
+  }
 
   /* ===================== Previous inspection reports ===================== */
   async function prevIR(el, prm) {
