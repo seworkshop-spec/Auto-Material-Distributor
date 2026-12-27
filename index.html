@@ -1748,6 +1748,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   // kind of a material from its name: wire (SE / DPC separately), strip, press board, tape …
   const kindKey = (name) => { const k = E.kindOf(name); if (k !== 'wire') return k; return /D\.?\s?P\.?\s?C|PAPER\s*COVER/i.test(name) ? 'wire-dpc' : 'wire-se'; };
   App.placeMaterials = (list) => {
+    // "Strip" / "STRIP " / "strip" are one group (spelling of the oldest item kept)
+    const canon = {}; list.slice().sort((a, b) => a.id - b.id).forEach((m) => { const k = String(m.grp || '').trim().toUpperCase().replace(/\s+/g, ' '); if (!(k in canon)) canon[k] = String(m.grp || '').trim(); m.grp = canon[k]; });
     const byKind = {}; list.forEach((m) => { const k = kindKey(m.name); if (k) (byKind[k] = byKind[k] || []).push(m); });
     const moved = [];
     Object.values(byKind).forEach((ms) => {
@@ -1755,7 +1757,9 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const lastSort = Math.max(...ms.filter((m) => m.grp === first.grp).map((m) => Number(m.sort) || 0));
       ms.forEach((m) => { if (m.id !== first.id && m.grp !== first.grp) { m.grp = first.grp; m.sort = lastSort; moved.push(m); } });
     });
-    list.sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || a.id - b.id);
+    // one heading per group: groups in the order of their original (oldest) item, then items by sort inside the group
+    const gRank = {}; list.forEach((m) => { const g = m.grp || ''; if (gRank[g] == null || m.id < gRank[g]) gRank[g] = m.id; });
+    list.sort((a, b) => gRank[a.grp || ''] - gRank[b.grp || ''] || (Number(a.sort) || 0) - (Number(b.sort) || 0) || a.id - b.id);
     return moved;
   };
   App.addMaterial = async (suggest) => {
