@@ -4172,7 +4172,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       // per-item received quantity in a "receive all items" form (status PARTIAL lets each quantity be typed)
       const itemsTbl = (k, items) => `<div class="tw" data-gitems="${esc(k)}" style="margin-top:8px;max-width:760px"><table class="t"><thead><tr><th>Name of material</th><th>DI qty</th><th>Received qty</th></tr></thead><tbody>
         ${items.map((it) => `<tr><td>${esc(it.name)}</td><td class="n">${fmt(it.full)} ${esc(it.unit || '')}</td><td><input class="inp" type="number" step="any" min="0" data-gq="${esc(k)}" data-id="${it.id}" data-full="${it.full}" value="${it.val}" ${it.partial ? '' : 'readonly'} style="max-width:150px;min-height:32px"></td></tr>`).join('')}</tbody></table></div>`;
-      const stSel = (attr, k, cur) => `<select class="sel" ${attr}="${esc(k)}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+      // "RECEIVED (DI CHANGED)": quantity a little different because the DI itself was changed — counted as fully received
+      // (not pending, not partial). Saved as status RECEIVED with remark "[DI changed]".
+      const DIC = 'RECEIVED (DI CHANGED)', DICM = '[DI changed] ';
+      const isDIC = (r) => /^\[DI changed\]/.test(String(r || ''));
+      const STS = ['RECEIVED', DIC, 'PARTIAL', 'NOT RECEIVED'];
+      const rmk = (st, rm) => (st === DIC ? DICM + String(rm || '').replace(/^\[DI changed\]\s*/, '') : String(rm || '').replace(/^\[DI changed\]\s*/, ''));
+      const stSel = (attr, k, cur) => `<select class="sel" ${attr}="${esc(k)}">${STS.map((s) => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
       const qOf = (k) => { const m = {}; $$('[data-gq]').filter((i) => i.dataset.gq === k).forEach((i) => { m[i.dataset.id] = { q: i.value === '' ? 0 : Math.max(0, num(i.value)), full: num(i.dataset.full) }; }); return m; };
       function draw() {
         if (ALT) return drawAllotted();
@@ -4195,24 +4201,24 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const toAllot = isEE() ? g.filter((y) => y.own && y.own.received && num(y.own.qty) > 0 && !(X.W || []).some((w) => w.line_id === y.own.id)).map((y) => y.own.id) : [];
             return `<tr class="fg"><td colspan="14" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-grcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button>${toAllot.length ? ` <a class="btn sm pri" style="text-decoration:none;margin-left:6px" href="#/wsalloc?lines=${toAllot.join(',')}">Allot all items to workshops (${toAllot.length})</a>` : ''}</td></tr>
               <tr class="hidden" data-grf="${esc(k)}"><td colspan="14"><div class="row">
-                <label class="f">Status${stSel('data-grs', k, g.some((y) => y.rc && y.rc.status === 'PARTIAL') ? 'PARTIAL' : 'RECEIVED')}</label>
+                <label class="f">Status${stSel('data-grs', k, g.some((y) => y.rc && y.rc.status === 'PARTIAL') ? 'PARTIAL' : g.some((y) => y.rc && isDIC(y.rc.remarks)) ? DIC : 'RECEIVED')}</label>
                 <label class="f">Receiving date<input class="inp" type="date" data-grd="${esc(k)}" value="${today()}"></label>
                 <label class="f" style="flex:1 1 220px">Remarks<input class="inp" data-grr="${esc(k)}"></label>
                 <button class="btn pri" data-grsave="${esc(k)}">Save for ${g.length} items</button></div>
-                ${itemsTbl(k, g.map((y) => ({ id: y.d.id, name: y.d.item_name, unit: y.d.unit, full: y.total, val: y.rc && y.rc.recd_qty != null ? y.rc.recd_qty : y.total, partial: y.rc && y.rc.status === 'PARTIAL' })))}</td></tr>`; };
+                ${itemsTbl(k, g.map((y) => ({ id: y.d.id, name: y.d.item_name, unit: y.d.unit, full: y.total, val: y.rc && y.rc.recd_qty != null ? y.rc.recd_qty : y.total, partial: y.rc && (y.rc.status === 'PARTIAL' || isDIC(y.rc.remarks)) })))}</td></tr>`; };
           html = `<div class="ph">MATERIAL RECEIVE REGISTER · ${esc(A.divName(div))} store <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
             <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Actual receive</th><th>Allotment (${esc(A.divName(div))})</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>Other divisions (issue)</th><th>Remarks</th><th>DI copy</th><th></th></tr></thead><tbody>
             ${rows.map((x) => `${ghead(x)}<tr><th>${esc(x.d.firm || '')}</th><td>${esc(x.d.di_no || '')}</td><td>${fd(x.d.di_date)}</td><td>${esc(x.d.item_name)}</td><td class="n"><b>${fmt(x.total)}</b> ${esc(x.d.unit || '')}</td>
               <td class="n">${x.rc && x.rc.recd_qty != null ? fmt(x.rc.recd_qty) : ''}</td><td class="n">${fmt(x.own ? x.own.qty : 0)}</td>
-              <td>${x.rc ? chip(x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td><td>${wsCell(x.own && x.own.id)}</td>
+              <td>${x.rc ? chip(isDIC(x.rc.remarks) ? DIC : x.rc.status, x.rc.status === 'RECEIVED' ? 'g' : x.rc.status === 'PARTIAL' ? 'a' : 'd') : chip('NOT RECEIVED', 'd')}</td><td>${x.rc ? fd(x.rc.recd_date) : ''}</td><td>${wsCell(x.own && x.own.id)}</td>
               <td style="white-space:nowrap">${x.others.map((l) => `${esc(A.divName(l.division_id))} <b>${fmt(l.qty)}</b> <button class="btn sm ${l.issued ? '' : 'pri'}" data-iss="${l.id}" data-v="${l.issued ? 0 : 1}" ${x.rc && x.rc.status !== 'NOT RECEIVED' ? '' : 'disabled'}>${l.issued ? 'ISSUE ✓ ' + fd(l.issued_date) : 'PENDING → Issue'}</button>`).join('<br>') || '—'}</td>
-              <td>${esc((x.rc && x.rc.remarks) || '')}</td><td>${diCopy(x.d)}</td>
+              <td>${esc(((x.rc && x.rc.remarks) || '').replace(/^\[DI changed\]\s*/, ''))}</td><td>${diCopy(x.d)}</td>
               <td style="white-space:nowrap">${hasDI(x.d) ? `<button class="btn sm ${x.rc ? '' : 'pri'}" data-rcv="${x.d.id}">${x.rc ? 'Edit' : 'Receive'}</button>` : ''}${isEE() && x.own && x.own.received && num(x.own.qty) > 0 && !W.some((w) => w.line_id === x.own.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${x.own.id}">Allot to workshops</a>` : ''}</td></tr>
               <tr class="hidden" id="rf${x.d.id}"><td colspan="14"><div class="row">
                 <label class="f">Actual receive<input class="inp" type="number" step="any" id="rq${x.d.id}" value="${x.rc && x.rc.recd_qty != null ? x.rc.recd_qty : x.total}"></label>
-                <label class="f">Status<select class="sel" id="rs${x.d.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${x.rc && x.rc.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+                <label class="f">Status<select class="sel" id="rs${x.d.id}">${STS.map((s) => `<option ${x.rc && (isDIC(x.rc.remarks) ? s === DIC : x.rc.status === s) ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
                 <label class="f">Receiving date<input class="inp" type="date" id="rd${x.d.id}" value="${(x.rc && x.rc.recd_date) || today()}"></label>
-                <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="rr${x.d.id}" value="${esc((x.rc && x.rc.remarks) || '')}"></label>
+                <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="rr${x.d.id}" value="${esc(((x.rc && x.rc.remarks) || '').replace(/^\[DI changed\]\s*/, ''))}"></label>
                 <button class="btn pri" data-rsave="${x.d.id}">Save</button></div></td></tr>`).join('') || '<tr><th colspan="14">No DI for this store</th></tr>'}</tbody></table></div>`;
         } else if (tab === 'other') {
           const rows = L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) }))
@@ -4226,23 +4232,23 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const toAllot = isEE() ? g.filter((y) => notAllotted(y.l)).map((y) => y.l.id) : [];
             return `<tr class="fg"><td colspan="13" style="text-align:left;background:#fdf1e4"><b>${esc(x.d.firm || '')}</b> · DI ${esc(x.d.di_no || '')} · ${fd(x.d.di_date)} · ${esc(x.l.target)} · ${g.length} items <button class="btn sm ${done ? '' : 'pri'}" data-gorcv="${esc(k)}" style="margin-left:10px">${done ? 'Edit receipt for all items' : 'Receive all items'}</button>${toAllot.length ? ` <a class="btn sm pri" style="text-decoration:none;margin-left:6px" href="#/wsalloc?lines=${toAllot.join(',')}">Allot all items to workshops (${toAllot.length})</a>` : ''}</td></tr>
               <tr class="hidden" data-gorf="${esc(k)}"><td colspan="13"><div class="row">
-                <label class="f">Status${stSel('data-gors', k, g.some((y) => y.l.received && num(y.l.recd_qty ?? y.l.qty) < num(y.l.qty)) ? 'PARTIAL' : 'RECEIVED')}</label>
+                <label class="f">Status${stSel('data-gors', k, g.some((y) => y.l.received && isDIC(y.l.recd_remarks)) ? DIC : g.some((y) => y.l.received && num(y.l.recd_qty ?? y.l.qty) < num(y.l.qty)) ? 'PARTIAL' : 'RECEIVED')}</label>
                 <label class="f">Receiving date<input class="inp" type="date" data-gord="${esc(k)}" value="${today()}"></label>
                 <label class="f" style="flex:1 1 220px">Remarks<input class="inp" data-gorr="${esc(k)}"></label>
                 <button class="btn pri" data-gorsave="${esc(k)}">Save for ${g.length} items</button></div>
-                ${itemsTbl(k, g.map((y) => ({ id: y.l.id, name: y.d.item_name, unit: y.d.unit, full: num(y.l.qty), val: y.l.received ? (y.l.recd_qty ?? y.l.qty) : y.l.qty, partial: y.l.received && num(y.l.recd_qty ?? y.l.qty) < num(y.l.qty) })))}</td></tr>`; };
+                ${itemsTbl(k, g.map((y) => ({ id: y.l.id, name: y.d.item_name, unit: y.d.unit, full: num(y.l.qty), val: y.l.received ? (y.l.recd_qty ?? y.l.qty) : y.l.qty, partial: y.l.received && (isDIC(y.l.recd_remarks) || num(y.l.recd_qty ?? y.l.qty) < num(y.l.qty)) })))}</td></tr>`; };
           html = `<div class="ph">DI FROM OTHER STORE · ${esc(A.divName(div))} <small>${rows.length}</small></div><div class="tw" style="max-height:74vh"><table class="t"><thead><tr>
             <th>Name of firm</th><th>DI No</th><th>DI date</th><th>Name of material</th><th>Total DI</th><th>Allotment (${esc(A.divName(div))})</th><th>Receive from</th><th>Issued by store</th><th>Receiving status</th><th>Receiving date</th><th>Allotted to workshops</th><th>DI copy</th><th></th></tr></thead><tbody>
-            ${rows.map(({ l, d }) => { const sd = divOfStore(l.target); const st = !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED';
+            ${rows.map(({ l, d }) => { const sd = divOfStore(l.target); const st = !l.received ? 'NOT RECEIVED' : isDIC(l.recd_remarks) ? DIC : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED';
               return `${ohead({ l, d })}<tr><th>${esc(d.firm || '')}</th><td>${esc(d.di_no || '')}</td><td>${fd(d.di_date)}</td><td>${esc(d.item_name)}</td><td class="n">${fmt(d.total_qty)}</td><td class="n"><b>${fmt(l.qty)}</b></td>
                 <td><b>${esc(sd ? sd.name.toUpperCase() : l.target)}</b></td><td>${l.issued ? chip('ISSUE ' + fd(l.issued_date), 'g') : chip('PENDING', 'a')}</td>
-                <td>${chip(st, st === 'RECEIVED' ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${wsCell(l.id)}</td><td>${diCopy(d)}</td>
+                <td>${chip(st, st === 'RECEIVED' || st === DIC ? 'g' : st === 'PARTIAL' ? 'a' : 'd')}${l.received ? ` ${fmt(l.recd_qty ?? l.qty)}` : ''}</td><td>${fd(l.received_date)}</td><td>${wsCell(l.id)}</td><td>${diCopy(d)}</td>
                 <td style="white-space:nowrap">${hasDI(d) ? `<button class="btn sm ${l.received ? '' : 'pri'}" data-orcv="${l.id}">${l.received ? 'Edit' : 'Receive'}</button>` : ''}${isEE() && l.received && !W.some((w) => w.line_id === l.id) ? ` <a class="btn sm" style="text-decoration:none" href="#/wsalloc?line=${l.id}">Allot to workshops</a>` : ''}</td></tr>
                 <tr class="hidden" id="of${l.id}"><td colspan="13"><div class="row">
                   <label class="f">Received qty<input class="inp" type="number" step="any" id="oq${l.id}" value="${l.recd_qty ?? l.qty}"></label>
-                  <label class="f">Status<select class="sel" id="os${l.id}">${['RECEIVED', 'PARTIAL', 'NOT RECEIVED'].map((s) => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+                  <label class="f">Status<select class="sel" id="os${l.id}">${STS.map((s) => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
                   <label class="f">Receiving date<input class="inp" type="date" id="od${l.id}" value="${l.received_date || today()}"></label>
-                  <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="or${l.id}" value="${esc(l.recd_remarks || '')}"></label>
+                  <label class="f" style="flex:1 1 220px">Remarks<input class="inp" id="or${l.id}" value="${esc(String(l.recd_remarks || '').replace(/^\[DI changed\]\s*/, ''))}"></label>
                   <button class="btn pri" data-osave="${l.id}">Save</button></div></td></tr>`; }).join('') || '<tr><th colspan="13">No DI</th></tr>'}</tbody></table></div>`;
         } else {
           const rows = L.filter((l) => l.division_id === div && num(l.qty) > 0).map((l) => ({ l, d: D.find((x) => x.id === l.distribution_id) })).filter((x) => x.d && x.d.category === 'oil').filter((x) => !open() || !x.l.received);
@@ -4270,33 +4276,37 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         $$('[data-gorsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const k = b.dataset.gorsave; const st = gq('data-gors', k).value; const dt = gq('data-gord', k).value; const rm = gq('data-gorr', k).value;
           const g = (X.GO.get(k) || []).filter((y) => hasDI(y.d)); const Q = qOf(k);
-          await Promise.all(g.map((y) => { const q = st === 'PARTIAL' ? (Q[y.l.id] || {}).q || 0 : num(y.l.qty); const got = st !== 'NOT RECEIVED' && q > 0;
-            return DB.update('distribution_lines', { received: got, recd_qty: got ? q : null, received_date: got ? dt : null, recd_remarks: rm }, { id: y.l.id }); }));
+          await Promise.all(g.map((y) => { const q = st === 'PARTIAL' || st === DIC ? (Q[y.l.id] || {}).q || 0 : num(y.l.qty); const got = st !== 'NOT RECEIVED' && q > 0;
+            return DB.update('distribution_lines', { received: got, recd_qty: got ? q : null, received_date: got ? dt : null, recd_remarks: rmk(got ? st : '', rm) }, { id: y.l.id }); }));
           A.toast(`Saved for ${g.length} items`); load();
         }); });
         $$('[data-grsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const k = b.dataset.grsave; const st = gq('data-grs', k).value; const dt = gq('data-grd', k).value; const rm = gq('data-grr', k).value;
           const g = (X.G.get(k) || []).filter((y) => hasDI(y.d)); const Q = qOf(k);
           // each item: quantity typed (PARTIAL) or full DI quantity; its own status from the quantity
-          const qy = (y) => (st === 'NOT RECEIVED' ? 0 : st === 'PARTIAL' ? (Q[y.d.id] || {}).q || 0 : y.total);
-          const sy = (y) => { const q = qy(y); return st === 'NOT RECEIVED' || q <= 0 ? 'NOT RECEIVED' : q + 1e-9 >= y.total ? 'RECEIVED' : 'PARTIAL'; };
-          await DB.upsert('store_receipts', g.map((y) => ({ distribution_id: y.d.id, store, recd_qty: sy(y) === 'NOT RECEIVED' ? null : qy(y), status: sy(y), recd_date: sy(y) === 'NOT RECEIVED' ? null : dt, remarks: rm })), 'distribution_id,store');
-          await Promise.all(g.filter((y) => y.own).map((y) => { const got = sy(y) !== 'NOT RECEIVED'; return DB.update('distribution_lines', { received: got, recd_qty: got ? Math.min(num(y.own.qty), qy(y)) : null, received_date: got ? dt : null }, { id: y.own.id }); }));
+          const qy = (y) => (st === 'NOT RECEIVED' ? 0 : st === 'PARTIAL' || st === DIC ? (Q[y.d.id] || {}).q || 0 : y.total);
+          const sy = (y) => { const q = qy(y); return st === 'NOT RECEIVED' || q <= 0 ? 'NOT RECEIVED' : st === DIC || q + 1e-9 >= y.total ? 'RECEIVED' : 'PARTIAL'; };
+          // DI changed: this division's share follows the new total in the same proportion
+          const ownQ = (y) => (st === DIC && y.total ? Math.round((num(y.own.qty) * qy(y) / y.total) * 100) / 100 : Math.min(num(y.own.qty), qy(y)));
+          await DB.upsert('store_receipts', g.map((y) => ({ distribution_id: y.d.id, store, recd_qty: sy(y) === 'NOT RECEIVED' ? null : qy(y), status: sy(y), recd_date: sy(y) === 'NOT RECEIVED' ? null : dt, remarks: rmk(sy(y) === 'RECEIVED' ? st : '', rm) })), 'distribution_id,store');
+          await Promise.all(g.filter((y) => y.own).map((y) => { const got = sy(y) !== 'NOT RECEIVED'; return DB.update('distribution_lines', { received: got, recd_qty: got ? ownQ(y) : null, received_date: got ? dt : null, recd_remarks: rmk(got ? st : '', '') }, { id: y.own.id }); }));
           A.toast(`Saved for ${g.length} items`); load();
         }); });
         $$('[data-grs],[data-gors]').forEach((s) => { const k = s.dataset.grs || s.dataset.gors; const sync = () => { const box = gq('data-gitems', k); if (box) box.classList.toggle('hidden', s.value === 'NOT RECEIVED');
-          $$('[data-gq]').filter((i) => i.dataset.gq === k).forEach((i) => { i.readOnly = s.value !== 'PARTIAL'; if (s.value === 'RECEIVED') i.value = i.dataset.full; }); }; s.onchange = sync; sync(); });
+          $$('[data-gq]').filter((i) => i.dataset.gq === k).forEach((i) => { i.readOnly = s.value !== 'PARTIAL' && s.value !== DIC; if (s.value === 'RECEIVED') i.value = i.dataset.full; }); }; s.onchange = sync; sync(); });
         $$('[data-orcv]').forEach((b) => { b.onclick = () => $('#of' + b.dataset.orcv).classList.toggle('hidden'); });
         $$('[data-rsave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
-          const id = Number(b.dataset.rsave); const st = $('#rs' + id).value; const q = num($('#rq' + id).value);
+          const id = Number(b.dataset.rsave); const st0 = $('#rs' + id).value; const st = st0 === DIC ? 'RECEIVED' : st0; const q = num($('#rq' + id).value);
           const own = X.L.find((l) => l.distribution_id === id && l.division_id === div && l.target === store);
-          await Promise.all([DB.upsert('store_receipts', [{ distribution_id: id, store, recd_qty: q, status: st, recd_date: $('#rd' + id).value, remarks: $('#rr' + id).value }], 'distribution_id,store'),
-            own && DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : Math.min(num(own.qty), q), received_date: st === 'NOT RECEIVED' ? null : $('#rd' + id).value }, { id: own.id })]);
+          const tot = X.L.filter((l) => l.distribution_id === id && l.target === store && num(l.qty) > 0).reduce((a, l) => a + num(l.qty), 0);
+          const oq = own ? (st0 === DIC && tot ? Math.round((num(own.qty) * q / tot) * 100) / 100 : Math.min(num(own.qty), q)) : 0;
+          await Promise.all([DB.upsert('store_receipts', [{ distribution_id: id, store, recd_qty: q, status: st, recd_date: $('#rd' + id).value, remarks: rmk(st0, $('#rr' + id).value) }], 'distribution_id,store'),
+            own && DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : oq, received_date: st === 'NOT RECEIVED' ? null : $('#rd' + id).value, recd_remarks: rmk(st0, '') }, { id: own.id })]);
           A.toast('Saved'); load();
         }); });
         $$('[data-osave]').forEach((b) => { b.onclick = () => A.busy(b, async () => {
           const id = Number(b.dataset.osave); const st = $('#os' + id).value;
-          await DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num($('#oq' + id).value), received_date: st === 'NOT RECEIVED' ? null : $('#od' + id).value, recd_remarks: $('#or' + id).value }, { id });
+          await DB.update('distribution_lines', { received: st !== 'NOT RECEIVED', recd_qty: st === 'NOT RECEIVED' ? null : num($('#oq' + id).value), received_date: st === 'NOT RECEIVED' ? null : $('#od' + id).value, recd_remarks: rmk(st, $('#or' + id).value) }, { id });
           A.toast('Saved'); load();
         }); });
         $$('[data-iss]').forEach((b) => { b.onclick = () => A.busy(b, async () => { await DB.rpc('ee_issue_line', { p_line: Number(b.dataset.iss), p_issued: b.dataset.v === '1', p_date: today(), p_remarks: null }); load(); }); });
@@ -4315,7 +4325,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         });
         const aoa2 = [['NAME OF FIRM', 'DI NO', 'DI DATE', 'MATERIAL KA NAAM (Name of Material)', 'TOTAL DI', `ALLOTMENT (${A.divName(div).toUpperCase()})`, 'RECEIVE FROM', 'RECEIVING STATUS', 'RECEIVING DATE']];
         L.filter((l) => l.division_id === div && l.target !== store && num(l.qty) > 0).forEach((l) => { const d = D.find((x) => x.id === l.distribution_id); if (!d || d.category === 'oil') return; const sd = divOfStore(l.target);
-          aoa2.push([d.firm, d.di_no, fd(d.di_date), d.item_name, num(d.total_qty), num(l.qty), sd ? sd.name.toUpperCase() : l.target, !l.received ? 'NOT RECEIVED' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED', fd(l.received_date)]); });
+          aoa2.push([d.firm, d.di_no, fd(d.di_date), d.item_name, num(d.total_qty), num(l.qty), sd ? sd.name.toUpperCase() : l.target, !l.received ? 'NOT RECEIVED' : /^\[DI changed\]/.test(String(l.recd_remarks || '')) ? 'RECEIVED (DI CHANGED)' : num(l.recd_qty ?? l.qty) < num(l.qty) ? 'PARTIAL' : 'RECEIVED', fd(l.received_date)]); });
         A.excel(A.safeName(`DI register ${A.divName(div)}`) + '.xlsx', [{ name: 'DI DETAIL', aoa, widths: [30, 14, 12, 34, 10, 10, 10, 14, 12] }, { name: 'DI FROM OTHER WS', aoa: aoa2, widths: [30, 14, 12, 34, 10, 12, 14, 14, 12] }]);
       };
       await load();
