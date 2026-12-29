@@ -1323,6 +1323,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if (K.includes('deleted')) o.deleted = cut('erp_material', (x) => x.del) + cut('erp_labour', (x) => x.del);
           if (b) { if (K.includes('erp_material')) o.erp_material = cut('erp_material', (x) => x.d < b); if (K.includes('erp_labour')) o.erp_labour = cut('erp_labour', (x) => (x.inv || x.pay || '9') < b); if (K.includes('weekly_stock')) o.weekly_stock = cut('weekly_stock', (x) => x.week_date < b); if (K.includes('oil_daily')) o.oil_daily = cut('oil_daily', (x) => x.date < b); }
           save(); return o; }
+        if (fn === 'auto_purge') { const y = Math.max(2, Number((tbl('settings').find((x) => x.key === 'keep_years') || {}).value) || 3); const t0 = new Date(); const b = `${t0.getFullYear() - y}${t0.toISOString().slice(4, 10)}`; const cut = (t, f) => { const r = tbl(t); const keep = r.filter((x) => !f(x)); S[t] = keep; return r.length - keep.length; };
+          const rows = { erp_material: cut('erp_material', (x) => x.del || x.d < b), erp_labour: cut('erp_labour', (x) => x.del || (x.inv || x.pay || '9') < b), oil_recovery: cut('oil_recovery', (x) => x.date < b), consumption: cut('consumption', (x) => x.date < b), tf_repairs: cut('tf_repairs', (x) => x.date < b) }; save(); return { done: true, before: b, rows }; }
         if (fn === 'storage_usage') { const t = Object.entries(S).filter(([, v]) => Array.isArray(v)).map(([k, v]) => ({ name: k, rows: v.length, bytes: JSON.stringify(v).length })).sort((x, y) => y.bytes - x.bytes); const fyo = (v) => { if (!v) return null; const y = Number(String(v).slice(0, 4)), m = Number(String(v).slice(5, 7)); const s0 = m >= 4 ? y : y - 1; return `${s0}-${String((s0 + 1) % 100).padStart(2, '0')}`; }; const yrs = []; [['erp_material', 'd'], ['erp_labour', 'inv'], ['weekly_stock', 'week_date'], ['oil_daily', 'date']].forEach(([k, c]) => { const m = {}; tbl(k).forEach((x) => { const f = fyo(x[c] || x.pay); if (f) m[f] = (m[f] || 0) + 1; }); Object.entries(m).forEach(([fy, rows]) => yrs.push({ kind: k, fy, rows })); });
           return { years: yrs, db: t.reduce((a2, x) => a2 + x.bytes, 0), tables: t, storage: [], erp_deleted: { material: tbl('erp_material').filter((x) => x.del).length, labour: tbl('erp_labour').filter((x) => x.del).length }, at: new Date().toISOString() }; }
         if (fn === 'admin_delete_user') { S.profiles = P.filter((p) => p.user_id !== a.p_user); save(); return null; }
@@ -2875,6 +2877,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   /* ================================ MASTERS ================================ */
   const ALERT_PC = 80;
+  const keepYrs = (s) => Math.max(2, Math.round(num(s.keep_years) || 3)); const purgePc = (s) => Math.min(99, Math.max(50, num(s.auto_purge_pc) || 90));
+  const todayIso = () => (A.todayIso ? A.todayIso() : new Date().toISOString().slice(0, 10));
   const curFy = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; };
   const fyStartAfter = (fy) => `${Number(fy.slice(0, 4)) + 1}-04-01`;
   // once a day for admin: alert at 80% full, or delete old 1S / payment data when auto delete is on
@@ -2886,9 +2890,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const u = await DB.rpc('storage_usage', {}); if (!u) return;
     const s = A.M.set || {}; const pcOf = (u2) => Math.max((num(u2.db) * 100) / (num(s.db_limit_mb || 500) * 1048576), ((u2.storage || []).reduce((a, x) => a + num(x.bytes), 0) * 100) / (num(s.storage_limit_mb || 1024) * 1048576));
     let pc = pcOf(u);
-    if (pc >= ALERT_PC && s.auto_purge === 'on') {
-      const keep = Math.max(2, Math.round(num(s.keep_fys) || 2)); const cy = Number(curFy().slice(0, 4)); const before = `${cy - keep + 1}-04-01`;
-      const r = await DB.rpc('purge_old', { p_before: before, p_kinds: ['erp_material', 'erp_labour', 'deleted'] }).catch(() => null);
+    if (pc >= purgePc(s) && s.auto_purge !== 'off') {
+      const before = todayIso().replace(/^\d{4}/, (y) => String(Number(y) - keepYrs(s)));
+      let r = await DB.rpc('auto_purge', { p_force: true }).then((x) => (x && x.rows) || null).catch(() => undefined);
+      if (r === undefined) r = await DB.rpc('purge_old', { p_before: before, p_kinds: ['erp_material', 'erp_labour', 'weekly_stock', 'oil_daily', 'deleted'] }).catch(() => null);   // before update_v21.sql
       if (r && Object.values(r).some((v) => v)) { A.toast(`Old data deleted (before ${fd(before)}) to free server space`); const u2 = await DB.rpc('storage_usage', {}); if (u2) pc = pcOf(u2); }
     }
     try { localStorage.setItem('md_spc_chk', JSON.stringify({ d: today0, pc })); } catch (e) {}
@@ -3106,15 +3111,17 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
                 <label class="ck"><input type="checkbox" id="pgdel" checked> Deleted data kept for restore</label>
                 <button class="btn" id="pgo">Delete</button></div>
               <div class="row" style="align-items:flex-end;margin-top:10px">
-                <label class="ck"><input type="checkbox" id="apg" ${s.auto_purge === 'on' ? 'checked' : ''}> Delete old 1S and payment data automatically at ${ALERT_PC}% full</label>
-                <label class="f">Keep last FYs<input class="inp" id="apk" style="width:80px" value="${esc(s.keep_fys || '2')}"></label>
-                <button class="btn sm" id="apsv">Save</button></div>`; })()}`;
+                <label class="ck"><input type="checkbox" id="apg" ${s.auto_purge !== 'off' ? 'checked' : ''}> Auto delete old data</label>
+                <label class="f">Older than (years)<input class="inp" id="apk" style="width:70px" value="${esc(String(keepYrs(s)))}"></label>
+                <label class="f">When database is (%) full<input class="inp" id="app" style="width:70px" value="${esc(String(purgePc(s)))}"></label>
+                <button class="btn sm" id="apsv">Save</button></div>
+              ${(() => { let L = null; try { L = JSON.parse(s.auto_purge_last || 'null'); } catch (e) {} if (!L) return ''; const n = Object.values(L.rows || {}).reduce((a, v) => a + num(v), 0); return `<div style="margin-top:6px;color:var(--muted)">Last auto delete: ${esc(new Date(L.at).toLocaleString('en-IN'))} · data before ${esc(fd(L.before))} · ${f0(n)} rows</div>`; })()}`; })()}`;
           $('#spcb').onclick = spc;
           $('#pgo').onclick = async (e) => { const fy = $('#pgfy').value; const kinds = $$('[data-pgk]', B).filter((c) => c.checked).map((c) => c.dataset.pgk); if ($('#pgdel').checked) kinds.push('deleted');
             if (!kinds.length || (!fy && !$('#pgdel').checked)) return A.toast('Select FY and data', true);
             if (!(await A.askPassword(fy ? `Delete data up to FY ${fy}` : 'Delete data kept for restore'))) return;
             A.busy(e.target, async () => { const r = await DB.rpc('purge_old', { p_before: fy ? fyStartAfter(fy) : null, p_kinds: kinds }); const NM = { erp_material: '1S RECEIVE DATA', erp_labour: 'Payment data', weekly_stock: 'Weekly stock', oil_daily: 'Oil daily', deleted: 'Deleted data' }; A.toast('Deleted: ' + (Object.entries(r || {}).filter(([, v]) => v).map(([k, v]) => `${NM[k] || k} ${f0(v)} rows`).join(', ') || 'nothing')); localStorage.removeItem('md_spc_chk'); await spc(); }); };
-          $('#apsv').onclick = (e) => A.busy(e.target, async () => { await DB.upsert('settings', [{ key: 'auto_purge', value: $('#apg').checked ? 'on' : 'off' }, { key: 'keep_fys', value: String(Math.max(2, Math.round(num($('#apk').value) || 2))) }], 'key'); s.auto_purge = $('#apg').checked ? 'on' : 'off'; s.keep_fys = String(Math.max(2, Math.round(num($('#apk').value) || 2))); A.toast('Saved'); await spc(); });
+          $('#apsv').onclick = (e) => A.busy(e.target, async () => { const v = { auto_purge: $('#apg').checked ? 'on' : 'off', keep_years: String(keepYrs({ keep_years: $('#apk').value })), auto_purge_pc: String(purgePc({ auto_purge_pc: $('#app').value })) }; await DB.upsert('settings', Object.entries(v).map(([key, value]) => ({ key, value })), 'key'); Object.assign(s, v); A.toast('Saved'); await spc(); });
           $('#limsv').onclick = (e) => A.busy(e.target, async () => { await DB.upsert('settings', [{ key: 'db_limit_mb', value: $('#dblim').value }, { key: 'storage_limit_mb', value: $('#stlim').value }], 'key'); s.db_limit_mb = $('#dblim').value; s.storage_limit_mb = $('#stlim').value; await spc(); });
         });
         $('#spcb').onclick = spc;
