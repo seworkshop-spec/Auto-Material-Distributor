@@ -5245,10 +5245,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
   /* ---------------- expenditure for one period (₹ lakh) ---------------- */
   function expPeriod(C, mrows, lrows, from, to) {
-    const z = () => Object.fromEntries(RTYPES.map((t) => [t, { q: 0, a: 0, units: {} }]));
+    const z = () => Object.fromEntries(RTYPES.map((t) => [t, { q: 0, a: 0, units: {}, items: {} }]));
     const R = Object.fromEntries(DIVS.map(([d]) => [d, z()])); const tot = z();
     const chk = { used: 0, umat: {}, uws: {}, upc: {}, noRate: 0 };
-    const add = (o, t, q, a, u, sg) => { o[t].q += sg * q; o[t].a += sg * a; o[t].units[u || '-'] = 1; };
+    const add = (o, t, q, a, u, sg, code) => { o[t].q += sg * q; o[t].a += sg * a; o[t].units[u || '-'] = 1; const k = String(code || '') + '|' + (u || '-'); const it = (o[t].items[k] = o[t].items[k] || { q: 0, a: 0 }); it.q += sg * q; it.a += sg * a; };
     mrows.forEach((r) => {
       if (r.d < from || r.d > to || isTF(r.code) || isScrap(r.code)) return;
       if (!/^EWC/i.test(String(r.recv || '').trim())) return;   // receipts at a store (ESC) are not workshop expenditure
@@ -5257,8 +5257,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const rd = wsDiv(C, r.recv); if (!rd) { chk.uws[r.recv] = (chk.uws[r.recv] || 0) + (r.cnt || 1); return; }
       const rate = rateOf(C, ty, r.d); if (!rate && ['Wire', 'Strip', 'Fresh Oil'].includes(ty)) chk.noRate += r.cnt || 1;
       const amt = (rate > 0 ? num(r.qty) * rate : num(r.total)) / 1e5; const u = String(r.unit || '').toUpperCase();
-      add(R[rd], ty, num(r.qty), amt, u, 1); add(tot, ty, num(r.qty), amt, u, 1); if (amt) chk.used += r.cnt || 1;
-      const sd = wsDiv(C, r.issued); if (sd) { add(R[sd], ty, num(r.qty), amt, u, -1); add(tot, ty, num(r.qty), amt, u, -1); }
+      add(R[rd], ty, num(r.qty), amt, u, 1, r.code); add(tot, ty, num(r.qty), amt, u, 1, r.code); if (amt) chk.used += r.cnt || 1;
+      const sd = wsDiv(C, r.issued); if (sd) { add(R[sd], ty, num(r.qty), amt, u, -1, r.code); add(tot, ty, num(r.qty), amt, u, -1, r.code); }
     });
     const lab = Object.fromEntries(DIVS.map(([d]) => [d, 0])); let labN = 0;
     lrows.forEach((r) => {
@@ -5281,9 +5281,20 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     HEADS.forEach((h) => {
       if (h === 'Labour Cost & Others') { out[h] = { a: scope === 'ALL' ? P.labT : P.lab[scope], q: null, units: [] }; return; }
       const ts = RTYPES.filter((t) => headOf(t) === h); const units = [...new Set(ts.flatMap((t) => Object.keys(src[t].units)))];
-      out[h] = { a: sum(ts.map((t) => src[t].a)), q: sum(ts.map((t) => src[t].q)), units };
+      const items = {}; ts.forEach((t) => Object.entries(src[t].items).forEach(([k, v]) => { const o = (items[k] = items[k] || { q: 0, a: 0 }); o.q += v.q; o.a += v.a; }));
+      out[h] = { a: sum(ts.map((t) => src[t].a)), q: sum(ts.map((t) => src[t].q)), units, items };
     });
     return out;
+  }
+  // quantity / rate split item by item (same material code + unit in both years); an item used in only one year, and labour, is all quantity
+  function itemSplit(a, b, h) {
+    if (h === 'Labour Cost & Others' || !a.items || !b.items) return { vq: b.a - a.a, vr: 0 };
+    let vq = 0, vr = 0; const keys = new Set([...Object.keys(a.items), ...Object.keys(b.items)]);
+    keys.forEach((k) => {
+      const x = a.items[k] || { q: 0, a: 0 }, y = b.items[k] || { q: 0, a: 0 };
+      if (x.q > 0 && y.q > 0) { const r1 = x.a / x.q, r2 = y.a / y.q; vq += (y.q - x.q) * r1; vr += (r2 - r1) * y.q; } else vq += y.a - x.a;
+    });
+    return { vq, vr };
   }
   function compare(C, mrows, lrows, from, to) {
     const P2 = expPeriod(C, mrows, lrows, from, to); const f1 = shiftYear(from, -1), t1 = shiftYear(to, -1); const P1 = expPeriod(C, mrows, lrows, f1, t1);
@@ -5292,7 +5303,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
         const a = h1[h], b = h2[h]; const units = [...new Set([...a.units, ...b.units])].filter((u) => u !== '-');
         const one = h !== 'Labour Cost & Others' && units.length === 1 && a.q > 0 && b.q > 0;
         const r1 = one ? (a.a * 1e5) / a.q : null, r2 = one ? (b.a * 1e5) / b.q : null;
-        return { h, a1: a.a, a2: b.a, diff: b.a - a.a, pct: a.a ? (b.a - a.a) / a.a : null, unit: one ? units[0] : '', q1: one ? a.q : null, q2: one ? b.q : null, r1, r2, vq: one ? ((b.q - a.q) * r1) / 1e5 : b.a - a.a, vr: one ? ((r2 - r1) * b.q) / 1e5 : 0, norate: !one };   // no single rate (bushing, misc, labour): whole change is quantity / volume
+        return { h, a1: a.a, a2: b.a, diff: b.a - a.a, pct: a.a ? (b.a - a.a) / a.a : null, unit: one ? units[0] : '', q1: one ? a.q : null, q2: one ? b.q : null, r1, r2, ...itemSplit(a, b, h), norate: !one };
       });
       const T = { a1: sum(rows.map((r) => r.a1)), a2: sum(rows.map((r) => r.a2)) }; T.diff = T.a2 - T.a1; T.pct = T.a1 ? T.diff / T.a1 : null; T.vq = sum(rows.map((r) => r.vq || 0)); T.vr = sum(rows.map((r) => r.vr || 0)); T.other = T.diff - T.vq - T.vr;
       return { rows, T };
@@ -6224,7 +6235,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     return `<div class="bud-sheet onep">
       <div class="bs-org">Purvanchal Vidyut Vitran Nigam Limited · Electricity Workshop Circle, Varanasi</div>
       <div class="bs-t">Expenditure — ${esc(name)}</div><div style="text-align:center;font-size:13px;color:#85635a;margin-bottom:10px">${fyL(R.from)}: ${rng(R.from, R.to)} compared with ${fyL(R.f1)}: ${rng(R.f1, R.t1)} · ₹ in lakh</div>
-      <div style="display:flex;gap:10px;margin-bottom:10px">${kp(fyL(R.f1), '₹' + f2(S.T.a1), rng(R.f1, R.t1), '#ffe9da')}${kp(fyL(R.from), '₹' + f2(S.T.a2), rng(R.from, R.to), '#ffd2b8')}${kp('Change', (S.T.diff >= 0 ? '+' : '') + f2(S.T.diff), S.T.pct == null ? '' : pc(S.T.pct), '#fbebb8')}${kp('Due to quantity', f2(S.T.vq), 'incl. bushing, misc & labour', '#d3ebe2')}${kp('Due to rate', f2(S.T.vr), 'same items', '#e6ddf3')}</div>
+      <div style="display:flex;gap:10px;margin-bottom:10px">${kp(fyL(R.f1), '₹' + f2(S.T.a1), rng(R.f1, R.t1), '#ffe9da')}${kp(fyL(R.from), '₹' + f2(S.T.a2), rng(R.from, R.to), '#ffd2b8')}${kp('Change', (S.T.diff >= 0 ? '+' : '') + f2(S.T.diff), S.T.pct == null ? '' : pc(S.T.pct), '#fbebb8')}${kp('Due to quantity', f2(S.T.vq), 'incl. labour', '#d3ebe2')}${kp('Due to rate', f2(S.T.vr), 'same items', '#e6ddf3')}</div>
       <div style="display:flex;gap:14px;align-items:flex-start"><div style="flex:2.6">
       <table style="font-size:12px"><thead><tr><th>Type of Materials</th><th>${A.erp.fyOf(R.f1)}</th><th>${A.erp.fyOf(R.from)}</th><th>Difference</th><th>%</th><th>Qty<br>${A.erp.fyOf(R.f1)}</th><th>Qty<br>${A.erp.fyOf(R.from)}</th><th>Rate<br>${A.erp.fyOf(R.f1)}</th><th>Rate<br>${A.erp.fyOf(R.from)}</th><th>Due to qty</th><th>Due to rate</th></tr></thead><tbody>
         ${S.rows.map((r) => `<tr><td class="l">${esc(r.h)}</td><td>${f2(r.a1)}</td><td class="yy">${f2(r.a2)}</td><td class="${r.diff > 0 ? 'up' : 'dn'}">${f2(r.diff)}</td><td>${r.pct == null ? '' : pc(r.pct)}</td><td>${r.q1 == null ? '–' : f0(r.q1) + ' ' + r.unit}</td><td>${r.q2 == null ? '–' : f0(r.q2) + ' ' + r.unit}</td><td>${r.r1 == null ? '–' : f2(r.r1)}</td><td>${r.r2 == null ? '–' : f2(r.r2)}</td><td>${r.vq == null ? '–' : f2(r.vq)}</td><td>${r.vr == null ? '–' : f2(r.vr)}</td></tr>`).join('')}
