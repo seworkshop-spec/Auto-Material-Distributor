@@ -399,7 +399,7 @@ html.mview .zgrp{order:-1}
 <div id="printArea"></div>
 
 <!-- libraries (CDN) -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -2011,7 +2011,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
 
       function progress(t, p) { $('#prog').classList.remove('hidden'); $('#progt').textContent = t; $('#progb').style.width = Math.round(p * 100) + '%'; }
       async function ocrCanvas(canvas, label, base, span) {
-        if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+        if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
         // clean the scan first: grey → strong black/white (Otsu threshold) — fewer broken letters and digits
         try {
           const cx = canvas.getContext('2d'); const im = cx.getImageData(0, 0, canvas.width, canvas.height); const d = im.data; const hist = new Array(256).fill(0);
@@ -2882,11 +2882,26 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   const curFy = () => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; };
   const fyStartAfter = (fy) => `${Number(fy.slice(0, 4)) + 1}-04-01`;
   // once a day for admin: alert at 80% full, or delete old 1S / payment data when auto delete is on
+  // full backup of every table as one JSON file (Supabase free plan has no automatic backups)
+  const BK_TABLES = ['settings', 'divisions', 'oil_centers', 'workshops', 'materials', 'material_std', 'group_std', 'damage_share', 'oil_std', 'profiles', 'letters',
+    'distributions', 'distribution_lines', 'store_receipts', 'inspection_reports', 'ir_items', 'ws_allotments', 'weekly_stock', 'ws_stock', 'ws_repairs', 'oil_daily', 'oil_balance',
+    'oil_recovery', 'consumption', 'tf_period', 'tf_repairs', 'dtc_counts', 'budgets', 'work_orders', 'erp_files', 'erp_material', 'erp_labour'];
+  const BK_DAYS = 30;
+  A.backupDue = () => { const l = (A.M.set || {}).last_backup; if (!l) return true; return (Date.parse(todayIso()) - Date.parse(l)) / 864e5 >= BK_DAYS; };
+  A.backupAll = async (btn) => {
+    const out = { app: 'matdist', at: new Date().toISOString(), tables: {} }; let n = 0;
+    for (const t of BK_TABLES) { if (btn) btn.textContent = `Backup… ${t}`; const rs = await DB.all(t, {}).catch(() => null); if (rs) { out.tables[t] = rs; n += rs.length; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })); a.download = `matdist-backup-${todayIso()}.json`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    await DB.upsert('settings', [{ key: 'last_backup', value: todayIso() }], 'key').catch(() => {}); A.M.set = A.M.set || {}; A.M.set.last_backup = todayIso();
+    const al = $('#bkAl'); if (al) al.remove();
+    A.toast(`Backup downloaded: ${Object.keys(out.tables).length} tables, ${n.toLocaleString('en-IN')} rows`); return out;
+  };
   A.spaceCheck = async (force) => {
     const today0 = new Date().toISOString().slice(0, 10); let last = ''; try { last = localStorage.getItem('md_spc_chk') || ''; } catch (e) {}
     const al = $('#spcAl'); let st = null; try { st = JSON.parse(last || 'null'); } catch (e) {}
     const show = (pc) => { if (!al) return; if (pc >= ALERT_PC) { al.innerHTML = `<span>Server space ${pc.toFixed(0)}% full</span><a class="btn sm" href="#/masters?tab=settings&space=1">Free space</a><button class="btn sm" id="spcx">✕</button>`; al.classList.remove('hidden'); $('#spcx').onclick = () => al.classList.add('hidden'); } else al.classList.add('hidden'); };
-    if (!force && st && st.d === today0) { show(st.pc); return; }
+    const bkAlert = () => { if (!A.backupDue() || $('#bkAl') || !al) return; const l = (A.M.set || {}).last_backup; al.insertAdjacentHTML('afterend', `<div class="spc-al" id="bkAl"><span>${l ? 'Last backup ' + fd(l) : 'No backup taken yet'} · take a monthly backup</span><button class="btn sm" id="bkgo">Download backup</button><button class="btn sm" id="bkx">✕</button></div>`); $('#bkgo').onclick = (e) => A.busy(e.target, () => A.backupAll(e.target)); $('#bkx').onclick = () => $('#bkAl').remove(); };
+    if (!force && st && st.d === today0) { show(st.pc); bkAlert(); return; }
     const u = await DB.rpc('storage_usage', {}); if (!u) return;
     const s = A.M.set || {}; const pcOf = (u2) => Math.max((num(u2.db) * 100) / (num(s.db_limit_mb || 500) * 1048576), ((u2.storage || []).reduce((a, x) => a + num(x.bytes), 0) * 100) / (num(s.storage_limit_mb || 1024) * 1048576));
     let pc = pcOf(u);
@@ -2897,7 +2912,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       if (r && Object.values(r).some((v) => v)) { A.toast(`Old data deleted (before ${fd(before)}) to free server space`); const u2 = await DB.rpc('storage_usage', {}); if (u2) pc = pcOf(u2); }
     }
     try { localStorage.setItem('md_spc_chk', JSON.stringify({ d: today0, pc })); } catch (e) {}
-    show(pc);
+    show(pc); bkAlert();
   };
   // ask the Google Sheet sync script (runs every 15 min) to read the tabs of a date range once
   A.gsRequest = async (from, to) => { const v = JSON.stringify({ from, to, at: new Date().toISOString() }); await DB.upsert('settings', [{ key: 'gs_sync_req', value: v }], 'key'); A.M.set.gs_sync_req = v; A.toast(`Google Sheet ${fd(from)} – ${fd(to)} will be read in the next sync (within 15 minutes)`); };
@@ -3083,7 +3098,8 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           <label class="f" style="min-width:320px">Receipts for workshop balance &amp; audit from<select class="sel" id="rsrc"><option value="1s" ${(s.recv_src || '1s') === '1s' ? 'selected' : ''}>1S receive data (uploaded EXPORT)</option><option value="alloc" ${s.recv_src === 'alloc' ? 'selected' : ''}>DI allotments received in app</option></select></label>
           <button class="btn sm pri" id="rsrcs">Save</button></div>`);
         $('#rsrcs').onclick = (e) => A.busy(e.target, async () => { const v = $('#rsrc').value; await DB.upsert('settings', [{ key: 'recv_src', value: v }], 'key'); A.M.set.recv_src = v; A.toast('Saved'); });
-        B.insertAdjacentHTML('beforeend', `<div class="ph" style="margin-top:22px">Server space</div><div id="spc"><button class="btn sm" id="spcb">Check server space</button></div>`);
+        B.insertAdjacentHTML('beforeend', `<div class="ph" style="margin-top:22px">Backup</div><div class="row" style="align-items:center"><button class="btn" id="bkb">Download full backup</button><span style="color:var(--muted)" id="bkl">${s.last_backup ? 'Last backup: ' + fd(s.last_backup) : 'No backup taken yet'}</span></div>
+          <div class="ph" style="margin-top:22px">Server space</div><div id="spc"><button class="btn sm" id="spcb">Check server space</button></div>`);
         if (location.hash.includes('space')) setTimeout(() => { const b0 = $('#spcb'); if (b0) { b0.scrollIntoView(); b0.click(); } }, 50);
         const TNAME = { erp_material: '1S RECEIVE DATA', erp_labour: 'ZFI_INVOICE VENDOR PAYMENT DATA', erp_files: 'Uploaded files list', budgets: 'Budget versions', inspection_reports: 'Inspection reports', ir_items: 'Inspection report items', distributions: 'Distributions', distribution_lines: 'Distribution lines', weekly_stock: 'Weekly stock', oil_daily: 'Oil daily', consumption: 'TF repairs & consumption', audit_log: 'Audit log', settings: 'Settings', profiles: 'Users', materials: 'Materials', material_std: 'Material → transformer', damage_share: 'Damage %', workshops: 'Workshops', oil_centers: 'Oil centers', divisions: 'Divisions', oil_std: 'Oil standard', group_std: 'TF standard (group)', ws_allotments: 'Workshop allotments', tf_repairs: 'TF repairs', letters: 'Letters', dtc_counts: 'DTC counts', ws_stock: 'Workshop stock', di_places: 'DI places', store_receipts: 'Store receipts', oil_recovery: 'Oil recovery', oil_balance: 'Oil balance', tf_period: 'TF period' };
         const f0 = (v) => Math.round(num(v)).toLocaleString('en-IN');
@@ -3124,6 +3140,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           $('#apsv').onclick = (e) => A.busy(e.target, async () => { const v = { auto_purge: $('#apg').checked ? 'on' : 'off', keep_years: String(keepYrs({ keep_years: $('#apk').value })), auto_purge_pc: String(purgePc({ auto_purge_pc: $('#app').value })) }; await DB.upsert('settings', Object.entries(v).map(([key, value]) => ({ key, value })), 'key'); Object.assign(s, v); A.toast('Saved'); await spc(); });
           $('#limsv').onclick = (e) => A.busy(e.target, async () => { await DB.upsert('settings', [{ key: 'db_limit_mb', value: $('#dblim').value }, { key: 'storage_limit_mb', value: $('#stlim').value }], 'key'); s.db_limit_mb = $('#dblim').value; s.storage_limit_mb = $('#stlim').value; await spc(); });
         });
+        $('#bkb').onclick = (e) => A.busy(e.target, async () => { const t = e.target.textContent; await A.backupAll(e.target); e.target.textContent = t; $('#bkl').textContent = 'Last backup: ' + fd(todayIso()); });
         $('#spcb').onclick = spc;
         $('#pscopy').onclick = async () => { try { await navigator.clipboard.writeText(PUSH_SCRIPT); A.toast('Script copied'); } catch (e) { A.toast('Copy failed', true); } };
         $('#sv').onclick = (e) => A.busy(e.target, async () => {
