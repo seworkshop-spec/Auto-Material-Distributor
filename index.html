@@ -607,11 +607,12 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     const pick = (re, src) => { const m = (src || one).match(re); return m ? m[1].trim() : ''; };
     const out = { ir_no: '', ir_date: null, firm: '', po_no: '', category: 'material', items: [] };
     out.ir_no = pick(/\bNO\s*[:.]\s*([0-9]{3,}\s*\/\s*[A-Za-z0-9\-\/ ]+?)(?=\s+(?:Dated|M\/s|Copy|$))/i) || pick(/Ref\.?\s*No\.?\s*[-:]?\s*([A-Z0-9\-\/]+)/i);
-    if (!out.ir_no) { const m = one.match(/\bNo\.?\s*[-:.]?\s*(\d{1,3})\s*[\/ ]\s*(\d{3,4})\s*[\/l|]\s*P\s*U?\s*(?:VV|W|YY)\s*N\s*[LlIt]\s*\/\s*[lI]\s*N\s*S\s*P/i); if (m) out.ir_no = `${m[1]}/${m[2]}/PuVVNL/INSP`; }   // "No.-01/0127/PuVVNL/INSP"
+    { const m = one.match(/\bNo\.?\s*[-:.]?\s*([0-9OoC](?:\s?\d){0,2})\s*[\/ ]\s*(\d{3,4})\s*(\(\s*[A-Z]\s*\))?\s*[\/lI|]?\s*P\s*U?\s*(?:VV|W|YY)\s*N\s*[LlIt]\s*\/\s*[lIt]?\s*N\s*S\s*P/i);   // "No.-01/0127(A)/PuVVNL/INSP"
+      if (m && (!out.ir_no || !/\d{4}/.test(out.ir_no))) out.ir_no = `${m[1].replace(/\s/g, '').replace(/[OoC]/g, '0')}/${m[2]}${m[3] ? m[3].replace(/\s/g, '') : ''}/PuVVNL/INSP`; }   // "No.-01/0127/PuVVNL/INSP"
     out.ir_date = parseDate(pick(/Dated?\s*[:\-]?\s*([0-3]?\d\s*[\/.\-]\s*[01]?\d\s*[\/.\-]\s*\d{2,4})/i));
     // OCR turns "M" into "IVI" / "lVl" and "M/s" into "N/l/s"
     const oneM = one.replace(/\b[NM]\s*\/\s*[lI1]\s*\/\s*s\b/g, 'M/s').replace(/[Il1]V[Il1]/g, 'M');
-    out.firm = pick(/(M\/s\.?\s*[A-Za-z][A-Za-z &.\-]{2,60}?)(?=\s*(?:,|K-|Plot|Office|Works|Unit\b|Delhi|Noida|Kanpur|Lucknow|\d|$))/i, oneM)
+    out.firm = pick(/(M\/s\.?\s*[A-Za-z][A-Za-z &.\-]{2,60}?)(?=\s*(?:,|K-|Plot|Office|Works|Unit\b|[A-Z]?\s*Name\b|Address|Place\b|Date\b|Delhi|Noida|Kanpur|Lucknow|\d|$))/i, oneM)
       || pick(/NAME\s*OF\s*(?:THE\s*)?(?:SUPPLIER|FIRM|MANUFACTURER)\s*[:\-.]*\s*((?:M\/s\.?\s*)?[A-Za-z][A-Za-z &.\-]{2,60}?)(?=\s*(?:\d|[A-Z]\.\s*P\.|D\.P\.C|MATERIAL|$))/i, oneM);
     out.po_no = pick(/P\.?\s*O\.?\s*No\.?\s*[:\-]?\s*([0-9]{2,}\s*\/[^\s,]+(?:\s*\/\s*[^\s,]+)*(?:\s*dt\.?\s*[0-9\/.\-]+)?)/i);
     if (!/^\d{3,}\s*\/\s*P\s*u.*\d{4}\s*-\s*\d{2}/i.test(out.po_no)) {   // "3320/PuVVNL(V)/MM-I/EE-I/EAV-59/2025-26" written anywhere (joint report, test report)
@@ -716,6 +717,146 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
     });
     out.items = mergeGroups(Array.from(groups.values()).map(mergeCandidates)).map(fixAccepted).filter((x) => (x.accepted > 0 || x.offered > 0) && !(String(x.unit).toUpperCase() === 'KG' && x.offered == null && x.accepted < 10));   // a few kg alone is a stray OCR digit
     return out;
+  }
+
+  // ---- table read by POSITION (works for scanned PDFs with an OCR text layer, digital PDFs and OCR words) ----
+  // items: [{x, y, w, h, str}] with y growing UPWARDS (PDF units). Finds the heading row that has OFFERED and
+  // ACCEPTED, makes columns from the heading words, puts every cell under its column (a scan is often tilted,
+  // so each column gets its own vertical shift), and reads one row per offered quantity. TOTAL row is used to
+  // check the figures and to fill one unreadable accepted quantity.
+  function numFix(s) {
+    if (s == null) return null;
+    let t = String(s).replace(/[’'`"“”]+/g, '').replace(/\(?\s*K\s*[gq]s?\.?\s*\)?/gi, ' ').trim();
+    t = t.replace(/(\d)\s+(\d{3})(?!\d)/g, '$1$2');                           // "1 781" → 1781
+    const tok = t.split(/\s+/).filter(Boolean).map((x) => (/\d/.test(x) ? x.replace(/[oO]/g, '0').replace(/[sS$]/g, '5').replace(/[lI|]/g, '1').replace(/B/g, '8').replace(/[,](?=\d{3}\b)/g, '').replace(/[^\d.]/g, '') : ''))
+      .filter((x) => /^\d+(\.\d+)?$/.test(x));
+    if (!tok.length) return null;
+    const v = parseFloat(tok.sort((a, b) => b.length - a.length)[0]);
+    return isFinite(v) ? v : null;
+  }
+  function sizeFix(s) {
+    if (!s) return '';
+    let t = String(s).replace(/[’'`"“”]+/g, '').replace(/\bmm\b\.?/gi, '').replace(/[×*X]/g, 'x').replace(/\bSWG\b\.?/gi, '').trim();
+    t = t.replace(/(^|[\s(])[Ll](?=\d)/g, '$11').replace(/(?<=\d)[oO]|[oO](?=\d)/g, '0').replace(/(?<=\d)[sS]|[sS](?=\d)/g, '5').replace(/B(?=\s*\d)|(?<=\d)B/g, '8').replace(/(\d)-(\d)/g, '$1$2');
+    const part = (a) => { a = a.trim(); if (/^\d{1,2}\s+\d{1,2}$/.test(a)) a = a.replace(/\s+/, '.'); a = a.replace(/\s+/g, ''); if (/^\d{3,4}$/.test(a)) a = a.slice(0, -2) + '.' + a.slice(-2); const v = parseFloat(a); return isFinite(v) ? v : null; };
+    const m = t.match(/([\d.\s]+?)\s*x\s*([\d.\s]+)/i);
+    if (m) { const a = part(m[1]), b = part(m[2]); if (a && b) return `${a.toFixed(2)} x ${b.toFixed(2)}`; }
+    const one = part(t.replace(/[^\d.\s]/g, ' ').trim().split(/\s{2,}/)[0] || '');
+    return one ? String(one) : '';
+  }
+  function kindFix(s) {
+    return String(s || '').replace(/\bA\s*[Il1]\s+u\s*m\w*/gi, 'Aluminium').replace(/\bAl[uvn][mn]*[il1r]*[unr]*[il1]*[uv]*[mn]\w*/gi, 'Aluminium').replace(/\bW[il1]n[dcl]\w*/gi, 'Winding').replace(/\bSt?r[il1r]{1,2}[pP]?\b|\bS[lL]r[il1]p\b|\bSLr[il1]p\b/gi, 'Strip')
+      .replace(/\bW[il1]r[e3]?\b|\bWrre\b/gi, 'Wire').replace(/\bD\s*\.?\s*P\s*\.?\s*C\b\.?/gi, 'DPC').replace(/\s+/g, ' ').trim();
+  }
+  // table quantities + the best material found for the same quantity by the text reader; a weak match is left blank
+  function tableWithText(tb, textItems, minConf = 60) {
+    if (!tb) return null;
+    const T = textItems || [];
+    const items = tb.items.map((x) => {
+      if ((x.confidence || 0) >= minConf) return x;
+      const eq = (a, b) => a != null && b != null && Math.abs(a - b) < 0.01;
+      const both = T.filter((y) => y.material_id && (y.confidence || 0) >= minConf && eq(y.accepted, x.accepted) && eq(y.offered, x.offered));
+      const same = tb.items.filter((z) => eq(z.accepted, x.accepted) && eq(z.offered, x.offered)).length;   // two rows with the same figures can't be told apart by figures
+      const mats = [...new Set(both.map((y) => y.material_id))];
+      const t = same === 1 && mats.length === 1 ? both[0] : null;
+      if (t) return { ...x, item_text: t.item_text || x.item_text, material_id: t.material_id, material_name: t.material_name, confidence: t.confidence, unit: t.unit || x.unit };
+      return { ...x, material_id: null, material_name: '', confidence: 0 };
+    });
+    const all = items.every((x) => x.accepted > 0 && (x.confidence || 0) >= minConf);
+    return tb.checked || all ? { ...tb, items } : null;
+  }
+  function parseTableItems(raw, materials, context) {
+    const its = (raw || []).map((i) => ({ x: +i.x, y: +i.y, w: +i.w || 0, h: +i.h || 8, str: String(i.str || '').trim() })).filter((i) => i.str);
+    if (its.length < 10) return null;
+    const cx = (i) => i.x + i.w / 2;
+    const H = [...its.map((i) => i.h)].sort((a, b) => a - b)[Math.floor(its.length / 2)] || 10;
+    const accH = its.filter((i) => /ACC?EPT|PASSED/i.test(i.str) && !/ACCEPTANCE|ACCEPT\s+THE|ACCEPTED\s+BY/i.test(i.str));
+    let best = null;
+    for (const a of accH) {
+      const off = its.filter((i) => /OFF?ER/i.test(i.str) && Math.abs(i.y - a.y) < H * 2.5 && i.x < a.x).sort((p, q) => Math.abs(p.y - a.y) - Math.abs(q.y - a.y))[0];
+      if (off && (!best || a.y > best.a.y)) best = { a, off };
+    }
+    if (!best) return null;
+    const hy = Math.max(best.a.y, best.off.y);
+    const near = (re) => its.filter((i) => re.test(i.str) && Math.abs(i.y - hy) < H * 3);
+    const cols = [{ k: 'off', x: cx(best.off) }, { k: 'acc', x: cx(best.a) }];
+    const add = (k, re, pickRight) => { const c = near(re).filter((i) => cols.every((q) => Math.abs(cx(i) - q.x) > H * 1.2)); if (c.length) cols.push({ k, x: cx(c.sort((p, q) => (pickRight ? q.x - p.x : p.x - q.x))[0]) }); };
+    add('size', /^\(?\s*SIZE|^\(?\s*S\s*W\s*G|^\(?\s*swG|\bSIZE\b/i);
+    add('samp', /SAM|S\w{1,3}pl\w*|^No$/i);
+    add('rej', /REJECT/i);
+    add('po', /P\.?\s*O\.?\s*QTY|ORDER/i);
+    add('desc', /DESCRIPTION|PARTICULAR|^NAME$|NAME\s+OF|^ITEMS?$|^MATERIALS?$/i);
+    cols.sort((p, q) => p.x - q.x);
+    // nothing to the left of the first quantity column: the item name sits there
+    if (cols[0].k !== 'desc' && cols[0].k !== 'size') { const hw = [best.off, best.a].find((h) => Math.abs(cx(h) - cols[0].x) < 1) || best.off; cols.unshift({ k: 'desc', x: 2 * (hw.x - H * 1.2) - cols[0].x }); }
+    const bnd = cols.map((c, i) => [i ? (cols[i - 1].x + c.x) / 2 : -1e9, i < cols.length - 1 ? (c.x + cols[i + 1].x) / 2 : 1e9]);
+    const colOf = (i) => { const x = (i.str.match(/[A-Za-z]/g) || []).length >= 3 && i.w > H * 3 ? i.x + H : cx(i); for (let k = 0; k < cols.length; k++) if (x >= bnd[k][0] && x < bnd[k][1]) return cols[k].k; return null; };
+    // table body: below the heading, above TOTAL / the first sentence
+    const chunk = (arr) => { const L = []; arr.slice().sort((p, q) => q.y - p.y).forEach((i) => { const l = L.find((l) => Math.abs(l.y - i.y) < H * 0.5); if (l) l.a.push(i); else L.push({ y: i.y, a: [i] }); });
+      const o = []; L.forEach((l) => { l.a.sort((p, q) => p.x - q.x); let c = null; l.a.forEach((i) => { if (c && i.x - (c.x + c.w) < H * 0.8 && !(/^[\d.,\s]+$/.test(c.str) && /^[\d.,]{3,}$/.test(i.str) && c.str.replace(/\D/g, '').length > 1)) { c.str += ' ' + i.str; c.w = i.x + i.w - c.x; c.h = Math.max(c.h, i.h); } else { c = { ...i }; o.push(c); } }); }); return o; };
+    const below = chunk(its.filter((i) => i.y < Math.min(best.a.y, best.off.y) - H * 0.5)).filter((i) => i.y < Math.min(best.a.y, best.off.y) - H * 0.5 && !/^\(?\s*K\s*[gq]s?\.?\s*\)?$|^(?:QUANTITY|QTY|OFFERED|ACCEPTED|SAMPLES?|SIZE|\(?SWG\)?|\(?mm\)?)$/i.test(i.str));
+    const stopY = Math.max(...below.filter((i) => /^(?:G\.?\s*)?TOTAL\b|^TOTAL|FROM\s+THE\s+ABOVE|^Note\b|SAMPLE\s+(?:REELS|DRUMS)|WERE\s+SELECTED/i.test(i.str)).map((i) => i.y), -1e9);
+    const totRow = below.filter((i) => /TOTAL/i.test(i.str)).sort((p, q) => q.y - p.y)[0];
+    const body = below.filter((i) => i.y > (totRow ? totRow.y + H * 0.4 : stopY + H * 0.4) && i.y > stopY + H * 0.4 - (totRow ? 1e9 : 0));
+    const offItems = body.filter((i) => colOf(i) === 'off' && numFix(i.str) != null && numFix(i.str) >= 1);
+    if (offItems.length < 1) return null;
+    // rows = offered quantities (cells split in two pieces are one row)
+    const rows = [];
+    offItems.sort((p, q) => q.y - p.y).forEach((i) => { const r = rows.find((r) => Math.abs(r.y - i.y) < H * 0.45); if (r) r.cells.push(i); else rows.push({ y: i.y, cells: [i] }); });
+    if (rows.length < 1) return null;
+    { const gaps = rows.slice(1).map((r, k) => rows[k].y - r.y); const g0 = gaps.length ? [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : H * 1.5; const lim = Math.max(H * 3.2, Math.min(g0 * 2.6, H * 6)); let cut = rows.length; for (let k = 0; k < gaps.length; k++) if (gaps[k] > lim) { cut = k + 1; break; } rows.splice(cut); }
+    const pitch = rows.length > 1 ? Math.max(H * 0.9, [...rows.slice(1).map((r, k) => rows[k].y - r.y)].sort((a, b) => a - b)[Math.floor((rows.length - 1) / 2)]) : H * 1.3;
+    const shift = {};
+    const colItems = (k) => body.filter((i) => (k === 'desc' ? (colOf(i) === 'desc' || (cx(i) < (cols[0].x) && colOf(i) !== 'size')) : colOf(i) === k));
+    const nearestRow = (y, dy) => { let b = null, d = 1e9; rows.forEach((r) => { const e = Math.abs(y - dy - r.y); if (e < d) { d = e; b = r; } }); return [b, d]; };
+    ['size', 'samp', 'acc', 'rej', 'po', 'desc'].forEach((k) => { const ds = colItems(k).map((i) => { const [r, d] = nearestRow(i.y, 0); return r && d < pitch * 0.6 ? i.y - r.y : null; }).filter((v) => v != null).sort((a, b) => a - b); shift[k] = ds.length ? ds[Math.floor(ds.length / 2)] : 0; });
+    const cell = (r, k) => colItems(k).filter((i) => { const [rr, d] = nearestRow(i.y, shift[k]); return rr === r && d < pitch * 0.5; }).sort((p, q) => p.x - q.x).map((i) => i.str).join(' ');
+    const out = rows.map((r) => {
+      const offS = r.cells.sort((p, q) => p.x - q.x).map((i) => i.str).join(' ');
+      return { off: numFix(offS), acc: numFix(cell(r, 'acc')), rej: numFix(cell(r, 'rej')), size: sizeFix(cell(r, 'size')), desc: kindFix(cell(r, 'desc')).replace(/^(?:(?:\S*[^A-Za-z\s]\S*|[A-Za-z])\s+)+(?=[A-Za-z]{2,})/, '').trim() };
+    });
+    // a sentence or list below the table is not a row; one item written on two lines is one row
+    for (let k = out.length - 1; k >= 0; k--) { const r = out[k]; const words = (r.desc.match(/[A-Za-z]{2,}/g) || []).length; if (r.acc == null && !r.size && (words > 7 || !/[A-Za-z]{3,}/.test(r.desc) || /DIRECTOR|ENGINEER|OFFICER|FILE|COPY|INSPECT|SIGN/i.test(r.desc))) { out.splice(k, 1); rows.splice(k, 1); } }
+    for (let k = out.length - 1; k > 0; k--) { const a = out[k - 1], b = out[k]; if (Math.abs((a.off || 0) - (b.off || 0)) < 1e-6 && (a.acc == null || b.acc == null)) { const keep = a.acc != null ? a : b, other = keep === a ? b : a; if (!keep.desc || keep.desc.length < other.desc.length) keep.desc = other.desc || keep.desc; if (!keep.size) keep.size = other.size; out.splice(out.indexOf(other), 1); } }
+    // last row with no item name / size whose offered = sum of the rows above is the TOTAL row
+    let totFromRow = null;
+    if (out.length >= 2) { const L = out[out.length - 1], above = out.slice(0, -1); const s = above.reduce((t, r) => t + (r.off || 0), 0); const words = (L.desc.match(/[A-Za-z]{3,}/g) || []).filter((w) => !/TOTAL/i.test(w)).length;
+      if (!L.size && words === 0 && Math.abs(s - (L.off || 0)) < 0.01) { totFromRow = L; out.pop(); rows.pop(); } }
+    if (!out.length) return null;
+    // TOTAL figures under the Offered / Accepted columns
+    let offTot = null, accTot = null;
+    if (totRow) {
+      const tr = below.filter((i) => Math.abs(i.y - totRow.y) < H * 0.9 && i !== totRow);
+      const pick = (k) => { const v = tr.filter((i) => colOf(i) === k).map((i) => numFix(i.str)).filter((v) => v != null); return v.length ? Math.max(...v) : null; };
+      offTot = pick('off'); accTot = pick('acc');
+    }
+    if (totFromRow) { if (offTot == null) offTot = totFromRow.off; if (accTot == null) accTot = totFromRow.acc ?? totFromRow.badAcc ?? null; }
+    if (accTot == null || offTot == null) {
+      const last = rows[rows.length - 1].y; const sOff = out.reduce((s, r) => s + (r.off || 0), 0);
+      const tail = its.filter((i) => i.y < last - pitch * 0.5 && i.y > last - pitch * 2.6);
+      const cand = (k) => tail.filter((i) => colOf(i) === k).map((i) => numFix(i.str)).filter((v) => v != null && v <= sOff + 0.5 && v >= sOff * 0.9);
+      if (accTot == null) { const c = cand('acc'); if (c.length) accTot = Math.max(...c); }
+      if (offTot == null) { const c = cand('off'); if (c.length) offTot = Math.max(...c); }
+    }
+    const ok = (o, a) => a != null && o != null && a <= o + 1e-6 && a >= o * 0.9;
+    out.forEach((r) => { if (!ok(r.off, r.acc)) { r.badAcc = r.acc; r.acc = null; } });
+    const miss = out.filter((r) => r.acc == null);
+    if (accTot && miss.length === 1) { const v = Math.round((accTot - out.reduce((s, r) => s + (r.acc || 0), 0)) * 1000) / 1000; if (ok(miss[0].off, v)) { miss[0].acc = v; miss[0].fromTotal = true; } }
+    if (!out.some((r) => r.acc != null) || out.length < 1) return null;
+    // description: rows without a readable kind take the kind most rows (or the page subject) show
+    const kindOf = (s) => (/STRIP/i.test(s) ? 'Strip' : /WIRE/i.test(s) ? 'Wire' : /TAPE/i.test(s) ? 'Tape' : /PAPER/i.test(s) ? 'Paper' : /BOARD/i.test(s) ? 'Board' : '');
+    const ctxKind = kindOf(kindFix(context || '')); const kinds = out.map((r) => kindOf(r.desc)).filter(Boolean);
+    const topKind = kinds.sort((a, b) => kinds.filter((x) => x === b).length - kinds.filter((x) => x === a).length)[0] || ctxKind;
+    const baseDesc = (out.find((r) => kindOf(r.desc) === topKind && /ALUMINIUM|COPPER|DPC|SE|ENAMEL/i.test(r.desc)) || {}).desc || '';
+    const items = out.map((r) => {
+      let d = r.desc; if (!kindOf(d) && topKind && (!/[A-Za-z]{4,}/.test(d) || /DPC|ALUMIN|WINDING|COPPER|ENAMEL|\bSE\b/i.test(d))) d = baseDesc || `${d} ${topKind}`.trim(); if (!d) d = baseDesc || topKind;
+      const sz = r.size ? (r.size.includes('x') ? ' ' + r.size + ' mm' : ' ' + r.size + (/WIRE/i.test(d) ? ' SWG' : '')) : '';
+      const label = (d + sz).replace(/\s+/g, ' ').trim();
+      const mm = materials && materials.length ? matchMaterial(label, materials) : { material: null, confidence: 0 };
+      return { item_text: label, material_id: mm.material ? mm.material.id : null, material_name: mm.material ? mm.material.name : '', confidence: mm.confidence, unit: mm.material ? mm.material.unit : 'KG', offered: r.off, accepted: r.acc, guessed: !!r.fromTotal, unread: r.acc == null };
+    });
+    const sumOff = out.reduce((s, r) => s + (r.off || 0), 0), sumAcc = out.reduce((s, r) => s + (r.acc || 0), 0);
+    return { items, offTot, accTot, sumOff, sumAcc, checked: offTot != null && Math.abs(sumOff - offTot) < 0.5 && accTot != null && Math.abs(sumAcc - accTot) < 0.5 && !items.some((x) => x.unread) };
   }
 
   // IR letter table: S.No | Description | Size (SWG) | Qty offered | No. of samples | Qty accepted — scanned text
@@ -1160,7 +1301,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
   }
 
   const api = { minDI, DIVS, tankerPlan, tankerComp, parseDivisionSheet, sheetCsvUrl, mergeGroups, cleanOCR, mergeByMaterial, mergeCandidates, num, r2, allocate, materialWeights, latestComplete, parseDate, fmtDate, matchMaterial, parseIR, combineIR, fixAccepted, kindOf,
-    parseWeeklySheet, parseOilSheet, parseAllotmentSheet, norm };
+    parseWeeklySheet, parseOilSheet, parseAllotmentSheet, norm, parseTableItems, tableWithText, sizeFix, numFix };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -2084,17 +2225,26 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           cx.putImageData(im, 0, 0);
         } catch (e) { /* keep original */ }
         const logger = (m) => { if (m.status === 'recognizing text') progress(label + ' — OCR ' + Math.round(m.progress * 100) + '%', base + span * m.progress); };
-        let text = '';
+        let text = '', data = null;
         try {
           const w = await window.Tesseract.createWorker('eng', 1, { logger });
           await w.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });   // one column of rows: each table row stays on one line
-          text = (await w.recognize(canvas)).data.text; await w.terminate();
-        } catch (e) { text = (await window.Tesseract.recognize(canvas, 'eng', { logger })).data.text; }
+          data = (await w.recognize(canvas)).data; text = data.text; await w.terminate();
+        } catch (e) { data = (await window.Tesseract.recognize(canvas, 'eng', { logger })).data; text = data.text; }
+        // word boxes → table read by position (y turned to grow upwards like PDF text)
+        try {
+          let words = data.words || [];
+          if (!words.length && data.blocks) data.blocks.forEach((b) => (b.paragraphs || []).forEach((pp) => (pp.lines || []).forEach((l) => (l.words || []).forEach((w) => words.push(w)))));
+          lastWords = words.filter((w) => w.bbox && String(w.text || '').trim()).map((w) => ({ x: w.bbox.x0, y: canvas.height - w.bbox.y1, w: w.bbox.x1 - w.bbox.x0, h: w.bbox.y1 - w.bbox.y0, str: w.text }));
+        } catch (e) { lastWords = null; }
         return text;
       }
+      let lastWords = null;
+      // table read by position is taken only when it checks out: totals match, or every row has an accepted qty and a matched item
+      const tableOf = (items, t) => { try { const r = E.parseTableItems(items, A.matList(), t); if (!r || !r.items.length) return null; return E.tableWithText(r, E.parseIR(t, A.matList()).items); } catch (e) { return null; } };
       async function readFile(f) {
         try {
-          let text = ''; let fileHead = null; let combined = null;
+          let text = ''; let fileHead = null; let combined = null; let tableBest = null;
           if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
             const pdfjs = window.pdfjsLib; pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
             const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
@@ -2105,12 +2255,15 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               progress(`Reading page ${i} of ${maxPages}`, 0);
               const page = await pdf.getPage(i);
               const tc = await page.getTextContent();
-              let t = groupLines(tc.items);
+              let t = groupLines(tc.items); let tb = null;
+              if (t.replace(/\s/g, '').length >= 60) tb = tableOf(tc.items.map((i) => ({ x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]), str: i.str })), t);
               if (t.replace(/\s/g, '').length < 60) {
                 const vp = page.getViewport({ scale: 4 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-                t = await ocrCanvas(c, `Page ${i}`, 0, 1);
+                lastWords = null; t = await ocrCanvas(c, `Page ${i}`, 0, 1);
+                if (lastWords && lastWords.length) tb = tableOf(lastWords, t);
               }
+              if (tb) { P.forEach((x) => { x.score = -1; }); P.push({ i, t, r: { items: tb.items }, table: tb, score: 100 }); break; }
               const r = E.parseIR(t, A.matList());
               const acc = /ACCEPT/i.test(t); const both = r.items.some((x) => x.offered != null && x.accepted != null);
               P.push({ i, t, r, score: (acc ? 2 : 0) + (both ? 2 : 0) + (r.items.length ? 1 : 0) });
@@ -2118,6 +2271,7 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
               if (acc && r.items.some((x) => x.accepted > 0)) { P.forEach((x) => { if (x.i !== i) x.score = -1; }); P[P.length - 1].score = 99; break; }
             }
             const best = P.slice().sort((a, b) => b.score - a.score || a.i - b.i)[0];
+            tableBest = best && best.table ? best.table : null;
             const head = E.parseIR(P.map((x) => x.t).join('\n'), []);
             // IR no. / firm / PO not readable on the pages used → take them from the text of the other pages (no OCR, quick)
             if (!head.po_no || !head.firm || !head.ir_no) {
@@ -2132,9 +2286,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
             const img = await createImageBitmap(f); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
             text = await ocrCanvas(c, 'Image', 0, 1);
           }
-          progress(fileHead && fileHead.page ? `Done — items read from page ${fileHead.page}` : 'Done', 1);
+          progress((fileHead && fileHead.page ? `Done — items read from page ${fileHead.page}` : 'Done') + (tableBest ? (tableBest.checked ? ` · totals match (offered ${tableBest.offTot}, accepted ${tableBest.accTot})` : tableBest.accTot != null && Math.abs(tableBest.sumAcc - tableBest.accTot) <= 0.5 ? ` · accepted total matches (${tableBest.accTot})` : tableBest.accTot != null && Math.abs(tableBest.sumAcc - tableBest.accTot) > 0.5 ? ` · accepted total ${tableBest.accTot} ≠ ${tableBest.sumAcc}, please check` : '') : ''), 1);
           const ir = E.parseIR(text, A.matList());
           if (combined) ir.items = combined;
+          if (tableBest) ir.items = tableBest.items;
           if (fileHead) ['ir_no', 'ir_date', 'firm', 'po_no'].forEach((k) => { if (!ir[k] && fileHead[k]) ir[k] = fileHead[k]; });
           $('#form').innerHTML = formHTML(ir, text, f.name); bindForm();
           A.toast(ir.items.length ? `${ir.items.length} item(s) read — please check` : 'Items not found — add them below', !ir.items.length);
