@@ -6407,18 +6407,25 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       const divSel = (kind) => `<label class="f">Division<select class="sel" data-a="div" data-k="${kind}"><option value="">PuVVNL (all divisions)</option>${X.DIVS.map(([d, n]) => `<option value="${d}" ${S[kind].div === d ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
       const dates = (kind) => `<label class="f">From<input class="inp" type="date" data-a="from" data-k="${kind}" value="${S[kind].from}"></label><label class="f">To<input class="inp" type="date" data-a="to" data-k="${kind}" value="${S[kind].to}"></label>`;
       const btns = (kind) => `<button class="btn pri" data-x="${kind}">Excel</button><button class="btn" data-p="${kind}">Print</button><button class="btn" data-pf="${kind}">PDF</button>`;
-      el.innerHTML = `<div class="panel"><div class="ph">1S receive data (EXPORT) <small>data uploaded · ${esc(cov('material'))}</small></div>
+      const showB = (kind) => `<button class="btn" data-show="${kind}" style="background:var(--navy,#1f3a5f);color:#fff;border-color:transparent">Show</button>`;
+      let tab = ['pay', 'rcv'].includes(prm.tab) ? prm.tab : (() => { try { return localStorage.getItem('md_rdp_tab') || 'pay'; } catch (e) { return 'pay'; } })();
+      const idle = '<p class="muted">Choose the dates and filters, then press Show.</p>';
+      el.innerHTML = `<div class="pills" style="margin-bottom:12px"><a class="pill" data-tab="pay" style="text-decoration:none;cursor:pointer">Payment data (ZFI_INVOICE)</a><a class="pill" data-tab="rcv" style="text-decoration:none;cursor:pointer">1S receive data (EXPORT)</a></div>
+        <div class="panel" data-pane="rcv"><div class="ph">1S receive data (EXPORT) <small>data uploaded · ${esc(cov('material'))}</small></div>
           <div class="row" style="align-items:flex-end">${dates('material')}${divSel('material')}
             <label class="f">Received plant<select class="sel" data-a="rp" data-k="material"><option value="">All</option></select></label>
             <label class="f">Issued plant<select class="sel" data-a="ip" data-k="material"><option value="">All</option></select></label>
             <label class="f" style="min-width:230px">Material<select class="sel" data-a="mat" data-k="material">${matOpts}</select></label>
-            <label class="f">Search<input class="inp" data-a="q" data-k="material" placeholder="name / code"></label>${btns('material')}</div>
-          <div id="pv_material" style="margin-top:12px"></div></div>
-        <div class="panel"><div class="ph">Payment data (ZFI_INVOICE) <small>data uploaded · ${esc(cov('labour'))}</small></div>
+            <label class="f">Search<input class="inp" data-a="q" data-k="material" placeholder="name / code"></label>${showB('material')}${btns('material')}</div>
+          <div id="pv_material" style="margin-top:12px">${idle}</div></div>
+        <div class="panel" data-pane="pay"><div class="ph">Payment data (ZFI_INVOICE) <small>data uploaded · ${esc(cov('labour'))}</small></div>
           <div class="row" style="align-items:flex-end">${dates('labour')}${divSel('labour')}
             <label class="f" style="min-width:230px">Firm<select class="sel" data-a="firm" data-k="labour"><option value="">All firms</option></select></label>
-            <label class="f">Search<input class="inp" data-a="q" data-k="labour" placeholder="bill / contract / DI"></label>${btns('labour')}</div>
-          <div id="pv_labour" style="margin-top:12px"></div></div>`;
+            <label class="f">Search<input class="inp" data-a="q" data-k="labour" placeholder="bill / contract / DI"></label>${showB('labour')}${btns('labour')}</div>
+          <div id="pv_labour" style="margin-top:12px">${idle}</div></div>`;
+      const setTab = (t) => { tab = t; try { localStorage.setItem('md_rdp_tab', t); } catch (e) {} $$('[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === t)); $$('[data-pane]').forEach((d) => { d.style.display = d.dataset.pane === t ? '' : 'none'; }); };
+      $$('[data-tab]').forEach((a) => { a.onclick = () => setTab(a.dataset.tab); }); setTab(tab);
+      const shown = { material: false, labour: false };
       const ctl = (kind, a) => $(`[data-a="${a}"][data-k="${kind}"]`);
       const opts = (sel, vals, cur, all) => { sel.innerHTML = `<option value="">${all}</option>` + vals.map((v) => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join(''); };
       const show = async (kind, refill) => {
@@ -6428,7 +6435,10 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
           if (kind === 'material') { opts(ctl(kind, 'rp'), [...new Set(T.all.map((r) => r.recv))].filter(Boolean).sort(), o.rp, 'All'); opts(ctl(kind, 'ip'), [...new Set(T.all.map((r) => r.issued))].filter(Boolean).sort(), o.ip, 'All'); }
           else opts(ctl(kind, 'firm'), [...new Set(T.all.map((r) => r.vendor))].filter(Boolean).sort(), o.firm, 'All firms');
         }
-        $('#pv_' + kind).innerHTML = T.rows.length ? `<div class="muted" style="margin-bottom:6px">${T.rows.length} rows${T.rows.length > LIM ? ` · first ${LIM} shown here — Excel has all` : ''}</div><div class="tw" style="max-height:60vh"><table class="t"><thead><tr>${T.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
+        shown[kind] = true;
+        const money = kind === 'labour' ? [['Invoice amount', T.tot[7]], ['Inc. tax', T.tot[8]], ['Net payable', T.tot[9]], ['Paid', T.tot[10]]] : [['Total value', T.tot[8]]].concat(T.tot[7] !== '' ? [['Total qty', T.tot[7]]] : []);
+        $('#pv_' + kind).innerHTML = T.rows.length ? `<div class="kpis" style="margin-bottom:10px"><div class="kpi" style="min-height:0"><div class="k">Rows</div><div class="v" style="font-size:20px;text-decoration:none">${T.rows.length.toLocaleString('en-IN')}</div></div>${money.map(([l, v]) => `<div class="kpi" style="min-height:0"><div class="k">${l}</div><div class="v" style="font-size:20px;text-decoration:none">${l === 'Total qty' ? f2(v) : '₹ ' + f2(v)}</div></div>`).join('')}</div>
+          <div class="muted" style="margin-bottom:6px">${T.rows.length > LIM ? `First ${LIM} rows shown here — Excel / Print / PDF have all` : ''}</div><div class="tw" style="max-height:60vh"><table class="t"><thead><tr>${T.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
           ${T.rows.slice(0, LIM).map((r) => `<tr>${r.map((v, j) => `<td class="${T.left[j] ? '' : 'n'}">${v && v.n != null ? f2(v.n) : esc(String(v ?? ''))}</td>`).join('')}</tr>`).join('')}
           <tr class="tot">${['Total', ...T.tot].map((v) => `<td class="n">${typeof v === 'number' ? f2(v) : esc(String(v ?? ''))}</td>`).join('')}</tr></tbody></table></div>` : '<p class="muted">No data for this selection.</p>';
       };
@@ -6436,12 +6446,13 @@ window.DEMO = {"weekly_stock": [{"week_date": "2026-10-31", "division_id": "VARA
       ['material', 'labour'].forEach((k) => {
         $$(`[data-k="${k}"][data-a]`).forEach((i) => { const ev = i.dataset.a === 'q' ? 'oninput' : 'onchange';
           i[ev] = () => { S[k][i.dataset.a] = i.value; const re = ['from', 'to', 'div'].includes(i.dataset.a); if (re) { S[k].rp = S[k].ip = S[k].firm = ''; }
+            if (!shown[k]) return;   // data comes only after Show
             clearTimeout(tq); tq = setTimeout(() => A.busy(null, () => show(k, re)), i.dataset.a === 'q' ? 350 : 0); }; });
+        $(`[data-show="${k}"]`).onclick = (e) => A.busy(e.target, () => show(k, !shown[k] || true));
         $(`[data-x="${k}"]`).onclick = (e) => A.busy(e.target, () => dlUploaded(k, S[k], 'x'));
         $(`[data-p="${k}"]`).onclick = (e) => A.busy(e.target, () => dlUploaded(k, S[k], 'p'));
         $(`[data-pf="${k}"]`).onclick = (e) => A.busy(e.target, () => dlUploaded(k, S[k], 'f'));
       });
-      await Promise.all([show('material', true), show('labour', true)]);
     },
   };
   const fyL = (d) => 'FY ' + A.erp.fyOf(d);
